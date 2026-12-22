@@ -139,3 +139,16 @@ Based on first hands-on playtesting, v2 adds and upgrades:
 - **Charter Contracts:** 3 rotating bite-sized operational goals rewarding cash + Masterplan Blueprints.
 - **Spendable Masterplan Research Tree:** 6 permanent company-wide upgrades funded by earned Blueprints.
 - **Tactile Game UI & Light Mode Toggle:** Sculpted 3D bevel pressable hardware buttons, circular SVG Civic Morale dial, live throughput bars, floating `+$` world popups, `lucide-react` vector icons, and live **Swiss Transit Atlas** Light Theme toggle synced to both CSS and PixiJS.
+
+---
+
+## 9. v3 Road-Following, Parallel Lines & Route Editing Overhaul
+
+- **2400x1800 Open-Build Maps:** Expanded **Vespera Bay** and **Aurelia Crossing** to `2400x1800` (`playBounds: 120..2280, 120..1680`) with 9 districts and denser arterial road/bridge networks. Players can place stations anywhere on solid land (magnetically snapping within `56px` of a road, otherwise free land placement).
+- **Road-Graph Shortest-Path Routing (`src/sim/roadGraph.ts`):** Surface modes (Bus/Tram) automatically route along intersections, streets, and bridges via Dijkstra shortest path; Ferry arcs over water; Metro tunnels connect directly between stops.
+- **Parallel Side-by-Side Lines:** Overlapping routes sharing roads or bridges compute non-overlapping lane offsets (`11px` spacing) so lines sit crisply side by side Mini Metro style, and vehicles ride their own offset lane.
+- **Interactive Route Edit Mode & Bend Handles:** Tap any route badge (`B1`, `T1`, etc.) or **Edit Route** in **Lines** to drag glowing circular bend handles per leg, reset to shortest roads, or tap any station on the map to add/remove it.
+- **Multi-Line Interchange Stations:** `StationInspector` provides 1-tap line membership chips (`[✓ B1]`, `[+ T1]`, etc.) so any station can serve multiple lines, displaying interchange rim dots on the map. `LinesModal` adds **Stop Sequence** reordering (`Up`/`Down`) and removal.
+- **Unique Naming, Clutter & WebGL Fixes:** Unique station name generation; district labels fade near stations; raised `+$` popups clear rider counts; widened Morale dial; replaced PixiJS v8 `Graphics.arc()` with pure `moveTo`/`lineTo` `drawArcPolyline` to eliminate stray diagonal lines to `(0, 0)` on mobile WebGL.
+- **New App Logo & Crests:** Redesigned minimalist tram-hub app icon (`public/icon-512.png`, `public/icon-192.png`, `public/icon.svg`), `TramFront` icon for Tram mode, and `lucide-react` authority crests (`Compass`, `TramFront`, `Anchor`, `Crown`, `Flame`, `Navigation`).
+

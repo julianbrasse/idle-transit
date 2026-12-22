@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { CRISIS_GRACE_SEC, getVariantById } from '../sim/catalog';
-import { formatMoney, formatRate } from '../sim/engine';
+import { formatMoney, formatRate, getLinesServingStation } from '../sim/engine';
 import type { CityState, StationState } from '../sim/types';
-import { IconClose, IconMove, IconPlus, IconTrash, IconWarning } from './Icons';
+import { IconCheck, IconClose, IconEditRoute, IconMove, IconPlus, IconTrash, IconWarning } from './Icons';
 
 interface StationInspectorProps {
   city: CityState;
@@ -12,7 +12,8 @@ interface StationInspectorProps {
   onEmergencyRelief: (stationId: string) => void;
   onMoveStation: (stationId: string) => void;
   onDeleteStation: (stationId: string) => void;
-  onReassignLine: (stationId: string, newLineId: string) => void;
+  onToggleLineMembership: (lineId: string, stationId: string, add: boolean) => void;
+  onEditLine: (lineId: string) => void;
   onDeployVehicleOnLine: (lineId: string, stationId: string) => void;
 }
 
@@ -24,7 +25,8 @@ export function StationInspector({
   onEmergencyRelief,
   onMoveStation,
   onDeleteStation,
-  onReassignLine,
+  onToggleLineMembership,
+  onEditLine,
   onDeployVehicleOnLine,
 }: StationInspectorProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -33,13 +35,15 @@ export function StationInspector({
     ? Math.min(100, Math.round((city.hubQueue / Math.max(1, city.hubCapacity)) * 100))
     : Math.min(100, Math.round((station.queue / Math.max(1, station.capacity)) * 100));
   const boostCost = Math.round(145 * Math.pow(1.65, station.localBoostLevel));
-  const line = city.lines.find((l) => l.id === station.lineId) ?? city.lines[0];
-  const lineUnitCost = line ? getVariantById(line.variantId).vehicleCost : 250;
-  const lineUnitsCount = line ? city.vehicles.filter((v) => v.lineId === line.id).length : 0;
-  const compatibleLines = line
-    ? city.lines.filter((l) => l.mode === line.mode && l.id !== line.id)
-    : [];
+  const servingLines = getLinesServingStation(city, station.id);
+  const primaryLine = servingLines[0] ?? city.lines.find((l) => l.id === station.lineId) ?? city.lines[0];
+  const lineUnitCost = primaryLine ? getVariantById(primaryLine.variantId).vehicleCost : 250;
+  const lineUnitsCount = primaryLine
+    ? city.vehicles.filter((v) => v.lineId === primaryLine.id).length
+    : 0;
   const refund = Math.round(Math.max(80, station.buildCostPaid * 0.5));
+  const servingLabel =
+    servingLines.length > 0 ? servingLines.map((l) => l.code).join(', ') : primaryLine?.code ?? '-';
 
   return (
     <div className="inspector-card" id="station-inspector" role="dialog" aria-label={station.name}>
@@ -48,8 +52,8 @@ export function StationInspector({
           <div className="inspector-title">{station.name}</div>
           <div className="inspector-sub">
             {station.isHub
-              ? 'Central Interchange Hub'
-              : `${station.districtName} · Line ${line?.code ?? '-'}`}
+              ? `Central Interchange Hub · Lines ${servingLabel}`
+              : `${station.districtName} · ${servingLines.length > 1 ? 'Interchange ' : 'Line '}${servingLabel}`}
           </div>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Close inspector">
@@ -81,9 +85,9 @@ export function StationInspector({
             Demand: <strong>{station.effectiveDemandPerMin}/m</strong>
           </span>
         )}
-        {line && (
+        {primaryLine && (
           <span>
-            Line {line.code}: <strong>{lineUnitsCount} units</strong>
+            {primaryLine.code}: <strong>{lineUnitsCount} units</strong>
           </span>
         )}
         {station.alertLevel === 'critical' && (
@@ -98,17 +102,66 @@ export function StationInspector({
         )}
       </div>
 
+      {/* Multi-line membership toggles: add or remove this station from ANY line */}
+      <div className="inspector-lines-row" aria-label="Lines serving this station">
+        <span className="section-label" style={{ fontSize: 11, marginRight: 2 }}>
+          Lines
+        </span>
+        {city.lines.map((ln) => {
+          const isMember = ln.stopIds.includes(station.id);
+          const canRemove = !isMember || ln.stopIds.length > 2;
+          return (
+            <button
+              key={ln.id}
+              id={`station-line-toggle-${ln.code}`}
+              type="button"
+              className={`line-toggle-chip ${isMember ? 'active' : ''}`}
+              style={
+                isMember
+                  ? { borderColor: ln.color, background: `${ln.color}26`, color: 'var(--text-primary)' }
+                  : undefined
+              }
+              disabled={isMember && !canRemove}
+              onClick={() => onToggleLineMembership(ln.id, station.id, !isMember)}
+              title={
+                isMember
+                  ? canRemove
+                    ? `Remove ${station.name} from ${ln.code}`
+                    : `${ln.code} needs at least 2 stops`
+                  : `Add ${station.name} to ${ln.code}`
+              }
+            >
+              <span className="line-toggle-dot" style={{ background: ln.color }} />
+              {isMember ? <IconCheck size={12} strokeWidth={2.6} /> : <IconPlus size={12} strokeWidth={2.6} />}
+              {ln.code}
+            </button>
+          );
+        })}
+      </div>
+
       <div className="inspector-actions">
-        {line && (
+        {primaryLine && (
           <button
             id="inspector-deploy-unit-btn"
             type="button"
             className="btn-primary btn-sm"
             disabled={city.cash < lineUnitCost}
-            onClick={() => onDeployVehicleOnLine(line.id, station.id)}
+            onClick={() => onDeployVehicleOnLine(primaryLine.id, station.id)}
           >
             <IconPlus size={14} />
             Unit ({formatMoney(lineUnitCost)})
+          </button>
+        )}
+
+        {primaryLine && (
+          <button
+            id="inspector-edit-route-btn"
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => onEditLine(primaryLine.id)}
+          >
+            <IconEditRoute size={13} />
+            Edit {primaryLine.code}
           </button>
         )}
 
@@ -155,17 +208,6 @@ export function StationInspector({
                 Confirm (+{formatMoney(refund)})
               </button>
             )}
-
-            {compatibleLines.map((cl) => (
-              <button
-                key={cl.id}
-                type="button"
-                className="btn-secondary btn-sm"
-                onClick={() => onReassignLine(station.id, cl.id)}
-              >
-                Move to {cl.code}
-              </button>
-            ))}
 
             {(station.crisisActive || station.alertLevel === 'critical' || fillPct >= 75) && (
               <button

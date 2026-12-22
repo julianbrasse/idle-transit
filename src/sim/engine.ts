@@ -30,12 +30,12 @@ import {
 import {
   buildCorridorPath,
   computeEffectiveDemand,
+  computeParallelLineOffsets,
   dist,
   evaluateStationPlacement,
   findDistrictAt,
   generateStationName,
   getStationPlacementCost,
-  orderStopsForRoute,
   samplePolyline,
 } from './placement';
 import type {
@@ -119,6 +119,10 @@ export function getRepairCost(city: CityState, variantId: string): number {
   return Math.round(Math.max(45, v.vehicleCost * 0.16));
 }
 
+export function getLinesServingStation(city: CityState, stationId: string): TransitLineState[] {
+  return city.lines.filter((l) => l.stopIds.includes(stationId));
+}
+
 function makeStationId(city: CityState, suffix: string): string {
   city.nextEntitySeq += 1;
   return `${city.cityId}-st-${suffix}-${city.nextEntitySeq}`;
@@ -158,7 +162,9 @@ function spawnNextContract(city: CityState): ContractState {
   city.contractSeq += 1;
   const scale = Math.pow(1.45, cycle);
   const isMorale = tpl.kind === 'morale';
-  const target = isMorale ? Math.min(96, tpl.target + cycle * 2) : Math.max(1, Math.round(tpl.target * (cycle === 0 ? 1 : scale)));
+  const target = isMorale
+    ? Math.min(96, tpl.target + cycle * 2)
+    : Math.max(1, Math.round(tpl.target * (cycle === 0 ? 1 : scale)));
   const baseline = isMorale ? 0 : getContractMetric(city, tpl.kind);
 
   return {
@@ -187,47 +193,40 @@ function updateContractProgress(city: CityState): void {
     if (ct.claimed) continue;
     const raw = getContractMetric(city, ct.kind);
     ct.progress = ct.kind === 'morale' ? Math.round(raw) : Math.max(0, Math.round(raw - ct.baselineValue));
-    if (ct.progress >= ct.target) {
-      ct.completed = true;
-    }
+    if (ct.progress >= ct.target) ct.completed = true;
   }
 }
 
-function rebuildLineGeometry(cityDef: CityDef, city: CityState, line: TransitLineState): void {
-  const hub = city.stations.find((s) => s.isHub);
-  if (!hub && line.mode !== 'ferry') return;
+// Rebuilds ALL line polylines along real roads/bridges AND computes parallel side-by-side lane offsets!
+export function rebuildAllLines(cityDef: CityDef, city: CityState): void {
+  for (const line of city.lines) {
+    // Preserve explicit stopIds ordering; drop any deleted station IDs
+    line.stopIds = line.stopIds.filter((id) => city.stations.some((s) => s.id === id));
+    const stopPositions = line.stopIds
+      .map((id) => city.stations.find((s) => s.id === id)?.pos)
+      .filter((p): p is Vec2 => Boolean(p));
 
-  const stops = line.stopIds
-    .map((id) => city.stations.find((s) => s.id === id))
-    .filter((s): s is StationState => Boolean(s && (line.mode === 'ferry' || !s.isHub)));
-
-  if (line.mode === 'ferry') {
-    const orderedIds = stops.length > 0 ? orderStopsForRoute(stops[0].pos, stops.map((s) => ({ id: s.id, pos: s.pos }))) : [];
-    line.stopIds = orderedIds;
-  } else if (hub) {
-    const orderedIds = orderStopsForRoute(
-      hub.pos,
-      stops.map((s) => ({ id: s.id, pos: s.pos }))
-    );
-    line.stopIds = [hub.id, ...orderedIds];
+    const built = buildCorridorPath(cityDef, stopPositions, line.mode, line.segmentWaypoints ?? {});
+    line.polyline = built.polyline;
+    line.segmentLengths = built.segmentLengths;
+    line.totalLength = built.totalLength;
+    line.edgeKeys = built.edgeKeys;
   }
 
-  const stopPositions = line.stopIds
-    .map((id) => city.stations.find((s) => s.id === id)?.pos)
-    .filter((p): p is Vec2 => Boolean(p));
+  computeParallelLineOffsets(city.lines);
 
-  const built = buildCorridorPath(cityDef, stopPositions, line.mode);
-  line.polyline = built.polyline;
-  line.segmentLengths = built.segmentLengths;
-  line.totalLength = built.totalLength;
-
-  for (const veh of city.vehicles) {
-    if (veh.lineId !== line.id) continue;
-    veh.segmentProgress = Math.max(0.02, Math.min(0.98, veh.segmentProgress));
-    const sampled = samplePolyline(line.polyline, line.segmentLengths, line.totalLength, veh.segmentProgress);
-    veh.pos = sampled.pos;
-    veh.angle = sampled.angle;
-    veh.segmentIndex = sampled.segmentIndex;
+  for (const line of city.lines) {
+    const poly = line.offsetPolyline.length >= 2 ? line.offsetPolyline : line.polyline;
+    const lens = line.offsetPolyline.length >= 2 ? line.offsetSegmentLengths : line.segmentLengths;
+    const total = line.offsetPolyline.length >= 2 ? line.offsetTotalLength : line.totalLength;
+    for (const veh of city.vehicles) {
+      if (veh.lineId !== line.id) continue;
+      veh.segmentProgress = Math.max(0.02, Math.min(0.98, veh.segmentProgress));
+      const sampled = samplePolyline(poly, lens, total, veh.segmentProgress);
+      veh.pos = sampled.pos;
+      veh.angle = sampled.angle + (veh.direction === -1 ? Math.PI : 0);
+      veh.segmentIndex = sampled.segmentIndex;
+    }
   }
 }
 
@@ -237,8 +236,11 @@ function recomputeStationDemands(city: CityState): void {
       st.effectiveDemandPerMin = 0;
       continue;
     }
-    const line = city.lines.find((l) => l.id === st.lineId);
-    const fareMult = line ? FARE_CLASSES[line.fareClass].demandMult : 1;
+    const servingLines = getLinesServingStation(city, st.id);
+    const fareMult =
+      servingLines.length > 0
+        ? servingLines.reduce((s, l) => s + FARE_CLASSES[l.fareClass].demandMult, 0) / servingLines.length
+        : 1;
     const others = city.stations
       .filter((o) => o.id !== st.id)
       .map((o) => ({ pos: o.pos, isHub: o.isHub }));
@@ -251,13 +253,17 @@ function findStopProgresses(
   line: TransitLineState,
   stations: StationState[]
 ): Array<{ stationId: string; progress: number }> {
-  if (line.polyline.length < 2) return [];
+  const poly = line.offsetPolyline.length >= 2 ? line.offsetPolyline : line.polyline;
+  const lens = line.offsetPolyline.length >= 2 ? line.offsetSegmentLengths : line.segmentLengths;
+  const total = line.offsetPolyline.length >= 2 ? line.offsetTotalLength : line.totalLength;
+  if (poly.length < 2) return [];
+
   const out: Array<{ stationId: string; progress: number }> = [];
   let acc = 0;
   const vertexProgresses: number[] = [0];
-  for (let i = 0; i < line.segmentLengths.length; i++) {
-    acc += line.segmentLengths[i];
-    vertexProgresses.push(acc / Math.max(1, line.totalLength));
+  for (let i = 0; i < lens.length; i++) {
+    acc += lens[i];
+    vertexProgresses.push(acc / Math.max(1, total));
   }
 
   for (const id of line.stopIds) {
@@ -265,8 +271,8 @@ function findStopProgresses(
     if (!st) continue;
     let bestIdx = 0;
     let bestD = Infinity;
-    for (let i = 0; i < line.polyline.length; i++) {
-      const d = dist(line.polyline[i], st.pos);
+    for (let i = 0; i < poly.length; i++) {
+      const d = dist(poly[i], st.pos);
       if (d < bestD) {
         bestD = d;
         bestIdx = i;
@@ -291,7 +297,7 @@ export function createInitialCityState(
   const city: CityState = {
     cityId: cityDef.id,
     founded,
-    cash: founded ? 820 : 720,
+    cash: founded ? 900 : 760,
     overdraftFloor: OVERDRAFT_FLOOR,
     morale: 78,
     lifetimeRiders: 0,
@@ -330,7 +336,7 @@ export function createInitialCityState(
     telemetry: {
       concourseRate: 30,
       fleetRate: 34,
-      hubRate: 42,
+      hubRate: 44,
       demandRate: 28,
       bottleneckStage: 'concourse',
       grossCashPerSec: 12,
@@ -383,15 +389,21 @@ export function createInitialCityState(
     fareClass: 'standard',
     loadFactor: 0.35,
     stopIds: [hub.id],
+    segmentWaypoints: {},
+    edgeKeys: [],
     polyline: [],
     segmentLengths: [],
     totalLength: 1,
+    offsetPolyline: [],
+    offsetSegmentLengths: [],
+    offsetTotalLength: 1,
     congested: false,
   };
 
-  for (const s of cityDef.starterStops) {
+  // Starter line runs Stop 0 -> Hub -> Stop 1 (classic through-line!)
+  const starterStations: StationState[] = cityDef.starterStops.map((s) => {
     const distDef = cityDef.districts.find((d) => d.id === s.districtId);
-    const st: StationState = {
+    return {
       id: makeStationId(city, 'stop'),
       name: s.name,
       districtId: s.districtId,
@@ -411,17 +423,20 @@ export function createInitialCityState(
       localBoostLevel: 0,
       buildCostPaid: 220,
     };
-    city.stations.push(st);
-    line.stopIds.push(st.id);
-  }
+  });
 
+  city.stations.push(...starterStations);
+  line.stopIds = [starterStations[0].id, hub.id, starterStations[1].id];
   city.lines.push(line);
   recomputeStationDemands(city);
-  rebuildLineGeometry(cityDef, city, line);
+  rebuildAllLines(cityDef, city);
 
+  const poly = line.offsetPolyline.length >= 2 ? line.offsetPolyline : line.polyline;
+  const lens = line.offsetPolyline.length >= 2 ? line.offsetSegmentLengths : line.segmentLengths;
+  const total = line.offsetPolyline.length >= 2 ? line.offsetTotalLength : line.totalLength;
   for (let i = 0; i < 2; i++) {
     const startProgress = i === 0 ? 0.16 : 0.72;
-    const sampled = samplePolyline(line.polyline, line.segmentLengths, line.totalLength, startProgress);
+    const sampled = samplePolyline(poly, lens, total, startProgress);
     city.vehicles.push({
       id: makeVehicleId(city),
       lineId,
@@ -461,7 +476,7 @@ export function createNewGame(config: FoundingConfig, nowMs: number = Date.now()
     liveryColor: config.liveryColor,
     foundedAtMs: nowMs,
     unlockedAchievementIds: [],
-    blueprints: 1, // Starter blueprint so Research tree feels tangible right away
+    blueprints: 1,
     totalBlueprintsEarned: 1,
     masterplanRanks: createEmptyMasterplanRanks(),
     theme: 'dark',
@@ -489,7 +504,7 @@ export function createNewGame(config: FoundingConfig, nowMs: number = Date.now()
   } as Record<CityId, CityState>;
 
   const state: GameState = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     company,
     activeCityId: config.startingCityId,
     cities,
@@ -556,15 +571,15 @@ export function recomputeCityTelemetry(city: CityState, company: CompanyState | 
         continue;
       }
       const congestionMult = line.congested ? 0.7 : 1.0;
-      const modeSpeed = line.mode === 'metro' ? 1.3 : line.mode === 'ferry' ? 1.05 : 1.0;
+      const modeSpeed = line.mode === 'metro' ? 1.35 : line.mode === 'ferry' ? 1.1 : 1.0;
       const speedPxPerSec =
-        96 * modeSpeed * variant.speedMult * fleetLevelMult * surgeSpeedBoost * (martaActive ? 1.8 : 1.0) * congestionMult;
+        130 * modeSpeed * variant.speedMult * fleetLevelMult * surgeSpeedBoost * (martaActive ? 1.8 : 1.0) * congestionMult;
       const tripSec = Math.max(
         14,
-        (line.totalLength * 2) / Math.max(28, speedPxPerSec) + (martaActive ? 3.2 : 6.0) * Math.max(2, line.stopIds.length)
+        (line.totalLength * 2) / Math.max(32, speedPxPerSec) + (martaActive ? 3.2 : 6.0) * Math.max(2, line.stopIds.length)
       );
       const tripsPerMin = 60 / tripSec;
-      fleetRate += variant.capacity * tripsPerMin * 0.64;
+      fleetRate += variant.capacity * tripsPerMin * 0.66;
       lLoad += v.passengers;
       lCap += variant.capacity;
     }
@@ -689,10 +704,10 @@ function spawnDrone(cityDef: CityDef, city: CityState, company: CompanyState | n
   const isGolden = Math.random() < 0.25;
   const fromLeft = Math.random() < 0.5;
   const b = cityDef.playBounds;
-  const startY = b.minY + 80 + Math.random() * (b.maxY - b.minY - 160);
-  const endY = b.minY + 80 + Math.random() * (b.maxY - b.minY - 160);
-  const start: Vec2 = fromLeft ? { x: b.minX - 60, y: startY } : { x: b.maxX + 60, y: startY };
-  const end: Vec2 = fromLeft ? { x: b.maxX + 60, y: endY } : { x: b.minX - 60, y: endY };
+  const startY = b.minY + 180 + Math.random() * (b.maxY - b.minY - 360);
+  const endY = b.minY + 180 + Math.random() * (b.maxY - b.minY - 360);
+  const start: Vec2 = fromLeft ? { x: b.minX + 40, y: startY } : { x: b.maxX - 40, y: startY };
+  const end: Vec2 = fromLeft ? { x: b.maxX - 40, y: endY } : { x: b.minX + 40, y: endY };
 
   const droneBonus = getMasterplanBonus(company, 'drone-radar', 0.2);
   const baseSec = Math.max(10, city.telemetry.grossCashPerSec);
@@ -706,7 +721,7 @@ function spawnDrone(cityDef: CityDef, city: CityState, company: CompanyState | n
     start,
     end,
     progress: 0,
-    speed: isGolden ? 0.08 : 0.065,
+    speed: isGolden ? 0.068 : 0.055,
     rewardCash,
     goldenBoostSec: isGolden ? 22 : 0,
   };
@@ -727,9 +742,7 @@ function tickCityActive(
   const speedMpMult = getMasterplanBonus(company, 'fleet-speed', 0.12);
   const hubMpMult = getMasterplanBonus(company, 'hub-clearing', 0.16);
 
-  if (city.goldenBoostRemainingSec > 0) {
-    city.goldenBoostRemainingSec = Math.max(0, city.goldenBoostRemainingSec - dt);
-  }
+  if (city.goldenBoostRemainingSec > 0) city.goldenBoostRemainingSec = Math.max(0, city.goldenBoostRemainingSec - dt);
   for (const dr of city.dispatchers) {
     if (dr.activeRemainingSec > 0) dr.activeRemainingSec = Math.max(0, dr.activeRemainingSec - dt);
     if (dr.cooldownRemainingSec > 0) dr.cooldownRemainingSec = Math.max(0, dr.cooldownRemainingSec - dt);
@@ -765,9 +778,7 @@ function tickCityActive(
     const wasCrisis = st.crisisActive;
 
     if (fill >= 0.95) {
-      if (!kenjiActive) {
-        st.crisisTimer = Math.min(CRISIS_GRACE_SEC, st.crisisTimer + dt);
-      }
+      if (!kenjiActive) st.crisisTimer = Math.min(CRISIS_GRACE_SEC, st.crisisTimer + dt);
       if (st.crisisTimer >= CRISIS_GRACE_SEC) {
         st.crisisActive = true;
         st.alertLevel = 'crisis';
@@ -822,9 +833,13 @@ function tickCityActive(
     city.morale = Math.max(15, Math.min(100, city.morale + dt * recovery));
   }
 
-  // Vehicles
+  // Vehicles run cleanly along each line's PARALLEL OFFSET polyline!
   for (const line of city.lines) {
-    if (line.polyline.length < 2) continue;
+    const poly = line.offsetPolyline.length >= 2 ? line.offsetPolyline : line.polyline;
+    const lens = line.offsetPolyline.length >= 2 ? line.offsetSegmentLengths : line.segmentLengths;
+    const total = line.offsetPolyline.length >= 2 ? line.offsetTotalLength : line.totalLength;
+    if (poly.length < 2) continue;
+
     const stopProgresses = findStopProgresses(line, city.stations);
     const lineVehicles = city.vehicles.filter((v) => v.lineId === line.id);
 
@@ -840,9 +855,9 @@ function tickCityActive(
 
       const prevProg = v.segmentProgress;
       const congestionSpeedMult = line.congested ? 0.7 : 1.0;
-      const modeSpeed = line.mode === 'metro' ? 1.3 : line.mode === 'ferry' ? 1.05 : 1.0;
+      const modeSpeed = line.mode === 'metro' ? 1.35 : line.mode === 'ferry' ? 1.1 : 1.0;
       const pxPerSec =
-        96 *
+        130 *
         modeSpeed *
         variant.speedMult *
         fleetLevelMult *
@@ -850,7 +865,7 @@ function tickCityActive(
         (martaActive ? 1.8 : 1.0) *
         congestionSpeedMult;
 
-      const deltaProg = (pxPerSec * dt) / Math.max(1, line.totalLength);
+      const deltaProg = (pxPerSec * dt) / Math.max(1, total);
       let nextProg = prevProg + deltaProg * v.direction;
 
       let hitStop: { stationId: string; progress: number } | null = null;
@@ -877,7 +892,7 @@ function tickCityActive(
       }
 
       v.segmentProgress = hitStop ? hitStop.progress : nextProg;
-      const sampled = samplePolyline(line.polyline, line.segmentLengths, line.totalLength, v.segmentProgress);
+      const sampled = samplePolyline(poly, lens, total, v.segmentProgress);
       v.pos = sampled.pos;
       v.angle = sampled.angle + (v.direction === -1 ? Math.PI : 0);
       v.segmentIndex = sampled.segmentIndex;
@@ -898,9 +913,9 @@ function tickCityActive(
         const st = city.stations.find((s) => s.id === hitStop.stationId);
         if (st) {
           v.atStationId = st.id;
-          let dwellBase = 0.95;
-          if (st.alertLevel === 'congested' || st.alertLevel === 'critical') dwellBase = 1.4;
-          if (st.alertLevel === 'crisis') dwellBase = 2.1;
+          let dwellBase = 0.9;
+          if (st.alertLevel === 'congested' || st.alertLevel === 'critical') dwellBase = 1.35;
+          if (st.alertLevel === 'crisis') dwellBase = 2.05;
           if (martaActive) dwellBase *= 0.5;
           v.dwellTimer = dwellBase;
 
@@ -940,8 +955,7 @@ function tickCityActive(
   const cleared = Math.min(city.hubQueue, hubRatePerSec * dt);
   if (cleared > 0) {
     city.hubQueue -= cleared;
-    const fare = getAverageFarePerRider(city, company);
-    const earned = cleared * fare;
+    const earned = cleared * getAverageFarePerRider(city, company);
     city.cash += earned;
     city.lifetimeCashEarned += earned;
     city.lifetimeRiders += cleared;
@@ -956,7 +970,6 @@ function tickCityActive(
     city.lifetimeRiders += ambientRiders;
   }
 
-  // Drones
   const droneFreqMult = getMasterplanBonus(company, 'drone-radar', 0.2);
   city.droneSpawnTimer -= dt * droneFreqMult;
   if (city.droneSpawnTimer <= 0 && city.drones.length < 2) {
@@ -968,7 +981,7 @@ function tickCityActive(
     dr.progress += dr.speed * dt;
     dr.pos = {
       x: dr.start.x + (dr.end.x - dr.start.x) * dr.progress,
-      y: dr.start.y + (dr.end.y - dr.start.y) * dr.progress + Math.sin(dr.progress * Math.PI * 3) * 20,
+      y: dr.start.y + (dr.end.y - dr.start.y) * dr.progress + Math.sin(dr.progress * Math.PI * 3) * 26,
     };
     if (dr.progress >= 1) city.drones.splice(i, 1);
   }
@@ -1087,22 +1100,17 @@ export function placeStation(
   const cityDef = getCityDef(state.activeCityId);
   const evalRes = evaluateStationPlacement(cityDef, city, worldX, worldY, preferredLineId);
 
-  if (!evalRes.valid) {
-    return { ok: false, reason: evalRes.reason ?? 'Invalid location', events };
-  }
-
+  if (!evalRes.valid) return { ok: false, reason: evalRes.reason ?? 'Invalid location', events };
   const line = city.lines.find((l) => l.id === evalRes.targetLineId);
   if (!line) return { ok: false, reason: 'No active corridor', events };
 
   city.cash -= evalRes.cost;
   city.stationsPlacedCount += 1;
 
-  const newName = generateStationName(
-    evalRes.districtName,
-    city.stations.length + city.stationsPlacedCount,
-    line.mode
-  );
+  const existingNames = new Set(city.stations.map((s) => s.name));
+  const newName = generateStationName(evalRes.districtName, existingNames, line.mode);
   const capMpMult = getMasterplanBonus(state.company, 'platform-cap', 0.18);
+
   const st: StationState = {
     id: makeStationId(city, 'stop'),
     name: newName,
@@ -1127,9 +1135,9 @@ export function placeStation(
   };
 
   city.stations.push(st);
-  line.stopIds.push(st.id);
+  line.stopIds.push(st.id); // Preserves user's existing stop order!
   recomputeStationDemands(city);
-  rebuildLineGeometry(cityDef, city, line);
+  rebuildAllLines(cityDef, city);
   recomputeCityTelemetry(city, state.company);
 
   pushGazette(
@@ -1148,6 +1156,139 @@ export function placeStation(
   return { ok: true, stationId: st.id, events };
 }
 
+export function addStationToLine(
+  state: GameState,
+  lineId: string,
+  stationId: string,
+  insertIndex?: number
+): { ok: boolean; reason?: string; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const cityDef = getCityDef(state.activeCityId);
+  const line = city.lines.find((l) => l.id === lineId);
+  const st = city.stations.find((s) => s.id === stationId);
+  if (!line || !st) return { ok: false, reason: 'Line or station not found', events: [] };
+  if (line.stopIds.includes(stationId)) return { ok: true, events: [] };
+
+  const variant = getVariantById(line.variantId);
+  const nonHubStops = line.stopIds.filter((id) => !city.stations.find((s) => s.id === id)?.isHub).length;
+  if (!st.isHub && nonHubStops + 1 > variant.maxStops) {
+    return { ok: false, reason: `${line.code} capped at ${variant.maxStops} stops`, events: [] };
+  }
+
+  if (typeof insertIndex === 'number' && insertIndex >= 0 && insertIndex <= line.stopIds.length) {
+    line.stopIds.splice(insertIndex, 0, stationId);
+    line.segmentWaypoints = {};
+  } else {
+    // Append to the nearest end of the line so stop order stays natural
+    const first = city.stations.find((s) => s.id === line.stopIds[0]);
+    const last = city.stations.find((s) => s.id === line.stopIds[line.stopIds.length - 1]);
+    if (first && last && dist(st.pos, first.pos) < dist(st.pos, last.pos)) {
+      line.stopIds.unshift(stationId);
+      const shifted: Record<number, Vec2> = {};
+      for (const [k, v] of Object.entries(line.segmentWaypoints)) {
+        shifted[Number(k) + 1] = v;
+      }
+      line.segmentWaypoints = shifted;
+    } else {
+      line.stopIds.push(stationId);
+    }
+  }
+
+  recomputeStationDemands(city);
+  rebuildAllLines(cityDef, city);
+  recomputeCityTelemetry(city, state.company);
+  return {
+    ok: true,
+    events: [{ kind: 'upgrade', message: `Added ${st.name} to ${line.code}`, pos: st.pos }],
+  };
+}
+
+export function removeStationFromLine(
+  state: GameState,
+  lineId: string,
+  stationId: string
+): { ok: boolean; reason?: string; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const cityDef = getCityDef(state.activeCityId);
+  const line = city.lines.find((l) => l.id === lineId);
+  const st = city.stations.find((s) => s.id === stationId);
+  if (!line || !st) return { ok: false, reason: 'Line or station not found', events: [] };
+  const idx = line.stopIds.indexOf(stationId);
+  if (idx === -1) return { ok: true, events: [] };
+  if (line.stopIds.length <= 2) {
+    return { ok: false, reason: `Keep at least 2 stops on ${line.code}`, events: [] };
+  }
+
+  line.stopIds.splice(idx, 1);
+  line.segmentWaypoints = {};
+  recomputeStationDemands(city);
+  rebuildAllLines(cityDef, city);
+  recomputeCityTelemetry(city, state.company);
+  return {
+    ok: true,
+    events: [{ kind: 'upgrade', message: `Removed ${st.name} from ${line.code}` }],
+  };
+}
+
+export function reorderLineStop(
+  state: GameState,
+  lineId: string,
+  fromIndex: number,
+  toIndex: number
+): { ok: boolean; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const cityDef = getCityDef(state.activeCityId);
+  const line = city.lines.find((l) => l.id === lineId);
+  if (!line) return { ok: false, events: [] };
+  if (
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= line.stopIds.length ||
+    toIndex >= line.stopIds.length ||
+    fromIndex === toIndex
+  ) {
+    return { ok: false, events: [] };
+  }
+  const [moved] = line.stopIds.splice(fromIndex, 1);
+  line.stopIds.splice(toIndex, 0, moved);
+  line.segmentWaypoints = {};
+  rebuildAllLines(cityDef, city);
+  recomputeCityTelemetry(city, state.company);
+  return { ok: true, events: [{ kind: 'upgrade', message: `Reordered ${line.code} stops` }] };
+}
+
+export function setLineSegmentWaypoint(
+  state: GameState,
+  lineId: string,
+  legIndex: number,
+  waypoint: Vec2 | null
+): { ok: boolean; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const cityDef = getCityDef(state.activeCityId);
+  const line = city.lines.find((l) => l.id === lineId);
+  if (!line || legIndex < 0 || legIndex >= line.stopIds.length - 1) return { ok: false, events: [] };
+  if (!line.segmentWaypoints) line.segmentWaypoints = {};
+  if (waypoint) {
+    line.segmentWaypoints[legIndex] = { x: Math.round(waypoint.x), y: Math.round(waypoint.y) };
+  } else {
+    delete line.segmentWaypoints[legIndex];
+  }
+  rebuildAllLines(cityDef, city);
+  recomputeCityTelemetry(city, state.company);
+  return { ok: true, events: [] };
+}
+
+export function resetLineWaypoints(state: GameState, lineId: string): SimEvent[] {
+  const city = state.cities[state.activeCityId];
+  const cityDef = getCityDef(state.activeCityId);
+  const line = city.lines.find((l) => l.id === lineId);
+  if (!line) return [];
+  line.segmentWaypoints = {};
+  rebuildAllLines(cityDef, city);
+  recomputeCityTelemetry(city, state.company);
+  return [{ kind: 'upgrade', message: `Reset ${line.code} to shortest roads` }];
+}
+
 export function moveStation(
   state: GameState,
   stationId: string,
@@ -1160,10 +1301,16 @@ export function moveStation(
   const st = city.stations.find((s) => s.id === stationId);
   if (!st || st.isHub) return { ok: false, reason: 'Cannot relocate Central Hub', events };
 
-  const evalRes = evaluateStationPlacement(cityDef, city, worldX, worldY, st.lineId ?? undefined, stationId);
-  if (!evalRes.valid) {
-    return { ok: false, reason: evalRes.reason ?? 'Invalid relocation spot', events };
-  }
+  const serving = getLinesServingStation(city, stationId)[0];
+  const evalRes = evaluateStationPlacement(
+    cityDef,
+    city,
+    worldX,
+    worldY,
+    serving?.id ?? st.lineId ?? undefined,
+    stationId
+  );
+  if (!evalRes.valid) return { ok: false, reason: evalRes.reason ?? 'Invalid relocation spot', events };
 
   city.cash -= evalRes.cost;
   st.pos = evalRes.snappedPos;
@@ -1172,11 +1319,7 @@ export function moveStation(
   st.baseDemandPerMin = evalRes.baseDemandPerMin;
 
   recomputeStationDemands(city);
-  for (const line of city.lines) {
-    if (line.stopIds.includes(stationId)) {
-      rebuildLineGeometry(cityDef, city, line);
-    }
-  }
+  rebuildAllLines(cityDef, city);
   recomputeCityTelemetry(city, state.company);
   events.push({
     kind: 'station-moved',
@@ -1198,14 +1341,17 @@ export function deleteStation(
   const st = city.stations[stIdx];
   if (st.isHub) return { ok: false, reason: 'Central Hub cannot be demolished', refund: 0, events };
 
-  const line = city.lines.find((l) => l.id === st.lineId);
-  if (line) {
-    const remainingStops = line.stopIds.filter((id) => id !== stationId);
-    const minNeeded = line.mode === 'ferry' ? 2 : 2; // Keep Hub + 1 stop (or 2 ferry docks)
-    if (remainingStops.length < minNeeded) {
-      return { ok: false, reason: `Keep at least ${line.mode === 'ferry' ? '2 docks' : '1 stop'} on ${line.code}`, refund: 0, events };
+  for (const line of city.lines) {
+    if (line.stopIds.includes(stationId) && line.stopIds.length <= 2) {
+      return { ok: false, reason: `Keep at least 2 stops on ${line.code}`, refund: 0, events };
     }
-    line.stopIds = remainingStops;
+  }
+
+  for (const line of city.lines) {
+    if (line.stopIds.includes(stationId)) {
+      line.stopIds = line.stopIds.filter((id) => id !== stationId);
+      line.segmentWaypoints = {};
+    }
   }
 
   const refund = Math.round(Math.max(80, st.buildCostPaid * 0.5));
@@ -1213,7 +1359,7 @@ export function deleteStation(
   city.cash += refund;
 
   recomputeStationDemands(city);
-  if (line) rebuildLineGeometry(cityDef, city, line);
+  rebuildAllLines(cityDef, city);
   recomputeCityTelemetry(city, state.company);
   events.push({
     kind: 'station-deleted',
@@ -1229,38 +1375,7 @@ export function reassignStationLine(
   stationId: string,
   newLineId: string
 ): { ok: boolean; reason?: string; events: SimEvent[] } {
-  const events: SimEvent[] = [];
-  const city = state.cities[state.activeCityId];
-  const cityDef = getCityDef(state.activeCityId);
-  const st = city.stations.find((s) => s.id === stationId);
-  const targetLine = city.lines.find((l) => l.id === newLineId);
-  if (!st || st.isHub || !targetLine) return { ok: false, reason: 'Invalid assignment', events };
-  if (st.lineId === newLineId) return { ok: true, events };
-
-  const oldLine = city.lines.find((l) => l.id === st.lineId);
-  if (oldLine && oldLine.mode !== targetLine.mode) {
-    return { ok: false, reason: `Only compatible with ${oldLine.mode} lines`, events };
-  }
-  const variant = getVariantById(targetLine.variantId);
-  const targetNonHubCount = targetLine.stopIds.filter((id) => !city.stations.find((s) => s.id === id)?.isHub).length;
-  if (targetNonHubCount + 1 > variant.maxStops) {
-    return { ok: false, reason: `${targetLine.code} capped at ${variant.maxStops} stops`, events };
-  }
-  if (oldLine) {
-    if (oldLine.stopIds.length <= 2) {
-      return { ok: false, reason: `Keep at least 1 stop on ${oldLine.code}`, events };
-    }
-    oldLine.stopIds = oldLine.stopIds.filter((id) => id !== stationId);
-  }
-
-  st.lineId = newLineId;
-  targetLine.stopIds.push(stationId);
-  if (oldLine) rebuildLineGeometry(cityDef, city, oldLine);
-  rebuildLineGeometry(cityDef, city, targetLine);
-  recomputeStationDemands(city);
-  recomputeCityTelemetry(city, state.company);
-  events.push({ kind: 'upgrade', message: `${st.name} moved to ${targetLine.code}` });
-  return { ok: true, events };
+  return addStationToLine(state, newLineId, stationId);
 }
 
 export function createLine(
@@ -1273,9 +1388,7 @@ export function createLine(
   if (!city.unlockedModes.includes(mode)) {
     return { ok: false, reason: `Unlock ${MODE_META[mode].label} first`, events };
   }
-  if (city.cash < NEW_LINE_COST) {
-    return { ok: false, reason: `Need $${NEW_LINE_COST.toLocaleString()}`, events };
-  }
+  if (city.cash < NEW_LINE_COST) return { ok: false, reason: `Need $${NEW_LINE_COST.toLocaleString()}`, events };
 
   const sameModeLines = city.lines.filter((l) => l.mode === mode);
   if (sameModeLines.length >= 3) {
@@ -1289,28 +1402,32 @@ export function createLine(
   const defaultVariant = getVariantsForMode(mode)[0];
   const hub = city.stations.find((s) => s.isHub)!;
 
-  // Create line with a valid starter station so it immediately runs vehicles!
   const lineId = makeLineId(city, mode, num);
   const candidatePool: Array<{ x: number; y: number; name: string }> =
     city.cityId === 'vespera-bay'
       ? [
-          { x: 1145, y: 585, name: 'East Docks Plaza' },
-          { x: 825, y: 895, name: 'Harbor Island' },
-          { x: 325, y: 395, name: 'Botanic Gate' },
+          { x: 1640, y: 540, name: 'Bayview Plaza' },
+          { x: 1210, y: 1370, name: 'Harbor Island' },
+          { x: 560, y: 540, name: 'Botanic Gate' },
         ]
       : [
-          { x: 1205, y: 350, name: 'Campus North' },
-          { x: 455, y: 945, name: 'Foundry West' },
-          { x: 970, y: 945, name: 'Rivergate East' },
+          { x: 1740, y: 460, name: 'University Plaza' },
+          { x: 460, y: 1340, name: 'Old Mill Crossing' },
+          { x: 1740, y: 1340, name: 'Rivergate East' },
         ];
   const picked =
     candidatePool.find((c) => city.stations.every((s) => dist(s.pos, c) > 78)) ??
-    { x: hub.pos.x + 190, y: hub.pos.y - 110, name: `${code} Terminal` };
+    { x: hub.pos.x + 280, y: hub.pos.y - 160, name: `${code} Terminal` };
 
+  const existingNames = new Set(city.stations.map((s) => s.name));
   const district = findDistrictAt(cityDef, picked);
+  const uniqueName = existingNames.has(picked.name)
+    ? generateStationName(district?.name ?? code, existingNames, mode)
+    : picked.name;
+
   const st: StationState = {
     id: makeStationId(city, 'ln'),
-    name: picked.name,
+    name: uniqueName,
     districtId: district?.id ?? cityDef.hubDistrictId,
     districtName: district?.name ?? 'District',
     pos: { x: picked.x, y: picked.y },
@@ -1342,18 +1459,26 @@ export function createLine(
     fareClass: 'standard',
     loadFactor: 0.25,
     stopIds: mode === 'ferry' ? [st.id] : [hub.id, st.id],
+    segmentWaypoints: {},
+    edgeKeys: [],
     polyline: [],
     segmentLengths: [],
     totalLength: 1,
+    offsetPolyline: [],
+    offsetSegmentLengths: [],
+    offsetTotalLength: 1,
     congested: false,
   };
 
   city.stations.push(st);
   city.lines.push(line);
   recomputeStationDemands(city);
-  rebuildLineGeometry(cityDef, city, line);
+  rebuildAllLines(cityDef, city);
 
-  const sampled = samplePolyline(line.polyline, line.segmentLengths, line.totalLength, 0.25);
+  const poly = line.offsetPolyline.length >= 2 ? line.offsetPolyline : line.polyline;
+  const lens = line.offsetPolyline.length >= 2 ? line.offsetSegmentLengths : line.segmentLengths;
+  const total = line.offsetPolyline.length >= 2 ? line.offsetTotalLength : line.totalLength;
+  const sampled = samplePolyline(poly, lens, total, 0.25);
   city.vehicles.push({
     id: makeVehicleId(city),
     lineId,
@@ -1426,17 +1551,18 @@ export function buyVehicle(
   const line = city.lines.find((l) => l.id === lineId);
   if (!line) return { ok: false, reason: 'Line not found', events };
   const variant = getVariantById(line.variantId);
-  if (city.cash < variant.vehicleCost) {
-    return { ok: false, reason: `Need $${variant.vehicleCost.toLocaleString()}`, events };
-  }
+  if (city.cash < variant.vehicleCost) return { ok: false, reason: `Need $${variant.vehicleCost.toLocaleString()}`, events };
 
   city.cash -= variant.vehicleCost;
+  const poly = line.offsetPolyline.length >= 2 ? line.offsetPolyline : line.polyline;
+  const lens = line.offsetPolyline.length >= 2 ? line.offsetSegmentLengths : line.segmentLengths;
+  const total = line.offsetPolyline.length >= 2 ? line.offsetTotalLength : line.totalLength;
   let startProgress = 0.08 + Math.random() * 0.8;
   if (spawnStationId) {
     const sp = findStopProgresses(line, city.stations).find((p) => p.stationId === spawnStationId);
     if (sp) startProgress = sp.progress;
   }
-  const sampled = samplePolyline(line.polyline, line.segmentLengths, line.totalLength, startProgress);
+  const sampled = samplePolyline(poly, lens, total, startProgress);
   const id = makeVehicleId(city);
   city.vehicles.push({
     id,
@@ -1458,11 +1584,7 @@ export function buyVehicle(
   });
 
   recomputeCityTelemetry(city, state.company);
-  events.push({
-    kind: 'vehicle-deployed',
-    message: `+1 ${variant.name} on ${line.code}`,
-    pos: sampled.pos,
-  });
+  events.push({ kind: 'vehicle-deployed', message: `+1 ${variant.name} on ${line.code}`, pos: sampled.pos });
   return { ok: true, vehicleId: id, events };
 }
 
@@ -1475,21 +1597,14 @@ export function sellVehicle(
   const line = city.lines.find((l) => l.id === lineId);
   if (!line) return { ok: false, reason: 'Line not found', refund: 0, events };
   const lineVehs = city.vehicles.filter((v) => v.lineId === lineId);
-  if (lineVehs.length <= 1) {
-    return { ok: false, reason: `Keep at least 1 unit on ${line.code}`, refund: 0, events };
-  }
+  if (lineVehs.length <= 1) return { ok: false, reason: `Keep at least 1 unit on ${line.code}`, refund: 0, events };
   const victim = lineVehs[lineVehs.length - 1];
   const variant = getVariantById(victim.variantId);
   const refund = Math.round(variant.vehicleCost * 0.5);
   city.vehicles = city.vehicles.filter((v) => v.id !== victim.id);
   city.cash += refund;
   recomputeCityTelemetry(city, state.company);
-  events.push({
-    kind: 'vehicle-sold',
-    message: `Retired 1 unit from ${line.code} (+$${refund})`,
-    amount: refund,
-    pos: victim.pos,
-  });
+  events.push({ kind: 'vehicle-sold', message: `Retired 1 unit from ${line.code} (+$${refund})`, amount: refund, pos: victim.pos });
   return { ok: true, refund, events };
 }
 
@@ -1498,22 +1613,15 @@ export function setLineVariant(
   lineId: string,
   variantId: string
 ): { ok: boolean; reason?: string; events: SimEvent[] } {
-  const events: SimEvent[] = [];
   const city = state.cities[state.activeCityId];
   const line = city.lines.find((l) => l.id === lineId);
-  if (!line) return { ok: false, reason: 'Line not found', events };
+  if (!line) return { ok: false, reason: 'Line not found', events: [] };
   const variant = getVariantById(variantId);
-  if (variant.mode !== line.mode) return { ok: false, reason: 'Incompatible mode', events };
-
+  if (variant.mode !== line.mode) return { ok: false, reason: 'Incompatible mode', events: [] };
   const nonHubStops = line.stopIds.filter((id) => !city.stations.find((s) => s.id === id)?.isHub).length;
   if (nonHubStops > variant.maxStops) {
-    return {
-      ok: false,
-      reason: `${variant.name} supports max ${variant.maxStops} stops (line has ${nonHubStops})`,
-      events,
-    };
+    return { ok: false, reason: `${variant.name} supports max ${variant.maxStops} stops (line has ${nonHubStops})`, events: [] };
   }
-
   line.variantId = variant.id;
   for (const v of city.vehicles) {
     if (v.lineId === line.id) {
@@ -1522,8 +1630,7 @@ export function setLineVariant(
     }
   }
   recomputeCityTelemetry(city, state.company);
-  events.push({ kind: 'upgrade', message: `${line.code} upgraded to ${variant.name}` });
-  return { ok: true, events };
+  return { ok: true, events: [{ kind: 'upgrade', message: `${line.code} upgraded to ${variant.name}` }] };
 }
 
 export function setLineFareClass(
@@ -1537,10 +1644,7 @@ export function setLineFareClass(
   line.fareClass = fareClass;
   recomputeStationDemands(city);
   recomputeCityTelemetry(city, state.company);
-  return {
-    ok: true,
-    events: [{ kind: 'upgrade', message: `${line.code} set to ${FARE_CLASSES[fareClass].label} fares` }],
-  };
+  return { ok: true, events: [{ kind: 'upgrade', message: `${line.code} set to ${FARE_CLASSES[fareClass].label} fares` }] };
 }
 
 export function unlockMode(
@@ -1551,9 +1655,7 @@ export function unlockMode(
   const events: SimEvent[] = [];
   const city = state.cities[state.activeCityId];
   const cityDef = getCityDef(state.activeCityId);
-  if (city.unlockedModes.includes(mode)) {
-    return { ok: false, reason: `${MODE_META[mode].label} already active`, events };
-  }
+  if (city.unlockedModes.includes(mode)) return { ok: false, reason: `${MODE_META[mode].label} already active`, events };
   const cost = MODE_UNLOCK_COST[mode];
   if (city.cash < cost) return { ok: false, reason: `Need $${cost.toLocaleString()}`, events };
 
@@ -1574,20 +1676,30 @@ export function unlockMode(
     fareClass: 'standard',
     loadFactor: 0.3,
     stopIds: [],
+    segmentWaypoints: {},
+    edgeKeys: [],
     polyline: [],
     segmentLengths: [],
     totalLength: 1,
+    offsetPolyline: [],
+    offsetSegmentLengths: [],
+    offsetTotalLength: 1,
     congested: false,
   };
 
   const capMpMult = getMasterplanBonus(state.company, 'platform-cap', 0.18);
+  const existingNames = new Set(city.stations.map((s) => s.name));
 
   if (mode === 'ferry') {
     for (const dock of cityDef.ferryStarterStops) {
       const district = cityDef.districts.find((d) => d.id === dock.districtId);
+      const uniqueName = existingNames.has(dock.name)
+        ? generateStationName(district?.name ?? 'Harbor', existingNames, 'ferry')
+        : dock.name;
+      existingNames.add(uniqueName);
       const st: StationState = {
         id: makeStationId(city, 'dock'),
-        name: dock.name,
+        name: uniqueName,
         districtId: dock.districtId,
         districtName: district?.name ?? 'Waterfront',
         pos: { ...dock.pos },
@@ -1612,9 +1724,12 @@ export function unlockMode(
   } else if (mode === 'metro') {
     const ms = cityDef.metroStarterStop;
     const district = cityDef.districts.find((d) => d.id === ms.districtId);
+    const uniqueName = existingNames.has(ms.name)
+      ? generateStationName(district?.name ?? 'Central', existingNames, 'metro')
+      : ms.name;
     const st: StationState = {
       id: makeStationId(city, 'tube'),
-      name: ms.name,
+      name: uniqueName,
       districtId: ms.districtId,
       districtName: district?.name ?? 'Central',
       pos: { ...ms.pos },
@@ -1636,14 +1751,18 @@ export function unlockMode(
     city.stations.push(st);
     line.stopIds = [hub.id, st.id];
   } else {
+    // Tram shares Hub & starter corridor across a bridge so parallel side-by-side lanes shine immediately!
     const crossBridgeCandidate =
       city.cityId === 'vespera-bay'
-        ? { x: 1145, y: 395, name: 'Eastgate Quay' }
-        : { x: 1205, y: 945, name: 'Rivergate Plaza' };
+        ? { x: 1640, y: 540, name: 'Eastgate Quay' }
+        : { x: 1740, y: 1340, name: 'Rivergate Plaza' };
     const district = findDistrictAt(cityDef, crossBridgeCandidate);
+    const uniqueName = existingNames.has(crossBridgeCandidate.name)
+      ? generateStationName(district?.name ?? 'Exchange', existingNames, mode)
+      : crossBridgeCandidate.name;
     const newStop: StationState = {
       id: makeStationId(city, 'mode'),
-      name: crossBridgeCandidate.name,
+      name: uniqueName,
       districtId: district?.id ?? cityDef.hubDistrictId,
       districtName: district?.name ?? 'Cross-River District',
       pos: { x: crossBridgeCandidate.x, y: crossBridgeCandidate.y },
@@ -1662,14 +1781,19 @@ export function unlockMode(
       buildCostPaid: 260,
     };
     city.stations.push(newStop);
-    line.stopIds = [hub.id, newStop.id];
+    // Include one existing starter stop so the player immediately sees side-by-side parallel lanes on roads!
+    const sharedStop = city.stations.find((s) => !s.isHub && s.id !== newStop.id);
+    line.stopIds = sharedStop ? [sharedStop.id, hub.id, newStop.id] : [hub.id, newStop.id];
   }
 
   city.lines.push(line);
   recomputeStationDemands(city);
-  rebuildLineGeometry(cityDef, city, line);
+  rebuildAllLines(cityDef, city);
 
-  const sampled = samplePolyline(line.polyline, line.segmentLengths, line.totalLength, 0.22);
+  const poly = line.offsetPolyline.length >= 2 ? line.offsetPolyline : line.polyline;
+  const lens = line.offsetPolyline.length >= 2 ? line.offsetSegmentLengths : line.segmentLengths;
+  const total = line.offsetPolyline.length >= 2 ? line.offsetTotalLength : line.totalLength;
+  const sampled = samplePolyline(poly, lens, total, 0.22);
   city.vehicles.push({
     id: makeVehicleId(city),
     lineId,
@@ -1705,10 +1829,7 @@ export function unlockSecondMode(state: GameState, nowMs: number = Date.now()) {
   return unlockMode(state, next, nowMs);
 }
 
-export function claimContract(
-  state: GameState,
-  contractId: string
-): { ok: boolean; events: SimEvent[] } {
+export function claimContract(state: GameState, contractId: string): { ok: boolean; events: SimEvent[] } {
   const city = state.cities[state.activeCityId];
   const company = state.company;
   const idx = city.contracts.findIndex((c) => c.id === contractId);
@@ -1726,13 +1847,7 @@ export function claimContract(
   recomputeCityTelemetry(city, company);
   return {
     ok: true,
-    events: [
-      {
-        kind: 'contract-claimed',
-        message: `Contract +$${ct.rewardCash.toLocaleString()} · +${ct.rewardBlueprints} BP`,
-        amount: ct.rewardCash,
-      },
-    ],
+    events: [{ kind: 'contract-claimed', message: `Contract +$${ct.rewardCash.toLocaleString()} · +${ct.rewardBlueprints} BP`, amount: ct.rewardCash }],
   };
 }
 
@@ -1751,26 +1866,20 @@ export function buyMasterplanUpgrade(
 
   company.blueprints -= cost;
   company.masterplanRanks[upgradeId] = rank + 1;
-  for (const c of Object.values(state.cities)) {
-    recomputeCityTelemetry(c, company);
-  }
-  return {
-    ok: true,
-    events: [{ kind: 'masterplan', message: `${def.name} Rank ${rank + 1}` }],
-  };
+  for (const c of Object.values(state.cities)) recomputeCityTelemetry(c, company);
+  return { ok: true, events: [{ kind: 'masterplan', message: `${def.name} Rank ${rank + 1}` }] };
 }
 
 export function triggerDispatcher(
   state: GameState,
   dispatcherId: 'marta-vance' | 'kenji-sato'
 ): { ok: boolean; reason?: string; events: SimEvent[] } {
-  const events: SimEvent[] = [];
   const city = state.cities[state.activeCityId];
   const def = DISPATCHERS.find((d) => d.id === dispatcherId);
   const rt = city.dispatchers.find((d) => d.id === dispatcherId);
-  if (!def || !rt) return { ok: false, reason: 'Dispatcher unavailable', events };
-  if (rt.activeRemainingSec > 0) return { ok: false, reason: 'Already active', events };
-  if (rt.cooldownRemainingSec > 0) return { ok: false, reason: `Cooling down (${Math.ceil(rt.cooldownRemainingSec)}s)`, events };
+  if (!def || !rt) return { ok: false, reason: 'Dispatcher unavailable', events: [] };
+  if (rt.activeRemainingSec > 0) return { ok: false, reason: 'Already active', events: [] };
+  if (rt.cooldownRemainingSec > 0) return { ok: false, reason: `Cooling down (${Math.ceil(rt.cooldownRemainingSec)}s)`, events: [] };
 
   rt.activeRemainingSec = def.durationSec;
   rt.cooldownRemainingSec = def.cooldownSec;
@@ -1785,8 +1894,7 @@ export function triggerDispatcher(
     }
   }
   recomputeCityTelemetry(city, state.company);
-  events.push({ kind: 'dispatcher', message: `${def.name} deployed` });
-  return { ok: true, events };
+  return { ok: true, events: [{ kind: 'dispatcher', message: `${def.name} deployed` }] };
 }
 
 export function setSurgeHolding(state: GameState, holding: boolean): SimEvent[] {
@@ -1836,19 +1944,17 @@ export function repairVehicle(
   state: GameState,
   vehicleId: string
 ): { ok: boolean; reason?: string; cost: number; events: SimEvent[] } {
-  const events: SimEvent[] = [];
   const city = state.cities[state.activeCityId];
   const veh = city.vehicles.find((v) => v.id === vehicleId);
-  if (!veh) return { ok: false, reason: 'Vehicle not found', cost: 0, events };
+  if (!veh) return { ok: false, reason: 'Vehicle not found', cost: 0, events: [] };
   const cost = getRepairCost(city, veh.variantId);
-  if (city.cash > 0 && city.cash < cost) return { ok: false, reason: `Need $${cost}`, cost, events };
+  if (city.cash > 0 && city.cash < cost) return { ok: false, reason: `Need $${cost}`, cost, events: [] };
   const variant = getVariantById(veh.variantId);
   city.cash -= cost;
   veh.brokenDown = false;
   veh.reliability = variant.reliability;
   recomputeCityTelemetry(city, state.company);
-  events.push({ kind: 'repair', message: cost === 0 ? 'Emergency Tow Complete ($0)' : `Vehicle Repaired (-$${cost})` });
-  return { ok: true, cost, events };
+  return { ok: true, cost, events: [{ kind: 'repair', message: cost === 0 ? 'Emergency Tow Complete ($0)' : `Vehicle Repaired (-$${cost})` }] };
 }
 
 export function repairAllVehicles(state: GameState): { repaired: number; cost: number; events: SimEvent[] } {
@@ -1885,19 +1991,17 @@ export function boostStationPlatform(
   state: GameState,
   stationId: string
 ): { ok: boolean; reason?: string; cost: number; events: SimEvent[] } {
-  const events: SimEvent[] = [];
   const city = state.cities[state.activeCityId];
   const st = city.stations.find((s) => s.id === stationId);
-  if (!st || st.isHub) return { ok: false, reason: 'Invalid station', cost: 0, events };
+  if (!st || st.isHub) return { ok: false, reason: 'Invalid station', cost: 0, events: [] };
   const cost = Math.round(145 * Math.pow(1.65, st.localBoostLevel));
-  if (city.cash < cost) return { ok: false, reason: `Need $${cost}`, cost, events };
+  if (city.cash < cost) return { ok: false, reason: `Need $${cost}`, cost, events: [] };
   city.cash -= cost;
   st.localBoostLevel += 1;
   st.capacity = Math.round((46 + st.localBoostLevel * 12) * (1 + (city.concourseLevel - 1) * 0.25) * getMasterplanBonus(state.company, 'platform-cap', 0.18));
   st.queue = Math.max(0, st.queue - 6);
   recomputeCityTelemetry(city, state.company);
-  events.push({ kind: 'upgrade', message: `${st.name} platform expanded` });
-  return { ok: true, cost, events };
+  return { ok: true, cost, events: [{ kind: 'upgrade', message: `${st.name} platform expanded` }] };
 }
 
 export function switchCity(
@@ -1922,6 +2026,7 @@ export function switchCity(
     );
   }
   ensureContracts(target);
+  rebuildAllLines(getCityDef(targetCityId), target);
   recomputeCityTelemetry(target, state.company);
   events.push({ kind: 'city-switched', message: getCityDef(targetCityId).name });
   checkAchievements(state, events, nowMs);
@@ -1933,20 +2038,18 @@ export function sendSeedGrant(
   fromCityId: CityId,
   toCityId: CityId
 ): { ok: boolean; reason?: string; events: SimEvent[] } {
-  const events: SimEvent[] = [];
-  if (fromCityId === toCityId) return { ok: false, reason: 'Select another city', events };
+  if (fromCityId === toCityId) return { ok: false, reason: 'Select another city', events: [] };
   const from = state.cities[fromCityId];
   const to = state.cities[toCityId];
-  if (to.seedGrantReceived) return { ok: false, reason: 'Seed grant already used for this city', events };
+  if (to.seedGrantReceived) return { ok: false, reason: 'Seed grant already used for this city', events: [] };
   if (from.cash < CORPORATE_SEED_GRANT_MIN_BALANCE) {
-    return { ok: false, reason: `Source city needs $${CORPORATE_SEED_GRANT_MIN_BALANCE.toLocaleString()}+ surplus`, events };
+    return { ok: false, reason: `Source city needs $${CORPORATE_SEED_GRANT_MIN_BALANCE.toLocaleString()}+ surplus`, events: [] };
   }
   from.cash -= CORPORATE_SEED_GRANT_AMOUNT;
   to.cash += CORPORATE_SEED_GRANT_AMOUNT;
   to.seedGrantReceived = true;
   if (state.company) state.company.corporateGrantSentCount += 1;
-  events.push({ kind: 'upgrade', message: `Wired $${CORPORATE_SEED_GRANT_AMOUNT.toLocaleString()} Seed Grant` });
-  return { ok: true, events };
+  return { ok: true, events: [{ kind: 'upgrade', message: `Wired $${CORPORATE_SEED_GRANT_AMOUNT.toLocaleString()} Seed Grant` }] };
 }
 
 export function getNextStationCost(city: CityState): number {

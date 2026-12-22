@@ -37,7 +37,7 @@ export function TopBar({
   const morale = Math.round(city.morale);
   const moraleColor =
     morale < 45 ? 'var(--signal-crimson)' : morale < 65 ? 'var(--signal-amber)' : 'var(--signal-emerald)';
-  const r = 14;
+  const r = 16.5;
   const circ = 2 * Math.PI * r;
   const dash = circ * (Math.max(0, Math.min(100, morale)) / 100);
 
@@ -76,18 +76,18 @@ export function TopBar({
             title={`Local Civic Morale in ${cityDef.name}: ${morale}%`}
             aria-label={`Civic Morale ${morale} percent`}
           >
-            <svg width="36" height="36" viewBox="0 0 36 36">
-              <circle cx="18" cy="18" r={r} fill="var(--surface-well)" stroke="var(--border-steel)" strokeWidth="3.5" />
+            <svg width="40" height="40" viewBox="0 0 40 40">
+              <circle cx="20" cy="20" r={r} fill="var(--surface-well)" stroke="var(--border-steel)" strokeWidth="3.5" />
               <circle
-                cx="18"
-                cy="18"
+                cx="20"
+                cy="20"
                 r={r}
                 fill="none"
                 stroke={moraleColor}
                 strokeWidth="3.5"
                 strokeDasharray={`${dash} ${circ}`}
                 strokeLinecap="round"
-                transform="rotate(-90 18 18)"
+                transform="rotate(-90 20 20)"
               />
             </svg>
             <span>{morale}</span>

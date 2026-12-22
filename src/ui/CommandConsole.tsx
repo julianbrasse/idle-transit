@@ -1,15 +1,18 @@
 import { getRepairCost, getUpgradeCost, formatMoney } from '../sim/engine';
-import type { BottleneckStage, CityState, PlacementEvaluation } from '../sim/types';
+import type { BottleneckStage, CityState, PlacementEvaluation, TransitLineState } from '../sim/types';
 import {
   IconBolt,
   IconBus,
+  IconCheck,
   IconCity,
   IconClose,
   IconConcourse,
   IconContracts,
   IconLines,
   IconMove,
+  IconPlus,
   IconRecenter,
+  IconReset,
   IconStation,
   IconUsers,
   IconWarning,
@@ -21,6 +24,7 @@ interface CommandConsoleProps {
   placementMode: boolean;
   relocatingStationName: string | null;
   placementEval: PlacementEvaluation | null;
+  routeEditLine: TransitLineState | null;
   readyContractsCount: number;
   onUpgrade: (stage: BottleneckStage) => void;
   onRepairAll: () => void;
@@ -29,6 +33,9 @@ interface CommandConsoleProps {
   onEnterPlacement: () => void;
   onCancelPlacement: () => void;
   onConfirmPlacement: () => void;
+  onExitRouteEdit: () => void;
+  onResetRouteWaypoints: () => void;
+  onAddStopOnEditedLine: () => void;
   onOpenLines: () => void;
   onOpenContracts: () => void;
   onOpenDispatchers: () => void;
@@ -40,6 +47,7 @@ export function CommandConsole({
   placementMode,
   relocatingStationName,
   placementEval,
+  routeEditLine,
   readyContractsCount,
   onUpgrade,
   onRepairAll,
@@ -48,6 +56,9 @@ export function CommandConsole({
   onEnterPlacement,
   onCancelPlacement,
   onConfirmPlacement,
+  onExitRouteEdit,
+  onResetRouteWaypoints,
+  onAddStopOnEditedLine,
   onOpenLines,
   onOpenContracts,
   onOpenDispatchers,
@@ -64,6 +75,73 @@ export function CommandConsole({
   const brokenCost = city.vehicles
     .filter((v) => v.brokenDown)
     .reduce((sum, v) => sum + getRepairCost(city, v.variantId), 0);
+
+  if (routeEditLine && !placementMode) {
+    const customBendCount = Object.keys(routeEditLine.segmentWaypoints ?? {}).length;
+    return (
+      <section className="console-pane" aria-label="Route Edit Controls">
+        <div className="route-edit-tray" id="route-edit-tray">
+          <div className="placement-info-row">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <span className="route-code" style={{ background: routeEditLine.color }}>
+                {routeEditLine.code}
+              </span>
+              <div style={{ minWidth: 0 }}>
+                <div className="placement-district">
+                  Editing {routeEditLine.name}
+                </div>
+                <div className="placement-meta">
+                  Tap stations to add/remove · Drag bend handles to reshape path
+                </div>
+              </div>
+            </div>
+            <div className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+              {routeEditLine.stopIds.length} stops
+              {customBendCount > 0 ? ` · ${customBendCount} bend${customBendCount > 1 ? 's' : ''}` : ''}
+            </div>
+          </div>
+
+          <div className="placement-actions">
+            <button
+              id="route-edit-reset-btn"
+              type="button"
+              className="btn-secondary"
+              disabled={customBendCount === 0}
+              onClick={onResetRouteWaypoints}
+            >
+              <IconReset size={15} />
+              Reset Path
+            </button>
+            <button
+              id="route-edit-add-stop-btn"
+              type="button"
+              className="btn-secondary"
+              onClick={onAddStopOnEditedLine}
+            >
+              <IconPlus size={15} />
+              + Stop
+            </button>
+            <button
+              id="route-edit-done-btn"
+              type="button"
+              className="btn-primary"
+              onClick={onExitRouteEdit}
+            >
+              <IconCheck size={16} />
+              Done
+            </button>
+          </div>
+
+          <div className="placement-desktop-guide">
+            <span className="section-label">Route Editing Guide</span>
+            <div>Tap any station on the map to add or remove it from {routeEditLine.code} (shared stations become Interchanges).</div>
+            <div>Drag the glowing circular handle between two stops to pull the line onto a different street or curve.</div>
+            <div>Overlapping lines sharing roads or bridges automatically run parallel side by side.</div>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   if (placementMode) {
     const ev = placementEval;
@@ -127,9 +205,9 @@ export function CommandConsole({
 
           <div className="placement-desktop-guide">
             <span className="section-label">How Placement Works</span>
-            <div>Single tap or click anywhere on the map to lock the pin — moving your mouse to click Build will never shift it.</div>
-            <div>Drag directly on the pin to reposition smoothly, or drag elsewhere to pan.</div>
-            <div>Bus/Tram snap to roads, Ferry snaps to harbor shorelines, and Metro places anywhere on land.</div>
+            <div>Single tap or click anywhere on solid land to lock the pin — moving your mouse to click Build will never shift it.</div>
+            <div>Bus/Tram magnetically snap near roads and build freely on open land; Ferry snaps to harbor shorelines.</div>
+            <div>Drag directly on the pin to reposition smoothly, or drag elsewhere to pan the map.</div>
           </div>
         </div>
       </section>

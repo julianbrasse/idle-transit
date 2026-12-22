@@ -50,7 +50,7 @@ function CityMiniMap({ cityId }: { cityId: CityId }) {
 
 export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
   const [companyName, setCompanyName] = useState(COMPANY_NAME_PRESETS[0]);
-  const [emblem, setEmblem] = useState<EmblemId>('diamond');
+  const [emblem, setEmblem] = useState<EmblemId>('compass');
   const [liveryColor, setLiveryColor] = useState(LIVERY_COLORS[0].hex);
   const [cityId, setCityId] = useState<CityId>('vespera-bay');
   const [mode, setMode] = useState<'bus' | 'tram'>('bus');
@@ -73,7 +73,7 @@ export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
     <main className="founding-shell">
       <div className="founding-container">
         <header className="founding-header">
-          <img src="./icon.svg" alt="Idle Transit" className="founding-brand-icon" />
+          <img src="./icon-192.png" alt="Idle Transit" className="founding-brand-icon" />
           <div>
             <h1>Idle Transit</h1>
             <p>Found your civic transit authority — offline, ad-free, built for real networks.</p>

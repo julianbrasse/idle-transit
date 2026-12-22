@@ -10,7 +10,7 @@ export type AlertLevel = 'nominal' | 'congested' | 'critical' | 'crisis';
 
 export type CityId = 'vespera-bay' | 'aurelia-crossing';
 
-export type EmblemId = 'diamond' | 'arch' | 'hexagon' | 'compass';
+export type EmblemId = 'compass' | 'tram' | 'anchor' | 'crown' | 'flame' | 'navigation';
 
 export type MasterplanUpgradeId =
   | 'platform-cap'
@@ -220,9 +220,14 @@ export interface TransitLineState {
   fareClass: FareClass;
   loadFactor: number;
   stopIds: string[];
+  segmentWaypoints: Record<number, Vec2>;
+  edgeKeys: string[];
   polyline: Vec2[];
   segmentLengths: number[];
   totalLength: number;
+  offsetPolyline: Vec2[];
+  offsetSegmentLengths: number[];
+  offsetTotalLength: number;
   congested: boolean;
 }
 
@@ -328,7 +333,7 @@ export interface CompanyState {
 }
 
 export interface GameState {
-  schemaVersion: 2;
+  schemaVersion: 3;
   company: CompanyState | null;
   activeCityId: CityId;
   cities: Record<CityId, CityState>;

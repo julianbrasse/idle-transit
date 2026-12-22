@@ -9,7 +9,16 @@ import {
 } from '../sim/catalog';
 import { formatMoney } from '../sim/engine';
 import type { CityState, FareClass, TransitMode } from '../sim/types';
-import { IconClose, IconLines, IconMinus, IconPlus, ModeIcon } from './Icons';
+import {
+  IconClose,
+  IconDown,
+  IconEditRoute,
+  IconLines,
+  IconMinus,
+  IconPlus,
+  IconUp,
+  ModeIcon,
+} from './Icons';
 
 interface LinesModalProps {
   city: CityState;
@@ -21,6 +30,9 @@ interface LinesModalProps {
   onCreateLine: (mode: TransitMode) => void;
   onUnlockMode: (mode: TransitMode) => void;
   onPlaceOnLine: (lineId: string) => void;
+  onEditRoute: (lineId: string) => void;
+  onReorderStop: (lineId: string, fromIdx: number, toIdx: number) => void;
+  onRemoveStop: (lineId: string, stationId: string) => void;
 }
 
 export function LinesModal({
@@ -33,6 +45,9 @@ export function LinesModal({
   onCreateLine,
   onUnlockMode,
   onPlaceOnLine,
+  onEditRoute,
+  onReorderStop,
+  onRemoveStop,
 }: LinesModalProps) {
   const lockedModes = MODE_ORDER.filter((m) => !city.unlockedModes.includes(m));
 
@@ -68,7 +83,7 @@ export function LinesModal({
 
             return (
               <div key={line.id} className="panel-block">
-                <div className="panel-row">
+                <div className="panel-row" style={{ flexWrap: 'wrap', gap: 8 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span className="route-code" style={{ background: line.color }}>
                       {line.code}
@@ -79,18 +94,35 @@ export function LinesModal({
                         {line.name}
                       </div>
                       <div className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                        <strong>{vehicles.length}</strong> {MODE_META[line.mode].unitPlural} · {nonHubStops}/{activeVar.maxStops} stops · {loadPct}% load
+                        <strong>{vehicles.length}</strong>{' '}
+                        {vehicles.length === 1
+                          ? line.mode === 'metro'
+                            ? 'train'
+                            : MODE_META[line.mode].shortLabel.toLowerCase()
+                          : MODE_META[line.mode].unitPlural}{' '}
+                        · {nonHubStops}/{activeVar.maxStops} stops · {loadPct}% load
                       </div>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className="btn-secondary btn-sm"
-                    onClick={() => onPlaceOnLine(line.id)}
-                  >
-                    <IconPlus size={14} />
-                    Stop
-                  </button>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      id={`lines-edit-route-${line.code}`}
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => onEditRoute(line.id)}
+                    >
+                      <IconEditRoute size={13} />
+                      Edit Route
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => onPlaceOnLine(line.id)}
+                    >
+                      <IconPlus size={14} />
+                      Stop
+                    </button>
+                  </div>
                 </div>
 
                 {/* Live Load Factor bar */}
@@ -130,6 +162,59 @@ export function LinesModal({
                     <IconMinus size={14} />
                     {formatMoney(sellRefund)}
                   </button>
+                </div>
+
+                {/* Stop Sequence (Reorder & Remove) */}
+                <div>
+                  <div className="section-label" style={{ marginBottom: 5 }}>
+                    Stop Sequence ({line.stopIds.length})
+                  </div>
+                  <div className="stop-seq-list">
+                    {line.stopIds.map((stId, idx) => {
+                      const st = city.stations.find((s) => s.id === stId);
+                      if (!st) return null;
+                      return (
+                        <div key={`${line.id}-${stId}`} className="stop-seq-row">
+                          <span className="stop-seq-index" style={{ borderColor: line.color }}>
+                            {idx + 1}
+                          </span>
+                          <span className="stop-seq-name">
+                            {st.name}
+                            {st.isHub ? ' (Hub)' : ''}
+                          </span>
+                          <div className="stop-seq-controls">
+                            <button
+                              type="button"
+                              className="seq-btn"
+                              disabled={idx === 0}
+                              onClick={() => onReorderStop(line.id, idx, idx - 1)}
+                              aria-label={`Move ${st.name} up`}
+                            >
+                              <IconUp size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className="seq-btn"
+                              disabled={idx === line.stopIds.length - 1}
+                              onClick={() => onReorderStop(line.id, idx, idx + 1)}
+                              aria-label={`Move ${st.name} down`}
+                            >
+                              <IconDown size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className="seq-btn danger"
+                              disabled={line.stopIds.length <= 2}
+                              onClick={() => onRemoveStop(line.id, stId)}
+                              aria-label={`Remove ${st.name} from ${line.code}`}
+                            >
+                              <IconClose size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 {/* Fare Classes */}

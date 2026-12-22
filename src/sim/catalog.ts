@@ -12,8 +12,8 @@ import type {
 
 export const CRISIS_GRACE_SEC = 12;
 export const OVERDRAFT_FLOOR = -5000;
-export const MIN_STATION_SPACING = 82;
-export const CATCHMENT_RADIUS = 142;
+export const MIN_STATION_SPACING = 76;
+export const CATCHMENT_RADIUS = 152;
 export const RELOCATION_COST = 60;
 export const NEW_LINE_COST = 600;
 export const CORPORATE_SEED_GRANT_AMOUNT = 1200;
@@ -143,10 +143,12 @@ export const LIVERY_COLORS = [
 ];
 
 export const EMBLEM_OPTIONS: Array<{ id: EmblemId; label: string }> = [
-  { id: 'diamond', label: 'Interchange' },
-  { id: 'arch', label: 'Bridge Arch' },
-  { id: 'hexagon', label: 'Metro Node' },
-  { id: 'compass', label: 'Grid Compass' },
+  { id: 'compass', label: 'Compass' },
+  { id: 'tram', label: 'Express Rail' },
+  { id: 'anchor', label: 'Harbor Line' },
+  { id: 'crown', label: 'Metro Crown' },
+  { id: 'flame', label: 'Rapid Pulse' },
+  { id: 'navigation', label: 'Vector' },
 ];
 
 export const COMPANY_NAME_PRESETS = [

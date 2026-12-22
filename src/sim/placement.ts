@@ -5,14 +5,18 @@ import {
   UPGRADE_COSTS,
   getVariantById,
 } from './catalog';
+import { findRoadPath } from './roadGraph';
 import type {
   CityDef,
   CityState,
   DistrictDef,
   PlacementEvaluation,
+  TransitLineState,
   TransitMode,
   Vec2,
 } from './types';
+
+export const LANE_SPACING_PX = 11;
 
 export function dist(a: Vec2, b: Vec2): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
@@ -54,7 +58,7 @@ export function findDistrictAt(cityDef: CityDef, p: Vec2): DistrictDef | null {
       best = d;
     }
   }
-  return bestDist < 240 ? best : null;
+  return bestDist < 420 ? best : null;
 }
 
 export function closestPointOnSegment(p: Vec2, a: Vec2, b: Vec2): Vec2 {
@@ -74,10 +78,15 @@ export function clampToPlayBounds(cityDef: CityDef, p: Vec2): Vec2 {
   };
 }
 
-export function snapToRoadNetwork(cityDef: CityDef, worldPos: Vec2): { pos: Vec2; snapDist: number } {
+export function snapToRoadNetwork(
+  cityDef: CityDef,
+  worldPos: Vec2,
+  snapRadius = 56
+): { pos: Vec2; snapDist: number; snappedToRoad: boolean } {
   const clamped = clampToPlayBounds(cityDef, worldPos);
   let bestPos: Vec2 = { x: Math.round(clamped.x), y: Math.round(clamped.y) };
   let bestDist = Infinity;
+  let snappedToRoad = false;
 
   for (const road of cityDef.roads) {
     for (const pt of road.points) {
@@ -89,10 +98,11 @@ export function snapToRoadNetwork(cityDef: CityDef, worldPos: Vec2): { pos: Vec2
       ) {
         continue;
       }
-      const d = dist(clamped, pt) - 12;
-      if (d < bestDist && d < 66) {
+      const d = dist(clamped, pt) - 10;
+      if (d < bestDist && d < snapRadius) {
         bestDist = d;
         bestPos = { x: pt.x, y: pt.y };
+        snappedToRoad = true;
       }
     }
     for (let i = 0; i < road.points.length - 1; i++) {
@@ -101,9 +111,10 @@ export function snapToRoadNetwork(cityDef: CityDef, worldPos: Vec2): { pos: Vec2
         closestPointOnSegment(clamped, road.points[i], road.points[i + 1])
       );
       const d = dist(clamped, proj);
-      if (d < bestDist && d < 68) {
+      if (d < bestDist && d < snapRadius) {
         bestDist = d;
         bestPos = proj;
+        snappedToRoad = true;
       }
     }
   }
@@ -111,6 +122,7 @@ export function snapToRoadNetwork(cityDef: CityDef, worldPos: Vec2): { pos: Vec2
   return {
     pos: { x: Math.round(bestPos.x), y: Math.round(bestPos.y) },
     snapDist: bestDist,
+    snappedToRoad,
   };
 }
 
@@ -124,7 +136,6 @@ export function snapToShoreline(cityDef: CityDef, worldPos: Vec2): { pos: Vec2; 
       const a = poly[i];
       const b = poly[(i + 1) % poly.length];
       const proj = closestPointOnSegment(clamped, a, b);
-      // Only consider coastline edges inside playable area
       if (
         proj.x < cityDef.playBounds.minX + 10 ||
         proj.x > cityDef.playBounds.maxX - 10 ||
@@ -174,125 +185,16 @@ export function orderStopsForRoute(hubPos: Vec2, stops: Array<{ id: string; pos:
   return ordered.map((s) => s.id);
 }
 
-interface BridgeEdge {
-  toPoly: number;
-  entry: Vec2;
-  mid: Vec2;
-  exit: Vec2;
-}
-
-function getBridgeWaypoints(cityDef: CityDef, a: Vec2, b: Vec2): Vec2[] {
-  const polyA = findLandPolygonIndex(cityDef, a);
-  const polyB = findLandPolygonIndex(cityDef, b);
-  if (polyA === -1 || polyB === -1 || polyA === polyB) {
-    return [];
-  }
-
-  const adj = new Map<number, BridgeEdge[]>();
-  for (const br of cityDef.bridges) {
-    const pFrom = findLandPolygonIndex(cityDef, br.from);
-    const pTo = findLandPolygonIndex(cityDef, br.to);
-    const polyFrom = pFrom !== -1 ? pFrom : nearestLandPoly(cityDef, br.from);
-    const polyTo = pTo !== -1 ? pTo : nearestLandPoly(cityDef, br.to);
-    if (polyFrom === -1 || polyTo === -1 || polyFrom === polyTo) continue;
-
-    const mid = { x: (br.from.x + br.to.x) * 0.5, y: (br.from.y + br.to.y) * 0.5 };
-    if (!adj.has(polyFrom)) adj.set(polyFrom, []);
-    if (!adj.has(polyTo)) adj.set(polyTo, []);
-    adj.get(polyFrom)!.push({ toPoly: polyTo, entry: br.from, mid, exit: br.to });
-    adj.get(polyTo)!.push({ toPoly: polyFrom, entry: br.to, mid, exit: br.from });
-  }
-
-  let bestPath: Vec2[] = [];
-  let bestLen = Infinity;
-
-  const dfs = (
-    curPoly: number,
-    curPos: Vec2,
-    visited: Set<number>,
-    waypoints: Vec2[],
-    accLen: number
-  ) => {
-    if (curPoly === polyB) {
-      const total = accLen + dist(curPos, b);
-      if (total < bestLen) {
-        bestLen = total;
-        bestPath = waypoints;
-      }
-      return;
-    }
-    const edges = adj.get(curPoly) ?? [];
-    for (const e of edges) {
-      if (visited.has(e.toPoly)) continue;
-      visited.add(e.toPoly);
-      dfs(
-        e.toPoly,
-        e.exit,
-        visited,
-        [...waypoints, e.entry, e.mid, e.exit],
-        accLen + dist(curPos, e.entry) + dist(e.entry, e.exit)
-      );
-      visited.delete(e.toPoly);
-    }
-  };
-
-  dfs(polyA, a, new Set([polyA]), [], 0);
-  return bestPath;
-}
-
-function nearestLandPoly(cityDef: CityDef, p: Vec2): number {
-  let bestIdx = -1;
-  let bestDist = Infinity;
-  for (let i = 0; i < cityDef.landPolygons.length; i++) {
-    const poly = cityDef.landPolygons[i];
-    for (let j = 0; j < poly.length; j++) {
-      const proj = closestPointOnSegment(p, poly[j], poly[(j + 1) % poly.length]);
-      const d = dist(p, proj);
-      if (d < bestDist) {
-        bestDist = d;
-        bestIdx = i;
-      }
-    }
-  }
-  return bestIdx;
-}
-
-function smoothCorner(prev: Vec2, corner: Vec2, next: Vec2, radius = 18): Vec2[] {
-  const d1 = dist(prev, corner);
-  const d2 = dist(corner, next);
-  if (d1 < 6 || d2 < 6) return [corner];
-  const r = Math.min(radius, d1 * 0.25, d2 * 0.25);
-  const p1 = {
-    x: corner.x + ((prev.x - corner.x) / d1) * r,
-    y: corner.y + ((prev.y - corner.y) / d1) * r,
-  };
-  const p2 = {
-    x: corner.x + ((next.x - corner.x) / d2) * r,
-    y: corner.y + ((next.y - corner.y) / d2) * r,
-  };
-  const out: Vec2[] = [];
-  const steps = 4;
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const inv = 1 - t;
-    out.push({
-      x: inv * inv * p1.x + 2 * inv * t * corner.x + t * t * p2.x,
-      y: inv * inv * p1.y + 2 * inv * t * corner.y + t * t * p2.y,
-    });
-  }
-  return out;
-}
-
-function buildCurvedWaterArc(a: Vec2, b: Vec2): Vec2[] {
+function buildCurvedWaterArc(a: Vec2, b: Vec2, via?: Vec2): Vec2[] {
   const mx = (a.x + b.x) * 0.5;
   const my = (a.y + b.y) * 0.5;
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const len = Math.max(1, Math.hypot(dx, dy));
-  const offset = Math.min(28, len * 0.12);
-  const ctrl = { x: mx - (dy / len) * offset, y: my + (dx / len) * offset };
+  const offset = Math.min(34, len * 0.12);
+  const ctrl = via ?? { x: mx - (dy / len) * offset, y: my + (dx / len) * offset };
   const out: Vec2[] = [];
-  const steps = 8;
+  const steps = 10;
   for (let i = 1; i < steps; i++) {
     const t = i / steps;
     const inv = 1 - t;
@@ -304,44 +206,22 @@ function buildCurvedWaterArc(a: Vec2, b: Vec2): Vec2[] {
   return out;
 }
 
-export function buildCorridorPath(
-  cityDef: CityDef,
-  stops: Vec2[],
-  mode: TransitMode = 'bus'
-): { polyline: Vec2[]; segmentLengths: number[]; totalLength: number } {
-  if (stops.length === 0) return { polyline: [], segmentLengths: [], totalLength: 0 };
-  if (stops.length === 1) return { polyline: [{ ...stops[0] }], segmentLengths: [0], totalLength: 0 };
-
-  let polyline: Vec2[] = [];
-
-  if (mode === 'ferry') {
-    polyline.push({ ...stops[0] });
-    for (let i = 0; i < stops.length - 1; i++) {
-      polyline.push(...buildCurvedWaterArc(stops[i], stops[i + 1]));
-      polyline.push({ ...stops[i + 1] });
-    }
-  } else if (mode === 'metro') {
-    // Crisp subterranean straight tunnels (ignores surface streets and bridges)
-    polyline = stops.map((s) => ({ ...s }));
-  } else {
-    // Bus & Tram route cleanly across physical bridges
-    const raw: Vec2[] = [stops[0]];
-    for (let i = 0; i < stops.length - 1; i++) {
-      const bridgePts = getBridgeWaypoints(cityDef, stops[i], stops[i + 1]);
-      for (const wp of bridgePts) raw.push(wp);
-      raw.push(stops[i + 1]);
-    }
-    const cleaned: Vec2[] = [raw[0]];
-    for (let i = 1; i < raw.length; i++) {
-      if (dist(cleaned[cleaned.length - 1], raw[i]) > 2) cleaned.push(raw[i]);
-    }
-    polyline.push(cleaned[0]);
-    for (let i = 1; i < cleaned.length - 1; i++) {
-      polyline.push(...smoothCorner(cleaned[i - 1], cleaned[i], cleaned[i + 1], 18));
-    }
-    if (cleaned.length > 1) polyline.push(cleaned[cleaned.length - 1]);
+function dedupeClose(pts: Vec2[], minDist = 3): Vec2[] {
+  if (pts.length <= 1) return pts;
+  const out: Vec2[] = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    if (dist(out[out.length - 1], pts[i]) >= minDist) out.push(pts[i]);
   }
+  if (pts.length > 1 && dist(out[out.length - 1], pts[pts.length - 1]) > 0.5) {
+    out.push(pts[pts.length - 1]);
+  }
+  return out;
+}
 
+export function measurePolyline(polyline: Vec2[]): {
+  segmentLengths: number[];
+  totalLength: number;
+} {
   const segmentLengths: number[] = [];
   let totalLength = 0;
   for (let i = 0; i < polyline.length - 1; i++) {
@@ -349,8 +229,177 @@ export function buildCorridorPath(
     segmentLengths.push(len);
     totalLength += len;
   }
+  return { segmentLengths, totalLength: Math.max(1, totalLength) };
+}
 
-  return { polyline, segmentLengths, totalLength: Math.max(1, totalLength) };
+export function buildCorridorPath(
+  cityDef: CityDef,
+  stops: Vec2[],
+  mode: TransitMode = 'bus',
+  segmentWaypoints: Record<number, Vec2> = {}
+): { polyline: Vec2[]; segmentLengths: number[]; totalLength: number; edgeKeys: string[] } {
+  if (stops.length === 0) return { polyline: [], segmentLengths: [], totalLength: 0, edgeKeys: [] };
+  if (stops.length === 1) {
+    return { polyline: [{ ...stops[0] }], segmentLengths: [0], totalLength: 0, edgeKeys: [] };
+  }
+
+  let rawPoints: Vec2[] = [];
+  const edgeKeys: string[] = [];
+
+  if (mode === 'ferry') {
+    rawPoints.push({ ...stops[0] });
+    for (let i = 0; i < stops.length - 1; i++) {
+      rawPoints.push(...buildCurvedWaterArc(stops[i], stops[i + 1], segmentWaypoints[i]));
+      rawPoints.push({ ...stops[i + 1] });
+    }
+  } else if (mode === 'metro') {
+    rawPoints.push({ ...stops[0] });
+    for (let i = 0; i < stops.length - 1; i++) {
+      const wp = segmentWaypoints[i];
+      if (wp) rawPoints.push({ ...wp });
+      rawPoints.push({ ...stops[i + 1] });
+    }
+  } else {
+    // True road-and-bridge Dijkstra shortest path for Bus & Tram!
+    for (let i = 0; i < stops.length - 1; i++) {
+      const leg = findRoadPath(cityDef, stops[i], stops[i + 1], segmentWaypoints[i]);
+      if (i === 0) {
+        rawPoints.push(...leg.points);
+      } else {
+        for (let k = 1; k < leg.points.length; k++) rawPoints.push(leg.points[k]);
+      }
+      edgeKeys.push(...leg.edgeKeys);
+    }
+  }
+
+  const polyline = dedupeClose(rawPoints, 3);
+  const { segmentLengths, totalLength } = measurePolyline(polyline);
+  return { polyline, segmentLengths, totalLength, edgeKeys };
+}
+
+function quantize(v: number): number {
+  return Math.round(v / 14) * 14;
+}
+
+function undirectedSegKey(a: Vec2, b: Vec2): string {
+  const ax = quantize(a.x);
+  const ay = quantize(a.y);
+  const bx = quantize(b.x);
+  const by = quantize(b.y);
+  if (ax < bx || (ax === bx && ay <= by)) return `${ax},${ay}:${bx},${by}`;
+  return `${bx},${by}:${ax},${ay}`;
+}
+
+// Compute side-by-side lane offsets so lines sharing roads/bridges sit visibly NEXT to each other!
+export function computeParallelLineOffsets(lines: TransitLineState[]): void {
+  // Sample each polyline into uniform ~28px micro-segments so collinear overlaps match cleanly
+  const segOwners = new Map<string, string[]>();
+
+  const getSampled = (poly: Vec2[]): Vec2[] => {
+    const out: Vec2[] = [];
+    if (poly.length < 2) return poly.map((p) => ({ ...p }));
+    out.push({ ...poly[0] });
+    for (let i = 0; i < poly.length - 1; i++) {
+      const a = poly[i];
+      const b = poly[i + 1];
+      const len = dist(a, b);
+      const steps = Math.max(1, Math.round(len / 34));
+      for (let s = 1; s <= steps; s++) {
+        const t = s / steps;
+        out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+      }
+    }
+    return out;
+  };
+
+  // Canonical line order for deterministic lane assignment
+  const sortedLineIds = [...lines].sort((a, b) => a.code.localeCompare(b.code)).map((l) => l.id);
+  const sampledMap = new Map<string, Vec2[]>();
+
+  for (const line of lines) {
+    const sampled = getSampled(line.polyline);
+    sampledMap.set(line.id, sampled);
+    for (let i = 0; i < sampled.length - 1; i++) {
+      const key = undirectedSegKey(sampled[i], sampled[i + 1]);
+      if (!segOwners.has(key)) segOwners.set(key, []);
+      const owners = segOwners.get(key)!;
+      if (!owners.includes(line.id)) owners.push(line.id);
+    }
+  }
+
+  for (const owners of segOwners.values()) {
+    owners.sort((a, b) => sortedLineIds.indexOf(a) - sortedLineIds.indexOf(b));
+  }
+
+  // Build offset polyline per line using smooth vertex normals
+  for (const line of lines) {
+    const pts = sampledMap.get(line.id) ?? [];
+    if (pts.length < 2) {
+      line.offsetPolyline = pts;
+      const m = measurePolyline(pts);
+      line.offsetSegmentLengths = m.segmentLengths;
+      line.offsetTotalLength = m.totalLength;
+      continue;
+    }
+
+    const rawOffset: Vec2[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      // Determine dominant lane offset touching vertex i
+      let offsetAmt = 0;
+      const touchingKeys: string[] = [];
+      if (i > 0) touchingKeys.push(undirectedSegKey(pts[i - 1], pts[i]));
+      if (i < pts.length - 1) touchingKeys.push(undirectedSegKey(pts[i], pts[i + 1]));
+
+      let maxOwners = 1;
+      let slotSum = 0;
+      let slotCount = 0;
+      for (const k of touchingKeys) {
+        const owners = segOwners.get(k);
+        if (owners && owners.length > 1) {
+          maxOwners = Math.max(maxOwners, owners.length);
+          const idx = owners.indexOf(line.id);
+          if (idx !== -1) {
+            slotSum += idx - (owners.length - 1) * 0.5;
+            slotCount += 1;
+          }
+        }
+      }
+      if (maxOwners > 1 && slotCount > 0) {
+        offsetAmt = (slotSum / slotCount) * LANE_SPACING_PX;
+      }
+
+      // Compute smooth perpendicular normal
+      const prev = pts[Math.max(0, i - 1)];
+      const next = pts[Math.min(pts.length - 1, i + 1)];
+      const dx = next.x - prev.x;
+      const dy = next.y - prev.y;
+      const len = Math.max(1e-4, Math.hypot(dx, dy));
+      // Keep canonical orientation so opposing travel directions agree on side!
+      const sign = dx > 0.01 || (Math.abs(dx) <= 0.01 && dy >= 0) ? 1 : -1;
+      const nx = (-dy / len) * sign;
+      const ny = (dx / len) * sign;
+
+      rawOffset.push({
+        x: pts[i].x + nx * offsetAmt,
+        y: pts[i].y + ny * offsetAmt,
+      });
+    }
+
+    // Light smoothing pass to prevent sharp normal flips at intersections
+    const smoothed: Vec2[] = [rawOffset[0]];
+    for (let i = 1; i < rawOffset.length - 1; i++) {
+      smoothed.push({
+        x: rawOffset[i - 1].x * 0.2 + rawOffset[i].x * 0.6 + rawOffset[i + 1].x * 0.2,
+        y: rawOffset[i - 1].y * 0.2 + rawOffset[i].y * 0.6 + rawOffset[i + 1].y * 0.2,
+      });
+    }
+    smoothed.push(rawOffset[rawOffset.length - 1]);
+
+    line.offsetPolyline = smoothed;
+    const m = measurePolyline(smoothed);
+    line.offsetSegmentLengths = m.segmentLengths;
+    line.offsetTotalLength = m.totalLength;
+  }
 }
 
 export function samplePolyline(
@@ -400,7 +449,7 @@ export function computeEffectiveDemand(
     if (d < CATCHMENT_RADIUS * 1.4) {
       overlapCount += 1;
       const factor = 1 - d / (CATCHMENT_RADIUS * 1.4);
-      overlapWeight += (s.isHub ? 0.42 : 0.68) * factor;
+      overlapWeight += (s.isHub ? 0.4 : 0.65) * factor;
     }
   }
   return {
@@ -438,19 +487,20 @@ export function evaluateStationPlacement(
   if (mode === 'ferry') {
     const sh = snapToShoreline(cityDef, { x: worldX, y: worldY });
     snappedPos = sh.pos;
-    onValidSurface = sh.snapDist < 120;
+    onValidSurface = sh.snapDist < 170;
   } else if (mode === 'metro') {
     const clamped = clampToPlayBounds(cityDef, { x: worldX, y: worldY });
     snappedPos = { x: Math.round(clamped.x), y: Math.round(clamped.y) };
     onValidSurface = findLandPolygonIndex(cityDef, snappedPos) !== -1;
   } else {
-    const sn = snapToRoadNetwork(cityDef, { x: worldX, y: worldY });
+    // Allow building ANYWHERE on solid land across the huge map; snap magnetically when near a road!
+    const sn = snapToRoadNetwork(cityDef, { x: worldX, y: worldY }, 56);
     snappedPos = sn.pos;
     onValidSurface = findLandPolygonIndex(cityDef, snappedPos) !== -1;
   }
 
   const district = findDistrictAt(cityDef, snappedPos);
-  const baseDemandPerMin = Math.round(((district?.demandDensity ?? 1.05) * 14) * 10) / 10;
+  const baseDemandPerMin = Math.round(((district?.demandDensity ?? 1.08) * 14) * 10) / 10;
   const otherStations = cityState.stations.filter((s) => s.id !== ignoreStationId);
   const { effectiveDemandPerMin, overlapCount } = computeEffectiveDemand(
     snappedPos,
@@ -458,25 +508,13 @@ export function evaluateStationPlacement(
     otherStations.map((s) => ({ pos: s.pos, isHub: s.isHub }))
   );
 
-  // Build preview corridor path
-  const hub = cityState.stations.find((s) => s.isHub);
-  const lineStops = targetLine.stopIds
+  // Preview appending new stop at end of targetLine while preserving order!
+  const previewStops: Vec2[] = targetLine.stopIds
     .filter((id) => id !== ignoreStationId)
-    .map((id) => cityState.stations.find((s) => s.id === id))
-    .filter((s): s is NonNullable<typeof s> => Boolean(s && (mode === 'ferry' || !s.isHub)))
-    .map((s) => ({ id: s.id, pos: s.pos }));
-  lineStops.push({ id: '__preview__', pos: snappedPos });
-
-  const orderedIds = orderStopsForRoute(
-    mode === 'ferry' ? lineStops[0].pos : hub?.pos ?? cityDef.hubPos,
-    lineStops
-  );
-  const stopPosMap = new Map(lineStops.map((s) => [s.id, s.pos]));
-  const previewStops: Vec2[] =
-    mode === 'ferry'
-      ? orderedIds.map((id) => stopPosMap.get(id)!)
-      : [hub?.pos ?? cityDef.hubPos, ...orderedIds.map((id) => stopPosMap.get(id)!)];
-  const { polyline } = buildCorridorPath(cityDef, previewStops, mode);
+    .map((id) => cityState.stations.find((s) => s.id === id)?.pos)
+    .filter((p): p is Vec2 => Boolean(p));
+  previewStops.push(snappedPos);
+  const { polyline } = buildCorridorPath(cityDef, previewStops, mode, targetLine.segmentWaypoints);
 
   let valid = true;
   let reason: string | null = null;
@@ -487,8 +525,8 @@ export function evaluateStationPlacement(
       mode === 'ferry'
         ? 'Snap dock to a harbor shoreline edge'
         : mode === 'metro'
-          ? 'Select solid ground for metro portal'
-          : 'Select land near a street corridor';
+          ? 'Select solid land for metro station'
+          : 'Select solid land (avoid open water)';
   } else if (!isRelocating && stopCountAfter > variant.maxStops) {
     valid = false;
     reason = `${variant.name} capped at ${variant.maxStops} stops`;
@@ -521,13 +559,38 @@ export function evaluateStationPlacement(
   };
 }
 
-export function generateStationName(districtName: string, index: number, mode: TransitMode = 'bus'): string {
+export function generateStationName(
+  districtName: string,
+  existingNames: Set<string>,
+  mode: TransitMode = 'bus'
+): string {
   const suffixes =
     mode === 'ferry'
-      ? ['Pier', 'Wharf', 'Landing', 'Jetty', 'Quay', 'Slip']
+      ? ['Pier', 'Wharf', 'Landing', 'Jetty', 'Quay', 'Slip', 'Marina', 'Ferry Dock']
       : mode === 'metro'
-        ? ['Underground', 'Concourse', 'Tunnel Gate', 'Terminal', 'Plaza', 'Central']
-        : ['Plaza', 'Corner', 'Square', 'Commons', 'Terrace', 'Gate', 'Arcade', 'Cross'];
+        ? ['Underground', 'Tube', 'Subway', 'Concourse', 'Tunnel Gate', 'Terminal', 'Deep']
+        : [
+            'Square',
+            'Plaza',
+            'Crossing',
+            'Commons',
+            'Terrace',
+            'Gate',
+            'Arcade',
+            'Corner',
+            'Point',
+            'Park',
+            'Loop',
+            'Station',
+            'Yard',
+            'Row',
+          ];
   const base = districtName.split(' ')[0];
-  return `${base} ${suffixes[index % suffixes.length]}`;
+  for (const s of suffixes) {
+    const candidate = `${base} ${s}`;
+    if (!existingNames.has(candidate)) return candidate;
+  }
+  let n = 2;
+  while (existingNames.has(`${base} Stop ${n}`)) n += 1;
+  return `${base} Stop ${n}`;
 }

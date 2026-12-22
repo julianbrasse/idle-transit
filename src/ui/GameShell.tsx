@@ -4,6 +4,7 @@ import { WorldStage } from '../render/WorldStage';
 import { getVariantById } from '../sim/catalog';
 import { getCityDef } from '../sim/cities';
 import {
+  addStationToLine,
   boostStationPlatform,
   buyMasterplanUpgrade,
   buyVehicle,
@@ -15,12 +16,15 @@ import {
   formatMoney,
   moveStation,
   placeStation,
-  reassignStationLine,
+  removeStationFromLine,
+  reorderLineStop,
   repairAllVehicles,
   repairVehicle,
+  resetLineWaypoints,
   sellVehicle,
   sendSeedGrant,
   setLineFareClass,
+  setLineSegmentWaypoint,
   setLineVariant,
   setSurgeHolding,
   switchCity,
@@ -81,14 +85,17 @@ export function GameShell({
   const [relocateStationId, setRelocateStationId] = useState<string | undefined>(undefined);
   const [placementLineId, setPlacementLineId] = useState<string | undefined>(undefined);
   const [placementEval, setPlacementEval] = useState<PlacementEvaluation | null>(null);
+  const [routeEditLineId, setRouteEditLineId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const placementLineIdRef = useRef<string | undefined>(undefined);
   const relocateStationIdRef = useRef<string | undefined>(undefined);
-  const placementCursorRef = useRef<Vec2>({ x: 470, y: 395 });
+  const routeEditLineIdRef = useRef<string | null>(null);
+  const placementCursorRef = useRef<Vec2>({ x: 1020, y: 690 });
 
   placementLineIdRef.current = placementLineId;
   relocateStationIdRef.current = relocateStationId;
+  routeEditLineIdRef.current = routeEditLineId;
 
   const forceUiSync = () => setUiTick((t) => t + 1);
 
@@ -241,6 +248,23 @@ export function GameShell({
 
     const stage = new WorldStage(host, {
       onStationTap: (stationId) => {
+        const editId = routeEditLineIdRef.current;
+        if (editId) {
+          const curCity = stateRef.current.cities[stateRef.current.activeCityId];
+          const editLine = curCity.lines.find((l) => l.id === editId);
+          if (editLine) {
+            const isMember = editLine.stopIds.includes(stationId);
+            const res = isMember
+              ? removeStationFromLine(stateRef.current, editId, stationId)
+              : addStationToLine(stateRef.current, editId, stationId);
+            sfx.playClick();
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+            return;
+          }
+        }
         sfx.playClick();
         setSelectedStationId((prev) => (prev === stationId ? null : stationId));
       },
@@ -258,6 +282,10 @@ export function GameShell({
       onPlacementDrag: (worldPos) => evaluateCursor(worldPos, stage),
       onPlacementTap: (worldPos) => evaluateCursor(worldPos, stage),
       onPlacementConfirmDirect: () => confirmPlacementRef.current(),
+      onWaypointDrag: (lineId, legIndex, worldPos) => {
+        setLineSegmentWaypoint(stateRef.current, lineId, legIndex, worldPos);
+        forceUiSync();
+      },
     });
     stageRef.current = stage;
     stage.init(stateRef.current.activeCityId, stateRef.current.company?.theme ?? 'dark').catch(() => {
@@ -317,10 +345,35 @@ export function GameShell({
   const relocatingStation = relocateStationId
     ? city.stations.find((s) => s.id === relocateStationId) ?? null
     : null;
+  const routeEditLine = routeEditLineId
+    ? city.lines.find((l) => l.id === routeEditLineId) ?? null
+    : null;
   const readyContractsCount = city.contracts.filter((c) => c.completed && !c.claimed).length;
+
+  const exitRouteEdit = () => {
+    setRouteEditLineId(null);
+    routeEditLineIdRef.current = null;
+    stageRef.current?.setRouteEditLine(null);
+    saveGameToStorage(stateRef.current);
+  };
+
+  const enterRouteEdit = (lineId: string) => {
+    sfx.playClick();
+    if (routeEditLineIdRef.current === lineId) {
+      exitRouteEdit();
+      return;
+    }
+    exitPlacement();
+    setSelectedStationId(null);
+    setActiveModal(null);
+    setRouteEditLineId(lineId);
+    routeEditLineIdRef.current = lineId;
+    stageRef.current?.setRouteEditLine(lineId);
+  };
 
   const enterPlacement = (lineId?: string, movingStationId?: string) => {
     sfx.playClick();
+    exitRouteEdit();
     setSelectedStationId(null);
     setActiveModal(null);
 
@@ -342,12 +395,12 @@ export function GameShell({
       candidate = { x: movingSt.pos.x, y: movingSt.pos.y };
     } else if (chosenLine.mode === 'ferry') {
       candidate =
-        city.cityId === 'vespera-bay' ? { x: 790, y: 455 } : { x: 640, y: 505 };
+        city.cityId === 'vespera-bay' ? { x: 1145, y: 740 } : { x: 1210, y: 1055 };
     } else {
       candidate =
         city.cityId === 'vespera-bay'
-          ? { x: 470, y: 395 }
-          : { x: 550, y: 325 };
+          ? { x: 1020, y: 690 }
+          : { x: 1380, y: 890 };
     }
 
     placementCursorRef.current = candidate;
@@ -389,6 +442,7 @@ export function GameShell({
 
   const handleSwitchCity = (cityId: CityId) => {
     exitPlacement();
+    exitRouteEdit();
     setSelectedStationId(null);
     setActiveModal(null);
     const events = switchCity(stateRef.current, cityId, Date.now());
@@ -409,22 +463,32 @@ export function GameShell({
         onOpenCompany={() => setActiveModal('company')}
       />
 
-      <div className={`workspace-body ${placementMode ? 'placing' : ''}`}>
+      <div className={`workspace-body ${placementMode ? 'placing' : ''} ${routeEditLine ? 'editing' : ''}`}>
         <main className="map-pane" aria-label="Interactive city transit map">
           <div ref={hostRef} className="pixi-host" />
 
-          {/* Floating Route HUD Strip showing exact vehicle counts, load bars & +1 Deploy */}
+          {/* Floating Route HUD Strip showing exact vehicle counts, load bars, click badge to Edit Route & +1 Deploy */}
           <div className="map-badges-floating">
             {city.lines.map((line) => {
               const count = city.vehicles.filter((v) => v.lineId === line.id).length;
               const vDef = getVariantById(line.variantId);
               const loadPct = Math.round(line.loadFactor * 100);
               const canDeploy = city.cash >= vDef.vehicleCost;
+              const isEditing = routeEditLineId === line.id;
               return (
-                <div key={line.id} className="route-hud-pill">
-                  <span className="route-code" style={{ background: line.color }}>
-                    {line.code}
-                  </span>
+                <div key={line.id} className={`route-hud-pill ${isEditing ? 'editing' : ''}`}>
+                  <button
+                    id={`route-badge-edit-${line.code}`}
+                    type="button"
+                    className="route-hud-badge-btn"
+                    onClick={() => enterRouteEdit(line.id)}
+                    title={isEditing ? `Finish editing ${line.code}` : `Edit route ${line.code}`}
+                    aria-label={`Edit route ${line.code}`}
+                  >
+                    <span className="route-code" style={{ background: line.color }}>
+                      {line.code}
+                    </span>
+                  </button>
                   <span className="route-unit-count" title={`${count} active ${line.mode} units`}>
                     <ModeIcon mode={line.mode} size={13} />
                     {count}
@@ -510,7 +574,7 @@ export function GameShell({
             </button>
           </div>
 
-          {selectedStation && !placementMode && (
+          {selectedStation && !placementMode && !routeEditLine && (
             <StationInspector
               city={city}
               station={selectedStation}
@@ -539,13 +603,17 @@ export function GameShell({
                 saveGameToStorage(stateRef.current);
                 forceUiSync();
               }}
-              onReassignLine={(sid, newLineId) => {
-                const res = reassignStationLine(stateRef.current, sid, newLineId);
+              onToggleLineMembership={(lineId, stationId, add) => {
+                const res = add
+                  ? addStationToLine(stateRef.current, lineId, stationId)
+                  : removeStationFromLine(stateRef.current, lineId, stationId);
+                sfx.playClick();
                 handleSimEvents(res.events);
                 if (!res.ok && res.reason) showToast(res.reason);
                 saveGameToStorage(stateRef.current);
                 forceUiSync();
               }}
+              onEditLine={(lineId) => enterRouteEdit(lineId)}
               onDeployVehicleOnLine={(lineId, stId) => {
                 const res = buyVehicle(stateRef.current, lineId, stId);
                 handleSimEvents(res.events);
@@ -564,6 +632,7 @@ export function GameShell({
           placementMode={placementMode}
           relocatingStationName={relocatingStation?.name ?? null}
           placementEval={placementEval}
+          routeEditLine={routeEditLine}
           readyContractsCount={readyContractsCount}
           onUpgrade={handleUpgrade}
           onRepairAll={() => {
@@ -584,6 +653,19 @@ export function GameShell({
           onEnterPlacement={() => enterPlacement()}
           onCancelPlacement={exitPlacement}
           onConfirmPlacement={confirmPlacementAction}
+          onExitRouteEdit={exitRouteEdit}
+          onResetRouteWaypoints={() => {
+            if (!routeEditLineIdRef.current) return;
+            const ev = resetLineWaypoints(stateRef.current, routeEditLineIdRef.current);
+            sfx.playClick();
+            handleSimEvents(ev);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onAddStopOnEditedLine={() => {
+            const target = routeEditLineIdRef.current ?? undefined;
+            enterPlacement(target);
+          }}
           onOpenLines={() => setActiveModal('lines')}
           onOpenContracts={() => setActiveModal('contracts')}
           onOpenDispatchers={() => setActiveModal('dispatchers')}
@@ -644,6 +726,22 @@ export function GameShell({
             forceUiSync();
           }}
           onPlaceOnLine={(lineId) => enterPlacement(lineId)}
+          onEditRoute={(lineId) => enterRouteEdit(lineId)}
+          onReorderStop={(lineId, fromIdx, toIdx) => {
+            const res = reorderLineStop(stateRef.current, lineId, fromIdx, toIdx);
+            sfx.playClick();
+            handleSimEvents(res.events);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onRemoveStop={(lineId, stationId) => {
+            const res = removeStationFromLine(stateRef.current, lineId, stationId);
+            sfx.playClick();
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
         />
       )}
       {activeModal === 'contracts' && (

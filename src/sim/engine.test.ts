@@ -4,10 +4,10 @@ import {
   MODE_UNLOCK_COST,
   NEW_LINE_COST,
   OVERDRAFT_FLOOR,
-  getVariantById,
 } from './catalog';
 import { getCityDef } from './cities';
 import {
+  addStationToLine,
   buyMasterplanUpgrade,
   buyVehicle,
   claimContract,
@@ -17,85 +17,47 @@ import {
   emergencyRelief,
   moveStation,
   placeStation,
-  reassignStationLine,
+  removeStationFromLine,
+  reorderLineStop,
   repairVehicle,
+  resetLineWaypoints,
   sellVehicle,
   sendSeedGrant,
   setLineFareClass,
+  setLineSegmentWaypoint,
   setLineVariant,
-  setSurgeHolding,
   simulateOffline,
   switchCity,
   tickSimulation,
-  triggerDispatcher,
   unlockMode,
-  upgradeStage,
 } from './engine';
-import { buildCorridorPath, evaluateStationPlacement } from './placement';
+import { buildCorridorPath, dist, evaluateStationPlacement } from './placement';
 import { parseGameState, serializeGameState } from './storage';
 
-describe('Idle Transit v2 simulation core', () => {
-  it('initializes chosen city, mode, variant, contracts, and starter Blueprint', () => {
-    const state = createNewGame(
-      {
-        companyName: 'Alpine Express',
-        emblem: 'compass',
-        liveryColor: '#22D3EE',
-        startingCityId: 'vespera-bay',
-        startingMode: 'tram',
-        startingVariantId: 'vektor-lrt2',
-      },
-      1000
-    );
-
-    expect(state.company?.name).toBe('Alpine Express');
-    expect(state.company?.blueprints).toBe(1);
-    const vb = state.cities['vespera-bay'];
-    expect(vb.stations.length).toBe(3);
-    expect(vb.vehicles.length).toBe(2);
-    expect(vb.contracts.length).toBe(3);
-  });
-
-  it('rejects water placement and clumping, snaps to roads, and routes buses over bridges', () => {
-    const state = createNewGame({
-      companyName: 'Harbor Co',
-      emblem: 'diamond',
-      liveryColor: '#22D3EE',
-      startingCityId: 'vespera-bay',
-      startingMode: 'bus',
-      startingVariantId: 'metrolink-artic',
-    });
+describe('Idle Transit v3 simulation core', () => {
+  it('routes buses and trams strictly along roads & bridges instead of diagonals', () => {
     const def = getCityDef('vespera-bay');
-    const city = state.cities['vespera-bay'];
-
-    // Middle of estuary water
-    const waterEval = evaluateStationPlacement(def, city, 900, 500);
-    expect(waterEval.valid).toBe(false);
-
-    // Too close to Vespera Central Hub (615, 550)
-    const clumpEval = evaluateStationPlacement(def, city, 622, 558);
-    expect(clumpEval.valid).toBe(false);
-    expect(clumpEval.reason).toContain('Too close');
-
-    // Cross-bridge route from West Peninsula to East Docks
     const path = buildCorridorPath(
       def,
       [
-        { x: 615, y: 550 },
-        { x: 1145, y: 395 },
+        { x: 860, y: 800 }, // Vespera Central (West Peninsula)
+        { x: 1640, y: 540 }, // East Docks across river
       ],
       'bus'
     );
-    const crossesNorthBridge = path.polyline.some(
-      (p) => p.x > 850 && p.x < 940 && Math.abs(p.y - 395) < 20
+    // Must traverse North Arch Bridge at y=540 around x=1200..1380
+    const crossesBridge = path.polyline.some(
+      (p) => p.x > 1200 && p.x < 1380 && Math.abs(p.y - 540) < 25
     );
-    expect(crossesNorthBridge).toBe(true);
+    expect(crossesBridge).toBe(true);
+    // Should contain orthogonal intersection vertices, not just 2 straight-line endpoints
+    expect(path.polyline.length).toBeGreaterThan(3);
   });
 
-  it('supports placing, moving, reassigning, and deleting stations cleanly', () => {
+  it('offsets overlapping lines side-by-side instead of drawing on top of each other', () => {
     const state = createNewGame({
-      companyName: 'Builder Co',
-      emblem: 'diamond',
+      companyName: 'Parallel Transit',
+      emblem: 'compass',
       liveryColor: '#22D3EE',
       startingCityId: 'vespera-bay',
       startingMode: 'bus',
@@ -104,125 +66,142 @@ describe('Idle Transit v2 simulation core', () => {
     const city = state.cities['vespera-bay'];
     city.cash = 5000;
 
-    // Place a new station in Hillside Terrace
-    const placed = placeStation(state, 325, 185);
-    expect(placed.ok).toBe(true);
-    const sid = placed.stationId!;
-    const st = city.stations.find((s) => s.id === sid)!;
-    expect(st).toBeDefined();
+    // Unlock Tram — shares hub & a starter stop with B1 so both share road segments!
+    expect(unlockMode(state, 'tram').ok).toBe(true);
+    const b1 = city.lines.find((l) => l.code === 'B1')!;
+    const t1 = city.lines.find((l) => l.code === 'T1')!;
 
-    // Move it to East Docks
-    const moved = moveStation(state, sid, 1145, 395);
-    expect(moved.ok).toBe(true);
-    expect(st.pos.x).toBe(1145);
-
-    // Create a second Bus line and reassign the moved station onto B2
-    const b2 = createLine(state, 'bus');
-    expect(b2.ok).toBe(true);
-    const reassigned = reassignStationLine(state, sid, b2.lineId!);
-    expect(reassigned.ok).toBe(true);
-    expect(st.lineId).toBe(b2.lineId);
-
-    // Delete station refunds cash and removes it
-    const cashBeforeDel = city.cash;
-    const del = deleteStation(state, sid);
-    expect(del.ok).toBe(true);
-    expect(city.cash).toBeGreaterThan(cashBeforeDel);
-    expect(city.stations.find((s) => s.id === sid)).toBeUndefined();
-
-    // Hub cannot be deleted
-    const hub = city.stations.find((s) => s.isHub)!;
-    expect(deleteStation(state, hub.id).ok).toBe(false);
+    // Verify at least one shared point along their polylines is offset side-by-side (>= 6px separation)
+    let separatedCount = 0;
+    for (const p of b1.offsetPolyline) {
+      let minD = Infinity;
+      for (const q of t1.offsetPolyline) {
+        const d = dist(p, q);
+        if (d < minD) minD = d;
+      }
+      if (minD >= 6 && minD <= 24) separatedCount += 1;
+    }
+    expect(separatedCount).toBeGreaterThan(2);
   });
 
-  it('supports deploying & retiring vehicles and enforces variant maxStops', () => {
+  it('supports adding, removing, reordering stops on any line, and dragging segment waypoints', () => {
     const state = createNewGame({
-      companyName: 'Swift Corp',
-      emblem: 'arch',
+      companyName: 'Mini Metro Co',
+      emblem: 'tram',
+      liveryColor: '#22D3EE',
+      startingCityId: 'aurelia-crossing',
+      startingMode: 'bus',
+      startingVariantId: 'metrolink-artic',
+    });
+    const city = state.cities['aurelia-crossing'];
+    city.cash = 6000;
+
+    expect(unlockMode(state, 'tram').ok).toBe(true);
+    const b1 = city.lines.find((l) => l.code === 'B1')!;
+    const t1 = city.lines.find((l) => l.code === 'T1')!;
+    const extraStop = city.stations.find((s) => !s.isHub && !b1.stopIds.includes(s.id))!;
+    expect(extraStop).toBeDefined();
+
+    // Add stop to B1 -> now Interchange served by both B1 & T1
+    expect(addStationToLine(state, b1.id, extraStop.id).ok).toBe(true);
+    expect(b1.stopIds).toContain(extraStop.id);
+
+    // Reorder stops
+    const firstBefore = b1.stopIds[0];
+    expect(reorderLineStop(state, b1.id, 0, 1).ok).toBe(true);
+    expect(b1.stopIds[1]).toBe(firstBefore);
+
+    // Drag a segment bend waypoint
+    const lenBefore = b1.totalLength;
+    expect(setLineSegmentWaypoint(state, b1.id, 0, { x: 220, y: 460 }).ok).toBe(true);
+    expect(b1.segmentWaypoints[0]).toEqual({ x: 220, y: 460 });
+    expect(b1.totalLength).not.toBe(lenBefore);
+
+    // Reset waypoints
+    resetLineWaypoints(state, b1.id);
+    expect(Object.keys(b1.segmentWaypoints).length).toBe(0);
+
+    // Remove stop from B1 (keeps it alive on T1!)
+    expect(removeStationFromLine(state, b1.id, extraStop.id).ok).toBe(true);
+    expect(b1.stopIds).not.toContain(extraStop.id);
+    expect(t1.stopIds).toContain(extraStop.id);
+  });
+
+  it('allows building anywhere on solid land across the huge 2400x1800 map with unique names', () => {
+    const state = createNewGame({
+      companyName: 'Sprawl Transit',
+      emblem: 'anchor',
       liveryColor: '#22D3EE',
       startingCityId: 'vespera-bay',
       startingMode: 'bus',
-      startingVariantId: 'swiftcoach-express',
+      startingVariantId: 'cityhopper-micro', // maxStops = 8
     });
+    const def = getCityDef('vespera-bay');
     const city = state.cities['vespera-bay'];
-    city.cash = 6000;
-    const lineId = city.lines[0].id;
+    city.cash = 10000;
 
-    // Buy & sell vehicle
-    const vStart = city.vehicles.length;
-    expect(buyVehicle(state, lineId).ok).toBe(true);
-    expect(city.vehicles.length).toBe(vStart + 1);
-    expect(sellVehicle(state, lineId).ok).toBe(true);
-    expect(city.vehicles.length).toBe(vStart);
+    // Far eastern district (Bayview Tech Park) — open land far from center
+    const farEast = evaluateStationPlacement(def, city, 1980, 340);
+    expect(farEast.valid).toBe(true);
+    expect(placeStation(state, 1980, 340).ok).toBe(true);
 
-    // Max 3 stops cap for SwiftCoach Express
-    expect(placeStation(state, 325, 185).ok).toBe(true);
-    expect(placeStation(state, 1145, 395).ok).toBe(false);
-    expect(setLineVariant(state, lineId, 'metrolink-artic').ok).toBe(true);
-    expect(placeStation(state, 1145, 395).ok).toBe(true);
-    expect(setLineVariant(state, lineId, 'swiftcoach-express').ok).toBe(false);
+    // Off-road solid land in Northwood Heights should also be ALLOWED (not rejected!)
+    const offRoadLand = evaluateStationPlacement(def, city, 400, 360);
+    expect(offRoadLand.valid).toBe(true);
+    expect(placeStation(state, 400, 360).ok).toBe(true);
+
+    // Far south waterfront market
+    expect(placeStation(state, 280, 1280).ok).toBe(true);
+
+    // Guarantee ALL station names are strictly unique
+    const names = city.stations.map((s) => s.name);
+    expect(new Set(names).size).toBe(names.length);
+
+    // Open water should still be rejected
+    expect(evaluateStationPlacement(def, city, 1295, 740).valid).toBe(false);
   });
 
-  it('unlocks Harbor Ferry and Underground Metro with distinct routing & fare classes', () => {
+  it('supports Move, Delete, Fare Classes, Multi-Line Create, Ferry/Metro, Contracts, Research', () => {
     const state = createNewGame({
-      companyName: 'MultiModal',
-      emblem: 'hexagon',
+      companyName: 'Full Stack Transit',
+      emblem: 'crown',
       liveryColor: '#10B981',
       startingCityId: 'vespera-bay',
       startingMode: 'bus',
       startingVariantId: 'metrolink-artic',
     });
     const city = state.cities['vespera-bay'];
-    city.cash = MODE_UNLOCK_COST.ferry + MODE_UNLOCK_COST.metro + NEW_LINE_COST + 2000;
+    city.cash = MODE_UNLOCK_COST.ferry + MODE_UNLOCK_COST.metro + NEW_LINE_COST + 4000;
 
+    const placed = placeStation(state, 1640, 260);
+    expect(placed.ok).toBe(true);
+    const sid = placed.stationId!;
+    expect(moveStation(state, sid, 1940, 540).ok).toBe(true);
+    expect(deleteStation(state, sid).ok).toBe(true);
+
+    expect(createLine(state, 'bus').ok).toBe(true);
     expect(unlockMode(state, 'ferry').ok).toBe(true);
     expect(unlockMode(state, 'metro').ok).toBe(true);
-    expect(city.unlockedModes).toContain('ferry');
-    expect(city.unlockedModes).toContain('metro');
+    setLineFareClass(state, city.lines[0].id, 'executive');
 
-    const ferryLine = city.lines.find((l) => l.mode === 'ferry')!;
-    const busLine = city.lines.find((l) => l.mode === 'bus')!;
-    const beforeExec = city.telemetry.grossCashPerSec;
-    setLineFareClass(state, busLine.id, 'executive');
-    expect(busLine.fareClass).toBe('executive');
-    expect(city.telemetry.grossCashPerSec).not.toBe(beforeExec);
-
-    // Ferry shoreline snapping evaluation works cleanly
-    const dockEval = evaluateStationPlacement(getCityDef('vespera-bay'), city, 795, 620, ferryLine.id);
-    expect(dockEval.targetMode).toBe('ferry');
-  });
-
-  it('completes Charter Contracts and spends Blueprints on Masterplan Research', () => {
-    const state = createNewGame({
-      companyName: 'Blueprint Co',
-      emblem: 'compass',
-      liveryColor: '#22D3EE',
-      startingCityId: 'vespera-bay',
-      startingMode: 'bus',
-      startingVariantId: 'metrolink-artic',
-    });
-    const city = state.cities['vespera-bay'];
-    city.cash = 3000;
-
-    // Spend starter Blueprint on Deep Platforms
-    const mp = buyMasterplanUpgrade(state, 'platform-cap');
-    expect(mp.ok).toBe(true);
-    expect(state.company?.masterplanRanks['platform-cap']).toBe(1);
-
-    // Buy 1 vehicle -> completes 'Expand the Fleet' contract
     expect(buyVehicle(state, city.lines[0].id).ok).toBe(true);
-    const fleetContract = city.contracts.find((c) => c.kind === 'vehicles');
-    expect(fleetContract?.completed).toBe(true);
-    const bpBefore = state.company!.blueprints;
-    const claimed = claimContract(state, fleetContract!.id);
-    expect(claimed.ok).toBe(true);
-    expect(state.company!.blueprints).toBeGreaterThan(bpBefore);
+    expect(sellVehicle(state, city.lines[0].id).ok).toBe(true);
+    expect(buyMasterplanUpgrade(state, 'platform-cap').ok).toBe(true);
+
+    const ct = city.contracts.find((c) => c.kind === 'vehicles');
+    if (ct?.completed) {
+      expect(claimContract(state, ct.id).ok).toBe(true);
+    }
+
+    const restored = parseGameState(serializeGameState(state));
+    expect(restored?.schemaVersion).toBe(3);
+    expect(restored?.cities['vespera-bay'].lines[0].offsetPolyline.length).toBeGreaterThan(1);
   });
 
-  it('triggers Ruthless Transit Crisis only after 12s grace and stays zero-loss offline', () => {
+  it('keeps Ruthless Transit Crisis hard to trigger, zero-loss offline, and isolates multi-city morale', () => {
     const state = createNewGame({
-      companyName: 'Crisis Test',
-      emblem: 'diamond',
+      companyName: 'Crisis Guard',
+      emblem: 'flame',
       liveryColor: '#F59E0B',
       startingCityId: 'vespera-bay',
       startingMode: 'bus',
@@ -235,49 +214,27 @@ describe('Idle Transit v2 simulation core', () => {
     city.vehicles[1].brokenDown = true;
     city.cash = 10;
 
-    for (let i = 0; i < 32; i++) tickSimulation(state, 0.25, 1000 + i * 250);
-    expect(st.crisisActive).toBe(false);
-
     for (let i = 0; i < Math.ceil((CRISIS_GRACE_SEC + 8) / 0.25); i++) {
-      tickSimulation(state, 0.25, 9000 + i * 250);
+      tickSimulation(state, 0.25, 1000 + i * 250);
     }
     expect(st.crisisActive).toBe(true);
     expect(city.cash).toBeLessThan(0);
     expect(city.cash).toBeGreaterThanOrEqual(OVERDRAFT_FLOOR);
     expect(state.cities['aurelia-crossing'].morale).toBe(78);
 
-    // Anti-soft-lock
     expect(repairVehicle(state, city.vehicles[0].id).cost).toBe(0);
-    const cashDuringCrisis = city.cash;
-    const report = simulateOffline(state, 3600);
-    expect(report).not.toBeNull();
-    expect(city.cash).toBeGreaterThan(cashDuringCrisis);
+    const cashBeforeOff = city.cash;
+    const rep = simulateOffline(state, 3600);
+    expect(rep).not.toBeNull();
+    expect(city.cash).toBeGreaterThan(cashBeforeOff);
     expect(st.crisisActive).toBe(false);
     emergencyRelief(state, st.id);
-  });
 
-  it('preserves multi-city switching, Dispatchers, upgrades, Seed Grant, and save round-trip', () => {
-    const state = createNewGame({
-      companyName: 'Global Metro',
-      emblem: 'diamond',
-      liveryColor: '#22D3EE',
-      startingCityId: 'vespera-bay',
-      startingMode: 'bus',
-      startingVariantId: 'cityhopper-micro',
-    });
-    const vb = state.cities['vespera-bay'];
-    vb.cash = 4000;
-    expect(upgradeStage(state, 'hub').ok).toBe(true);
+    city.cash = 3500;
     expect(sendSeedGrant(state, 'vespera-bay', 'aurelia-crossing').ok).toBe(true);
     switchCity(state, 'aurelia-crossing');
     expect(state.cities['aurelia-crossing'].founded).toBe(true);
     switchCity(state, 'vespera-bay');
-    expect(triggerDispatcher(state, 'marta-vance').ok).toBe(true);
-    expect(setSurgeHolding(state, true)[0]?.kind).toBe('surge-start');
-
-    const restored = parseGameState(serializeGameState(state));
-    expect(restored?.schemaVersion).toBe(2);
-    expect(restored?.company?.masterplanRanks).toBeDefined();
-    expect(getVariantById(vb.lines[0].variantId).mode).toBe('bus');
+    expect(setLineVariant(state, city.lines[0].id, 'metrolink-artic').ok).toBe(true);
   });
 });

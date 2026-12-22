@@ -159,8 +159,8 @@ button:disabled {
 
 .morale-dial {
   position: relative;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -171,10 +171,11 @@ button:disabled {
   position: absolute;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 800;
   color: var(--text-primary);
-  transform: scale(0.84);
+  letter-spacing: -0.04em;
+  line-height: 1;
 }
 
 .icon-btn {
@@ -275,7 +276,8 @@ button:disabled {
   transition: flex-basis 240ms var(--ease-ui);
 }
 
-.workspace-body.placing .map-pane {
+.workspace-body.placing .map-pane,
+.workspace-body.editing .map-pane {
   flex: 1 1 83%;
 }
 
@@ -522,10 +524,11 @@ button:disabled {
   transition: flex-basis 240ms var(--ease-ui), min-height 240ms var(--ease-ui);
 }
 
-.workspace-body.placing .console-pane {
+.workspace-body.placing .console-pane,
+.workspace-body.editing .console-pane {
   flex: 0 0 auto;
   min-height: 124px;
-  max-height: 180px;
+  max-height: 188px;
 }
 
 .bottleneck-grid {
@@ -1008,6 +1011,137 @@ button:disabled {
   color: var(--signal-cyan);
 }
 
+.route-hud-badge-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  border-radius: 5px;
+  transition: transform 80ms var(--ease-ui), filter 120ms;
+}
+
+.route-hud-badge-btn:hover {
+  filter: brightness(1.12);
+}
+
+.route-hud-badge-btn:active {
+  transform: scale(0.95);
+}
+
+.route-hud-pill.editing {
+  border-color: var(--signal-cyan);
+  box-shadow: 0 0 0 1px var(--signal-cyan), 0 3px 0 rgba(0, 0, 0, 0.35);
+}
+
+.inspector-lines-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.line-toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--surface-well);
+  border: 1.5px solid var(--border-steel-hi);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-secondary);
+  transition: transform 80ms var(--ease-ui), border-color 120ms;
+}
+
+.line-toggle-chip:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.line-toggle-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.route-edit-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  justify-content: space-between;
+  height: 100%;
+}
+
+.stop-seq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stop-seq-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-well);
+  border: 1px solid var(--border-steel);
+}
+
+.stop-seq-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--signal-cyan);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.stop-seq-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stop-seq-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.seq-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  background: var(--surface-card-hi);
+  border: 1px solid var(--border-steel-hi);
+  color: var(--text-primary);
+}
+
+.seq-btn.danger:not(:disabled) {
+  color: var(--signal-coral);
+}
+
+.seq-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
 .variant-list {
   display: flex;
   flex-direction: column;
@@ -1332,13 +1466,15 @@ button:disabled {
   }
 
   .map-pane,
-  .workspace-body.placing .map-pane {
+  .workspace-body.placing .map-pane,
+  .workspace-body.editing .map-pane {
     flex: 1 1 auto;
     min-height: 0;
   }
 
   .console-pane,
-  .workspace-body.placing .console-pane {
+  .workspace-body.placing .console-pane,
+  .workspace-body.editing .console-pane {
     flex: 0 0 368px;
     width: 368px;
     max-height: none;
@@ -1349,7 +1485,8 @@ button:disabled {
     gap: 10px;
   }
 
-  .workspace-body.placing .console-pane {
+  .workspace-body.placing .console-pane,
+  .workspace-body.editing .console-pane {
     justify-content: flex-start;
   }
 

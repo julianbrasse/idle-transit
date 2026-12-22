@@ -129,3 +129,13 @@ When placing a station, the bottom Command Console gracefully compresses into a 
 - **Icon Library:** Standardize UI chrome icons on **`lucide-react`** crisp stroke vector icons (`strokeWidth={2}`), paired with custom geometric company emblem SVGs and `public/icon.svg`. Zero emojis.
 - **Tactile 3D Pressable Controls:** Upgrade buttons, Deploy `+1`, Surge bar, and primary modal CTAs use sculpted top specular edges, `3–4px` solid bottom depth bevels, and `translateY(2px)` active press feedback so the console feels like physical arcade/dispatch hardware rather than a flat SaaS dashboard.
 - **Live Light Theme (`[data-theme="light"]` — *Swiss Transit Atlas*):** Crisp alabaster terrain (`#ECF0F4`), calm steel-blue waterways (`#BDD4E7`), botanical parks (`#C7E0D0`), high-contrast slate streets (`#9FB3C8`), crisp light-paper console (`#F2F5F9`), and dark navy ink (`#0F1D2E`), synced live into PixiJS via `WorldStage.setTheme(...)`.
+
+---
+
+## 9. v3 Branding, Parallel Corridors & Mobile WebGL Hygiene
+
+- **App Icon & Authority Crests:** Minimalist tram-hub icon (`public/icon-512.png`, `public/icon-192.png`, `public/icon.svg`) paired with `lucide-react` authority crests (`Compass`, `TramFront`, `Anchor`, `Crown`, `Flame`, `Navigation`). Tram mode uses `TramFront`.
+- **Parallel Line Rendering:** Shared road/bridge edges offset each line by `11px` perpendicular lanes so corridors remain individually readable instead of stacking.
+- **Interchange Dots & Label Legibility:** Multi-line stations render crisp color-coded interchange dots on the top-left rim; district labels fade near stations (`< 105px`); floating `+$` popups spawn at `y - 52`; top-bar Morale dial is widened to `40x40` so `100` sits cleanly inside the ring.
+- **Android WebGL Arc Rule:** Never use PixiJS v8 `Graphics.arc()` in `WorldStage`; always use `drawArcPolyline` (`beginPath` + `moveTo`/`lineTo`) to avoid stray lines to `(0, 0)` on mobile GPU drivers.
+

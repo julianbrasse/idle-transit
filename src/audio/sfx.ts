@@ -29,7 +29,10 @@ class SoundEngine {
 
   private vibrate(ms: number | number[]): void {
     try {
-      if (!this.muted && typeof navigator !== 'undefined' && navigator.vibrate) {
+      const active =
+        typeof navigator !== 'undefined' &&
+        (!('userActivation' in navigator) || navigator.userActivation?.hasBeenActive);
+      if (!this.muted && active && typeof navigator !== 'undefined' && navigator.vibrate) {
         navigator.vibrate(ms);
       }
     } catch {

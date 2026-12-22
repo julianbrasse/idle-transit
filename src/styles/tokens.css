@@ -1,45 +1,86 @@
 :root {
-  /* Surfaces */
-  --bg-ocean: #070E18;
-  --bg-ocean-shallow: #0C1A2B;
-  --surface-console: #0B131F;
-  --surface-card: #111C2D;
-  --surface-card-hi: #17253B;
-  --surface-overlay: rgba(7, 14, 24, 0.84);
+  /* Dark Theme Default — Midnight Metro Control */
+  --bg-ocean: #060D17;
+  --surface-top: linear-gradient(180deg, #132136 0%, #0A1322 100%);
+  --surface-console: #0B1422;
+  --surface-card: #122035;
+  --surface-card-hi: #192B47;
+  --surface-well: #08101C;
+  --surface-chip: rgba(11, 20, 34, 0.92);
 
-  /* Borders */
-  --border-steel: #24364F;
-  --border-steel-hi: #355075;
+  --border-steel: #273D5C;
+  --border-steel-hi: #3D5E8C;
+  --bevel-dark: #060D18;
+  --bevel-card: #091220;
 
-  /* Text */
-  --text-primary: #E6EEF7;
-  --text-secondary: #8EA4C0;
-  --text-muted: #5F7592;
+  --text-primary: #F0F6FC;
+  --text-secondary: #98B0CE;
+  --text-muted: #667E9D;
 
-  /* Signal Pigments (no purple-on-dark) */
   --signal-cyan: #22D3EE;
-  --signal-cyan-soft: rgba(34, 211, 238, 0.14);
+  --signal-cyan-lip: #0891B2;
+  --signal-cyan-soft: rgba(34, 211, 238, 0.16);
+
   --signal-amber: #F59E0B;
-  --signal-amber-soft: rgba(245, 158, 11, 0.15);
+  --signal-amber-lip: #B45309;
+  --signal-amber-soft: rgba(245, 158, 11, 0.18);
+
   --signal-emerald: #10B981;
-  --signal-emerald-soft: rgba(16, 185, 129, 0.14);
+  --signal-emerald-lip: #047857;
+  --signal-emerald-soft: rgba(16, 185, 129, 0.16);
+
   --signal-sky: #38BDF8;
+  --signal-teal: #14B8A6;
   --signal-coral: #FB7185;
   --signal-crimson: #EF4444;
-  --signal-crimson-soft: rgba(239, 68, 68, 0.16);
+  --signal-crimson-lip: #991B1B;
+  --signal-crimson-soft: rgba(239, 68, 68, 0.18);
   --signal-gold: #FBBF24;
 
-  /* Typography */
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 
-  /* Radii & Motion */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
   --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* Safe areas */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+[data-theme='light'] {
+  /* Light Theme — Swiss Transit Atlas */
+  --bg-ocean: #BDD4E7;
+  --surface-top: linear-gradient(180deg, #FFFFFF 0%, #EBF0F5 100%);
+  --surface-console: #E9EFF5;
+  --surface-card: #FFFFFF;
+  --surface-card-hi: #F1F5F9;
+  --surface-well: #DCE5EE;
+  --surface-chip: rgba(255, 255, 255, 0.94);
+
+  --border-steel: #B4C5D6;
+  --border-steel-hi: #8EA5BC;
+  --bevel-dark: #94ACC2;
+  --bevel-card: #C2D1DF;
+
+  --text-primary: #0F1D2E;
+  --text-secondary: #435B75;
+  --text-muted: #687F99;
+
+  --signal-cyan: #0284C7;
+  --signal-cyan-lip: #075985;
+  --signal-cyan-soft: rgba(2, 132, 199, 0.12);
+
+  --signal-amber: #D97706;
+  --signal-amber-lip: #92400E;
+  --signal-amber-soft: rgba(217, 119, 6, 0.14);
+
+  --signal-emerald: #059669;
+  --signal-emerald-lip: #065F46;
+  --signal-emerald-soft: rgba(5, 150, 105, 0.13);
+
+  --signal-crimson: #DC2626;
+  --signal-crimson-lip: #991B1B;
+  --signal-crimson-soft: rgba(220, 38, 38, 0.12);
 }

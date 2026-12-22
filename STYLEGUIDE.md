@@ -121,3 +121,11 @@ When placing a station, the bottom Command Console gracefully compresses into a 
   - `crisisAlert`: restrained two-pulse warning tone, **rate-limited to >= 20s**
   - `openModal` / `switchCity`: minimal light UI click
 - Instant 1-tap Mute toggle persisted locally.
+
+---
+
+## 8. v2 Tactile Game UI & Theme Sync
+
+- **Icon Library:** Standardize UI chrome icons on **`lucide-react`** crisp stroke vector icons (`strokeWidth={2}`), paired with custom geometric company emblem SVGs and `public/icon.svg`. Zero emojis.
+- **Tactile 3D Pressable Controls:** Upgrade buttons, Deploy `+1`, Surge bar, and primary modal CTAs use sculpted top specular edges, `3–4px` solid bottom depth bevels, and `translateY(2px)` active press feedback so the console feels like physical arcade/dispatch hardware rather than a flat SaaS dashboard.
+- **Live Light Theme (`[data-theme="light"]` — *Swiss Transit Atlas*):** Crisp alabaster terrain (`#ECF0F4`), calm steel-blue waterways (`#BDD4E7`), botanical parks (`#C7E0D0`), high-contrast slate streets (`#9FB3C8`), crisp light-paper console (`#F2F5F9`), and dark navy ink (`#0F1D2E`), synced live into PixiJS via `WorldStage.setTheme(...)`.

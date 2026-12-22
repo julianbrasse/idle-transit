@@ -1,13 +1,22 @@
 import { getCityDef } from '../sim/cities';
 import { formatMoney, formatRate } from '../sim/engine';
 import type { CityState, CompanyState } from '../sim/types';
-import { IconCity, IconGazette, IconMute, IconSound, IconCompany } from './Icons';
+import {
+  IconCity,
+  IconCompany,
+  IconGazette,
+  IconMoon,
+  IconMute,
+  IconSound,
+  IconSun,
+} from './Icons';
 
 interface TopBarProps {
   company: CompanyState;
   city: CityState;
   onOpenCities: () => void;
   onOpenGazette: () => void;
+  onToggleTheme: () => void;
   onToggleMute: () => void;
   onOpenCompany: () => void;
 }
@@ -17,6 +26,7 @@ export function TopBar({
   city,
   onOpenCities,
   onOpenGazette,
+  onToggleTheme,
   onToggleMute,
   onOpenCompany,
 }: TopBarProps) {
@@ -24,8 +34,12 @@ export function TopBar({
   const { netCashPerSec, finesPerSec, crisisStationCount } = city.telemetry;
   const isDebt = city.cash < 0;
   const latestArticle = city.gazette[0];
-  const moraleClass =
-    city.morale < 45 ? 'crisis' : city.morale < 65 ? 'warn' : '';
+  const morale = Math.round(city.morale);
+  const moraleColor =
+    morale < 45 ? 'var(--signal-crimson)' : morale < 65 ? 'var(--signal-amber)' : 'var(--signal-emerald)';
+  const r = 14;
+  const circ = 2 * Math.PI * r;
+  const dash = circ * (Math.max(0, Math.min(100, morale)) / 100);
 
   return (
     <header className="top-chrome">
@@ -37,15 +51,18 @@ export function TopBar({
           onClick={onOpenCities}
           title="Switch city"
         >
-          <IconCity size={14} />
+          <IconCity size={14} strokeWidth={2.2} />
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{cityDef.name}</span>
         </button>
 
-        <div className="treasury-cluster">
+        <div className="treasury-pill">
           <div id="treasury-cash" className={`treasury-cash ${isDebt ? 'debt' : ''}`}>
             {formatMoney(city.cash)}
           </div>
-          <div className="treasury-sub" style={netCashPerSec < 0 ? { color: 'var(--signal-crimson)' } : undefined}>
+          <div
+            className="treasury-sub"
+            style={netCashPerSec < 0 ? { color: 'var(--signal-crimson)' } : undefined}
+          >
             <span>{formatRate(netCashPerSec)}</span>
             {finesPerSec > 0 && (
               <span className="fine-tag">-{formatRate(finesPerSec).replace('+', '')}</span>
@@ -55,11 +72,35 @@ export function TopBar({
 
         <div className="top-actions">
           <div
-            className={`morale-chip ${moraleClass}`}
-            title={`Local Civic Morale in ${cityDef.name}`}
+            className="morale-dial"
+            title={`Local Civic Morale in ${cityDef.name}: ${morale}%`}
+            aria-label={`Civic Morale ${morale} percent`}
           >
-            {Math.round(city.morale)}%
+            <svg width="36" height="36" viewBox="0 0 36 36">
+              <circle cx="18" cy="18" r={r} fill="var(--surface-well)" stroke="var(--border-steel)" strokeWidth="3.5" />
+              <circle
+                cx="18"
+                cy="18"
+                r={r}
+                fill="none"
+                stroke={moraleColor}
+                strokeWidth="3.5"
+                strokeDasharray={`${dash} ${circ}`}
+                strokeLinecap="round"
+                transform="rotate(-90 18 18)"
+              />
+            </svg>
+            <span>{morale}</span>
           </div>
+          <button
+            id="theme-toggle-btn"
+            type="button"
+            className="icon-btn"
+            onClick={onToggleTheme}
+            aria-label={company.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          >
+            {company.theme === 'dark' ? <IconSun size={15} /> : <IconMoon size={15} />}
+          </button>
           <button
             id="mute-toggle-btn"
             type="button"
@@ -67,16 +108,16 @@ export function TopBar({
             onClick={onToggleMute}
             aria-label={company.muted ? 'Unmute audio' : 'Mute audio'}
           >
-            {company.muted ? <IconMute size={16} /> : <IconSound size={16} />}
+            {company.muted ? <IconMute size={15} /> : <IconSound size={15} />}
           </button>
           <button
             id="top-company-btn"
             type="button"
             className="icon-btn"
             onClick={onOpenCompany}
-            aria-label="Company profile"
+            aria-label="Company HQ and Research"
           >
-            <IconCompany size={16} />
+            <IconCompany size={15} />
           </button>
         </div>
       </div>
@@ -88,8 +129,8 @@ export function TopBar({
         onClick={onOpenGazette}
       >
         <span className={`gazette-kicker ${crisisStationCount > 0 ? 'crisis' : ''}`}>
-          <IconGazette size={13} />
-          Gazette
+          <IconGazette size={12} strokeWidth={2.4} />
+          {crisisStationCount > 0 ? 'Alert' : 'Gazette'}
         </span>
         <span className="gazette-headline">
           {latestArticle ? latestArticle.headline : `${cityDef.name} operations nominal`}

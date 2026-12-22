@@ -2,12 +2,14 @@ import { getRepairCost, getUpgradeCost, formatMoney } from '../sim/engine';
 import type { BottleneckStage, CityState, PlacementEvaluation } from '../sim/types';
 import {
   IconBolt,
+  IconBus,
   IconCity,
   IconClose,
-  IconCompany,
   IconConcourse,
-  IconFleet,
-  IconHub,
+  IconContracts,
+  IconLines,
+  IconMove,
+  IconRecenter,
   IconStation,
   IconUsers,
   IconWarning,
@@ -17,7 +19,9 @@ import {
 interface CommandConsoleProps {
   city: CityState;
   placementMode: boolean;
+  relocatingStationName: string | null;
   placementEval: PlacementEvaluation | null;
+  readyContractsCount: number;
   onUpgrade: (stage: BottleneckStage) => void;
   onRepairAll: () => void;
   onSurgeDown: () => void;
@@ -26,15 +30,17 @@ interface CommandConsoleProps {
   onCancelPlacement: () => void;
   onConfirmPlacement: () => void;
   onOpenLines: () => void;
+  onOpenContracts: () => void;
   onOpenDispatchers: () => void;
   onOpenCities: () => void;
-  onOpenCompany: () => void;
 }
 
 export function CommandConsole({
   city,
   placementMode,
+  relocatingStationName,
   placementEval,
+  readyContractsCount,
   onUpgrade,
   onRepairAll,
   onSurgeDown,
@@ -43,11 +49,13 @@ export function CommandConsole({
   onCancelPlacement,
   onConfirmPlacement,
   onOpenLines,
+  onOpenContracts,
   onOpenDispatchers,
   onOpenCities,
-  onOpenCompany,
 }: CommandConsoleProps) {
-  const { bottleneckStage, concourseRate, fleetRate, hubRate, brokenVehicleCount } = city.telemetry;
+  const { bottleneckStage, concourseRate, fleetRate, hubRate, brokenVehicleCount, totalVehicles } =
+    city.telemetry;
+  const maxRate = Math.max(1, concourseRate, fleetRate, hubRate);
 
   const readyDispatcherCount = city.dispatchers.filter(
     (d) => d.cooldownRemainingSec <= 0 && d.activeRemainingSec <= 0
@@ -59,28 +67,42 @@ export function CommandConsole({
 
   if (placementMode) {
     const ev = placementEval;
+    const isMoving = Boolean(relocatingStationName);
     return (
       <section className="console-pane" aria-label="Station Placement Controls">
         <div className="placement-tray">
           <div className="placement-info-row">
             <div style={{ minWidth: 0 }}>
               <div className="placement-district">
-                {ev ? `${ev.districtName} — Line ${ev.targetLineCode}` : 'Tap map to snap station'}
+                {isMoving
+                  ? `Move ${relocatingStationName}`
+                  : ev
+                    ? `${ev.districtName} — ${ev.targetLineCode}`
+                    : 'Tap map to place pin'}
               </div>
               <div className={`placement-meta ${ev && !ev.valid ? 'invalid' : ''}`}>
                 {ev
                   ? ev.valid
-                    ? `+${ev.effectiveDemandPerMin}/min demand${ev.overlapCount > 0 ? ` (split across ${ev.overlapCount + 1})` : ''} · Stops ${ev.stopCountAfter}/${ev.maxStops}`
+                    ? `+${ev.effectiveDemandPerMin}/min · Stops ${ev.stopCountAfter}/${ev.maxStops} · Tap spot or drag pin`
                     : ev.reason
-                  : 'Snaps to arterial streets with live catchment preview.'}
+                  : 'Tap any street or dock to lock pin.'}
               </div>
             </div>
             {ev && (
-              <div className="mono" style={{ fontSize: 14, fontWeight: 800, color: ev.valid ? 'var(--signal-cyan)' : 'var(--signal-coral)' }}>
-                {formatMoney(ev.cost)}
+              <div
+                className="mono"
+                style={{
+                  fontSize: 15,
+                  fontWeight: 900,
+                  color: ev.valid ? 'var(--signal-cyan)' : 'var(--signal-crimson)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {ev.cost === 0 ? 'FREE' : formatMoney(ev.cost)}
               </div>
             )}
           </div>
+
           <div className="placement-actions">
             <button
               id="cancel-placement-btn"
@@ -98,27 +120,30 @@ export function CommandConsole({
               disabled={!ev || !ev.valid}
               onClick={onConfirmPlacement}
             >
-              <IconStation size={16} />
-              Build Station
+              {isMoving ? <IconMove size={16} /> : <IconStation size={16} />}
+              {isMoving ? 'Move Here' : 'Build Station'}
             </button>
           </div>
+
           <div className="placement-desktop-guide">
-            <span className="section-label">Placement Telemetry</span>
-            <div>Move or click anywhere on land to snap magnetically to arterial streets.</div>
-            <div>Cyan ring previews catchment area; coral halos prevent station clumping.</div>
-            <div>Overlapping catchments split demand fairly — spread across districts or bridges for maximum ridership.</div>
+            <span className="section-label">How Placement Works</span>
+            <div>Single tap or click anywhere on the map to lock the pin — moving your mouse to click Build will never shift it.</div>
+            <div>Drag directly on the pin to reposition smoothly, or drag elsewhere to pan.</div>
+            <div>Bus/Tram snap to roads, Ferry snaps to harbor shorelines, and Metro places anywhere on land.</div>
           </div>
         </div>
       </section>
     );
   }
 
+  const nonHubStops = city.stations.filter((s) => !s.isHub).length;
   const stages: Array<{
     key: BottleneckStage;
     label: string;
     rate: number;
     level: number;
     cost: number;
+    meta: string;
     icon: React.ReactNode;
   }> = [
     {
@@ -127,6 +152,7 @@ export function CommandConsole({
       rate: concourseRate,
       level: city.concourseLevel,
       cost: getUpgradeCost('concourse', city.concourseLevel),
+      meta: `${nonHubStops} stops`,
       icon: <IconConcourse size={13} />,
     },
     {
@@ -135,7 +161,8 @@ export function CommandConsole({
       rate: fleetRate,
       level: city.fleetLevel,
       cost: getUpgradeCost('fleet', city.fleetLevel),
-      icon: <IconFleet size={13} />,
+      meta: `${totalVehicles} units`,
+      icon: <IconBus size={13} />,
     },
     {
       key: 'hub',
@@ -143,7 +170,8 @@ export function CommandConsole({
       rate: hubRate,
       level: city.hubLevel,
       cost: getUpgradeCost('hub', city.hubLevel),
-      icon: <IconHub size={13} />,
+      meta: `cap ${city.hubCapacity}`,
+      icon: <IconRecenter size={13} />,
     },
   ];
 
@@ -157,7 +185,7 @@ export function CommandConsole({
           </span>
           <button type="button" className="btn-danger btn-sm" onClick={onRepairAll}>
             <IconWrench size={13} />
-            {brokenCost === 0 ? 'Free Tow' : `Repair ${formatMoney(brokenCost)}`}
+            {brokenCost === 0 ? 'Free Tow' : `Fix ${formatMoney(brokenCost)}`}
           </button>
         </div>
       )}
@@ -166,6 +194,7 @@ export function CommandConsole({
         {stages.map((st) => {
           const isBottleneck = bottleneckStage === st.key;
           const canAfford = city.cash >= st.cost;
+          const barPct = Math.max(12, Math.min(100, Math.round((st.rate / maxRate) * 100)));
           return (
             <div
               key={st.key}
@@ -178,13 +207,24 @@ export function CommandConsole({
                 </span>
                 <span className="stage-lv">L{st.level}</span>
               </div>
+
               <div className="stage-rate-wrap">
                 <div className="stage-rate">{Math.round(st.rate)}</div>
-                <div className="stage-unit">riders/min</div>
+                <div className="stage-meta">
+                  {isBottleneck ? 'Bottleneck' : st.meta}
+                </div>
               </div>
-              <div className={`stage-flag ${isBottleneck ? '' : 'ok'}`}>
-                {isBottleneck ? 'Bottleneck' : 'Nominal'}
+
+              <div className="stage-meter">
+                <div
+                  className="stage-meter-fill"
+                  style={{
+                    width: `${barPct}%`,
+                    background: isBottleneck ? 'var(--signal-amber)' : 'var(--signal-cyan)',
+                  }}
+                />
               </div>
+
               <button
                 id={`upgrade-${st.key}-btn`}
                 type="button"
@@ -215,12 +255,10 @@ export function CommandConsole({
         />
         <div className="surge-content">
           <span className="surge-left">
-            <IconBolt size={15} />
+            <IconBolt size={16} strokeWidth={2.5} />
             Hold to Dispatch
           </span>
-          <span className="surge-mult">
-            {city.surgeMultiplier.toFixed(1)}x
-          </span>
+          <span className="surge-mult">{city.surgeMultiplier.toFixed(1)}x</span>
         </div>
       </button>
 
@@ -231,7 +269,7 @@ export function CommandConsole({
           className="dock-btn primary"
           onClick={onEnterPlacement}
         >
-          <IconStation size={17} />
+          <IconStation size={18} strokeWidth={2.2} />
           <span>Place</span>
         </button>
         <button
@@ -240,17 +278,35 @@ export function CommandConsole({
           className="dock-btn"
           onClick={onOpenLines}
         >
-          <IconFleet size={17} />
+          <span className="dock-badge">{totalVehicles}</span>
+          <IconLines size={18} strokeWidth={2.1} />
           <span>Lines</span>
+        </button>
+        <button
+          id="dock-contracts-btn"
+          type="button"
+          className="dock-btn"
+          onClick={onOpenContracts}
+        >
+          {readyContractsCount > 0 && (
+            <span className="dock-badge gold">{readyContractsCount}</span>
+          )}
+          <IconContracts size={18} strokeWidth={2.1} />
+          <span>Goals</span>
         </button>
         <button
           id="dock-dispatch-btn"
           type="button"
-          className={`dock-btn ${readyDispatcherCount > 0 ? 'has-badge' : ''}`}
+          className="dock-btn"
           onClick={onOpenDispatchers}
         >
-          <IconUsers size={17} />
-          <span>Dispatch</span>
+          {readyDispatcherCount > 0 && (
+            <span className="dock-badge" style={{ background: 'var(--signal-emerald)', color: '#031A12' }}>
+              {readyDispatcherCount}
+            </span>
+          )}
+          <IconUsers size={18} strokeWidth={2.1} />
+          <span>Crew</span>
         </button>
         <button
           id="dock-cities-btn"
@@ -258,17 +314,8 @@ export function CommandConsole({
           className="dock-btn"
           onClick={onOpenCities}
         >
-          <IconCity size={17} />
+          <IconCity size={18} strokeWidth={2.1} />
           <span>Cities</span>
-        </button>
-        <button
-          id="dock-company-btn"
-          type="button"
-          className="dock-btn"
-          onClick={onOpenCompany}
-        >
-          <IconCompany size={17} />
-          <span>HQ</span>
         </button>
       </nav>
     </section>

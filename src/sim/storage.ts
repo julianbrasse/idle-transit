@@ -1,6 +1,7 @@
+import { createEmptyMasterplanRanks } from './catalog';
 import type { GameState } from './types';
 
-export const SAVE_STORAGE_KEY = 'idle-transit.save.v1';
+export const SAVE_STORAGE_KEY = 'idle-transit.save.v2';
 
 export function serializeGameState(state: GameState): string {
   return JSON.stringify(state);
@@ -8,14 +9,43 @@ export function serializeGameState(state: GameState): string {
 
 export function parseGameState(raw: string): GameState | null {
   try {
-    const parsed = JSON.parse(raw) as Partial<GameState>;
-    if (!parsed || parsed.schemaVersion !== 1) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown> & Partial<GameState>;
+    const ver = Number(parsed?.schemaVersion);
+    if (!parsed || (ver !== 2 && ver !== 1)) {
+      return null;
+    }
     if (!parsed.cities || !parsed.cities['vespera-bay'] || !parsed.cities['aurelia-crossing']) {
       return null;
     }
     if (parsed.activeCityId !== 'vespera-bay' && parsed.activeCityId !== 'aurelia-crossing') {
       return null;
     }
+
+    // Hydrate older v1 saves gracefully when imported
+    if (parsed.company) {
+      parsed.company.masterplanRanks = {
+        ...createEmptyMasterplanRanks(),
+        ...(parsed.company.masterplanRanks ?? {}),
+      };
+      if (!parsed.company.theme) parsed.company.theme = 'dark';
+    }
+    for (const c of Object.values(parsed.cities)) {
+      if (typeof c.totalUpgradesPurchased !== 'number') c.totalUpgradesPurchased = 0;
+      if (typeof c.contractsCompletedCount !== 'number') c.contractsCompletedCount = 0;
+      if (!Array.isArray(c.contracts)) c.contracts = [];
+      if (typeof c.contractSeq !== 'number') c.contractSeq = 0;
+      for (const l of c.lines) {
+        if (!l.fareClass) l.fareClass = 'standard';
+        if (typeof l.loadFactor !== 'number') l.loadFactor = 0.4;
+      }
+      for (const s of c.stations) {
+        if (typeof s.buildCostPaid !== 'number') s.buildCostPaid = 220;
+      }
+      if (c.telemetry && typeof c.telemetry.totalVehicles !== 'number') {
+        c.telemetry.totalVehicles = c.vehicles.length;
+      }
+    }
+    parsed.schemaVersion = 2;
     return parsed as GameState;
   } catch {
     return null;

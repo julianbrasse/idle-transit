@@ -1,4 +1,8 @@
-export type TransitMode = 'bus' | 'tram';
+export type TransitMode = 'bus' | 'tram' | 'ferry' | 'metro';
+
+export type FareClass = 'economy' | 'standard' | 'executive';
+
+export type ThemeMode = 'dark' | 'light';
 
 export type BottleneckStage = 'concourse' | 'fleet' | 'hub';
 
@@ -7,6 +11,14 @@ export type AlertLevel = 'nominal' | 'congested' | 'critical' | 'crisis';
 export type CityId = 'vespera-bay' | 'aurelia-crossing';
 
 export type EmblemId = 'diamond' | 'arch' | 'hexagon' | 'compass';
+
+export type MasterplanUpgradeId =
+  | 'platform-cap'
+  | 'fleet-speed'
+  | 'hub-clearing'
+  | 'civic-charter'
+  | 'drone-radar'
+  | 'night-shift';
 
 export interface Vec2 {
   x: number;
@@ -23,6 +35,46 @@ export interface VariantDef {
   maxStops: number;
   reliability: number; // 0..100
   vehicleCost: number;
+}
+
+export interface MasterplanUpgradeDef {
+  id: MasterplanUpgradeId;
+  name: string;
+  description: string;
+  maxRank: number;
+  baseCost: number;
+  costStep: number;
+  perRankLabel: string;
+}
+
+export interface ContractDef {
+  id: string;
+  kind:
+    | 'riders'
+    | 'stations'
+    | 'vehicles'
+    | 'drones'
+    | 'morale'
+    | 'upgrades';
+  title: string;
+  description: string;
+  target: number;
+  rewardCash: number;
+  rewardBlueprints: number;
+}
+
+export interface ContractState {
+  id: string;
+  kind: ContractDef['kind'];
+  title: string;
+  description: string;
+  baselineValue: number;
+  target: number;
+  progress: number;
+  rewardCash: number;
+  rewardBlueprints: number;
+  completed: boolean;
+  claimed: boolean;
 }
 
 export interface DispatcherDef {
@@ -55,9 +107,9 @@ export interface DistrictDef {
   name: string;
   kind: 'core' | 'market' | 'industrial' | 'residential' | 'campus' | 'historic';
   polygon: Vec2[];
-  demandDensity: number; // base riders/min multiplier (0.7..1.8)
-  blockDensity: number; // 0.3..1.0
-  baseHeight: number; // visual tower glow factor
+  demandDensity: number;
+  blockDensity: number;
+  baseHeight: number;
   labelPos: Vec2;
 }
 
@@ -89,11 +141,14 @@ export interface CityDef {
   subtitle: string;
   worldWidth: number;
   worldHeight: number;
+  playBounds: { minX: number; minY: number; maxX: number; maxY: number };
   hubPos: Vec2;
   hubName: string;
   hubDistrictId: string;
   waterShallowPolygons: Vec2[][];
+  waterDeepPaths: Vec2[][];
   landPolygons: Vec2[][];
+  elevationContours: Vec2[][];
   parks: ParkDef[];
   districts: DistrictDef[];
   roads: RoadSegment[];
@@ -103,6 +158,11 @@ export interface CityDef {
     districtId: string;
     pos: Vec2;
   }>;
+  ferryStarterStops: [
+    { name: string; districtId: string; pos: Vec2 },
+    { name: string; districtId: string; pos: Vec2 },
+  ];
+  metroStarterStop: { name: string; districtId: string; pos: Vec2 };
   waterDecorPaths: Vec2[][];
   pierRects?: Array<{ x: number; y: number; w: number; h: number; angle: number }>;
   seed: number;
@@ -115,17 +175,20 @@ export interface StationState {
   districtName: string;
   pos: Vec2;
   isHub: boolean;
-  lineId: string | null; // null on central hub (shared)
+  lineId: string | null;
   queue: number;
   capacity: number;
   baseDemandPerMin: number;
   effectiveDemandPerMin: number;
   catchmentRadius: number;
   alertLevel: AlertLevel;
-  crisisTimer: number; // counts up to CRISIS_GRACE_SEC while fill >= 95%
+  crisisTimer: number;
   crisisActive: boolean;
   finePerSec: number;
   localBoostLevel: number;
+  buildCostPaid: number;
+  isDock?: boolean;
+  isMetroPortal?: boolean;
 }
 
 export interface VehicleState {
@@ -134,11 +197,11 @@ export interface VehicleState {
   mode: TransitMode;
   variantId: string;
   segmentIndex: number;
-  segmentProgress: number; // 0..1 along full polyline
+  segmentProgress: number;
   direction: 1 | -1;
   passengers: number;
   dwellTimer: number;
-  reliability: number; // 0..100
+  reliability: number;
   brokenDown: boolean;
   atStationId: string | null;
   pos: Vec2;
@@ -149,12 +212,14 @@ export interface VehicleState {
 
 export interface TransitLineState {
   id: string;
-  code: string; // B1, T1, etc.
+  code: string;
   name: string;
   mode: TransitMode;
   color: string;
   variantId: string;
-  stopIds: string[]; // ordered route including hubId
+  fareClass: FareClass;
+  loadFactor: number;
+  stopIds: string[];
   polyline: Vec2[];
   segmentLengths: number[];
   totalLength: number;
@@ -167,7 +232,7 @@ export interface DroneState {
   pos: Vec2;
   start: Vec2;
   end: Vec2;
-  progress: number; // 0..1
+  progress: number;
   speed: number;
   rewardCash: number;
   goldenBoostSec: number;
@@ -190,21 +255,22 @@ export interface GazetteArticle {
 }
 
 export interface CityTelemetry {
-  concourseRate: number; // riders/min
-  fleetRate: number; // riders/min
-  hubRate: number; // riders/min
-  demandRate: number; // riders/min
+  concourseRate: number;
+  fleetRate: number;
+  hubRate: number;
+  demandRate: number;
   bottleneckStage: BottleneckStage;
   grossCashPerSec: number;
   finesPerSec: number;
   netCashPerSec: number;
-  avgLoadFactor: number; // 0..1
+  avgLoadFactor: number;
   crisisStationCount: number;
   congestedStationCount: number;
   brokenVehicleCount: number;
   totalQueue: number;
   totalCapacity: number;
   moraleMultiplier: number;
+  totalVehicles: number;
 }
 
 export interface CityState {
@@ -212,12 +278,14 @@ export interface CityState {
   founded: boolean;
   cash: number;
   overdraftFloor: number;
-  morale: number; // 0..100 strictly per-city
+  morale: number;
   lifetimeRiders: number;
   lifetimeCashEarned: number;
   lifetimeFinesPaid: number;
   stationsPlacedCount: number;
   dronesCollected: number;
+  totalUpgradesPurchased: number;
+  contractsCompletedCount: number;
   concourseLevel: number;
   fleetLevel: number;
   hubLevel: number;
@@ -228,11 +296,13 @@ export interface CityState {
   lines: TransitLineState[];
   vehicles: VehicleState[];
   drones: DroneState[];
+  contracts: ContractState[];
+  contractSeq: number;
   dispatchers: DispatcherRuntime[];
   droneSpawnTimer: number;
   surgeHolding: boolean;
-  surgeEnergy: number; // 0..100
-  surgeMultiplier: number; // 1.0..2.6
+  surgeEnergy: number;
+  surgeMultiplier: number;
   goldenBoostRemainingSec: number;
   gazette: GazetteArticle[];
   gazetteEdition: number;
@@ -251,12 +321,14 @@ export interface CompanyState {
   unlockedAchievementIds: string[];
   blueprints: number;
   totalBlueprintsEarned: number;
+  masterplanRanks: Record<MasterplanUpgradeId, number>;
+  theme: ThemeMode;
   muted: boolean;
   corporateGrantSentCount: number;
 }
 
 export interface GameState {
-  schemaVersion: 1;
+  schemaVersion: 2;
   company: CompanyState | null;
   activeCityId: CityId;
   cities: Record<CityId, CityState>;
@@ -290,9 +362,11 @@ export interface PlacementEvaluation {
   cost: number;
   targetLineId: string;
   targetLineCode: string;
+  targetMode: TransitMode;
   stopCountAfter: number;
   maxStops: number;
   previewPolyline: Vec2[];
+  relocateStationId?: string;
 }
 
 export interface FoundingConfig {
@@ -300,6 +374,6 @@ export interface FoundingConfig {
   emblem: EmblemId;
   liveryColor: string;
   startingCityId: CityId;
-  startingMode: TransitMode;
+  startingMode: 'bus' | 'tram';
   startingVariantId: string;
 }

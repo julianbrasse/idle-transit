@@ -125,3 +125,17 @@ Overcrowding is deliberately forgiving during normal play, punishing only sustai
 - **Milestone 1 (Playable Styled v1):** Founding screen, Midnight Metro Control design system, PixiJS v8 nocturnal world for Vespera Bay & Aurelia Crossing, free magnetic station placement + catchment overlap splitting, Bus & Tram (3 variants each), 3-stage bottleneck console, Hold-to-Dispatch, Drones, 2 Dispatchers, Ruthless Transit Crisis + Zero Offline Losses, Persistent Multi-City Switching + Seed Grant, Openable Gazette, Achievements, Sparse Web Audio SFX, PWA offline bundle, GitHub Pages live playtest link.
 - **Milestone 2 (Feel Tuning + Android APK + Mode Expansion):** Playtest tuning, Capacitor Android APK build, Harbor Ferry (waterfront docks & wakes), Underground Metro (tunnels), Fare Classes & Load-Factor gauges, Charter Contracts, Light Theme toggle.
 - **Milestone 3 (Full Tycoon Depth):** Additional cities, Cable Car / Commuter Rail / Skytrain / High-Speed Rail / Express Maglev / Low-Pressure Vacuum Rail, full Masterplan Blueprint research tree, expanded Achievement wall.
+
+---
+
+## 8. v2 Game-Feel & Core-Features Overhaul
+
+Based on first hands-on playtesting, v2 adds and upgrades:
+- **Sprawling Organic Endless Maps:** Outer coastlines, bays, contour hills, and regional highways extend smoothly far beyond camera bounds (`1600x1200` playable core inside `-500..2100` world terrain) with Chaikin-smoothed shorelines — eliminating rectangular cut-off edges completely.
+- **Foolproof Station Placement & Relocation:** Single tap/click locks the ghost station pin (never hijacked by passive mouse movement). Dragging the pin moves it smoothly under finger/cursor; dragging elsewhere pans. Tapping any placed station opens **Move**, **Delete** (50% refund), **Reassign Line**, **Expand Platform**, **`+1` Deploy Unit**, and `$0` Free Relief.
+- **Visible Vehicle Counts & Multi-Line Control:** Route pills sit directly on the map showing mode icon, route code, live vehicle count, load-factor bar, and 1-tap `+1` vehicle deployment; **Lines Modal** supports deploying/retiring vehicles, creating extra corridors (`B2`, `T2`, `F2`, `M2`), switching **Fare Classes** (`Economy` / `Standard` / `Executive`), and unlocking **Harbor Ferry** & **Underground Metro**.
+- **Harbor Ferry (Tier 3):** Magnetic waterfront dock snapping, water wakes, curved sea lanes ignoring bridges.
+- **Underground Metro (Tier 4):** Subterranean land placement, bold dashed tunnel corridors bypassing surface streets & bridges.
+- **Charter Contracts:** 3 rotating bite-sized operational goals rewarding cash + Masterplan Blueprints.
+- **Spendable Masterplan Research Tree:** 6 permanent company-wide upgrades funded by earned Blueprints.
+- **Tactile Game UI & Light Mode Toggle:** Sculpted 3D bevel pressable hardware buttons, circular SVG Civic Morale dial, live throughput bars, floating `+$` world popups, `lucide-react` vector icons, and live **Swiss Transit Atlas** Light Theme toggle synced to both CSS and PixiJS.

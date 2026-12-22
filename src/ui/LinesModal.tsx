@@ -1,19 +1,25 @@
 import {
+  FARE_CLASSES,
   MODE_META,
-  SECOND_MODE_UNLOCK_COST,
+  MODE_ORDER,
+  MODE_UNLOCK_COST,
+  NEW_LINE_COST,
   getVariantById,
   getVariantsForMode,
 } from '../sim/catalog';
 import { formatMoney } from '../sim/engine';
-import type { CityState } from '../sim/types';
-import { IconBus, IconClose, IconFleet, IconPlus, IconTram } from './Icons';
+import type { CityState, FareClass, TransitMode } from '../sim/types';
+import { IconClose, IconLines, IconMinus, IconPlus, ModeIcon } from './Icons';
 
 interface LinesModalProps {
   city: CityState;
   onClose: () => void;
   onBuyVehicle: (lineId: string) => void;
+  onSellVehicle: (lineId: string) => void;
   onSelectVariant: (lineId: string, variantId: string) => void;
-  onUnlockSecondMode: () => void;
+  onSetFareClass: (lineId: string, fc: FareClass) => void;
+  onCreateLine: (mode: TransitMode) => void;
+  onUnlockMode: (mode: TransitMode) => void;
   onPlaceOnLine: (lineId: string) => void;
 }
 
@@ -21,15 +27,14 @@ export function LinesModal({
   city,
   onClose,
   onBuyVehicle,
+  onSellVehicle,
   onSelectVariant,
-  onUnlockSecondMode,
+  onSetFareClass,
+  onCreateLine,
+  onUnlockMode,
   onPlaceOnLine,
 }: LinesModalProps) {
-  const lockedMode = !city.unlockedModes.includes('tram')
-    ? 'tram'
-    : !city.unlockedModes.includes('bus')
-      ? 'bus'
-      : null;
+  const lockedModes = MODE_ORDER.filter((m) => !city.unlockedModes.includes(m));
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -38,12 +43,12 @@ export function LinesModal({
         className="modal-sheet"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
-        aria-label="Lines and Vehicle Variants"
+        aria-label="Lines, Vehicles and Modes"
       >
         <div className="modal-header">
           <div className="modal-title">
-            <IconFleet size={18} />
-            Lines &amp; Fleet Variants
+            <IconLines size={18} />
+            Lines, Fleet &amp; Modes
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close Lines">
             <IconClose size={16} />
@@ -58,6 +63,8 @@ export function LinesModal({
               (id) => !city.stations.find((s) => s.id === id)?.isHub
             ).length;
             const variants = getVariantsForMode(line.mode);
+            const loadPct = Math.round(line.loadFactor * 100);
+            const sellRefund = Math.round(activeVar.vehicleCost * 0.5);
 
             return (
               <div key={line.id} className="panel-block">
@@ -67,9 +74,12 @@ export function LinesModal({
                       {line.code}
                     </span>
                     <div>
-                      <div style={{ fontWeight: 800, fontSize: 14 }}>{line.name}</div>
+                      <div style={{ fontWeight: 900, fontSize: 14, display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <ModeIcon mode={line.mode} size={14} />
+                        {line.name}
+                      </div>
                       <div className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                        {vehicles.length} units · {nonHubStops}/{activeVar.maxStops} stops
+                        <strong>{vehicles.length}</strong> {MODE_META[line.mode].unitPlural} · {nonHubStops}/{activeVar.maxStops} stops · {loadPct}% load
                       </div>
                     </div>
                   </div>
@@ -83,18 +93,67 @@ export function LinesModal({
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  className="btn-primary btn-sm"
-                  style={{ width: '100%' }}
-                  disabled={city.cash < activeVar.vehicleCost}
-                  onClick={() => onBuyVehicle(line.id)}
-                >
-                  Deploy {activeVar.name} ({formatMoney(activeVar.vehicleCost)})
-                </button>
+                {/* Live Load Factor bar */}
+                <div className="stage-meter" style={{ height: 8, margin: '2px 0' }}>
+                  <div
+                    className="stage-meter-fill"
+                    style={{
+                      width: `${Math.max(4, loadPct)}%`,
+                      background:
+                        loadPct >= 88
+                          ? 'var(--signal-crimson)'
+                          : loadPct >= 65
+                            ? 'var(--signal-amber)'
+                            : line.color,
+                    }}
+                  />
+                </div>
 
-                <div className="section-label" style={{ marginTop: 4 }}>
-                  Active Fleet Variant
+                {/* Direct Vehicle Deployment & Retirement */}
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn-primary btn-sm"
+                    disabled={city.cash < activeVar.vehicleCost}
+                    onClick={() => onBuyVehicle(line.id)}
+                  >
+                    <IconPlus size={14} />
+                    Deploy {activeVar.name} ({formatMoney(activeVar.vehicleCost)})
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    disabled={vehicles.length <= 1}
+                    onClick={() => onSellVehicle(line.id)}
+                    title={`Retire 1 unit (+${formatMoney(sellRefund)})`}
+                  >
+                    <IconMinus size={14} />
+                    {formatMoney(sellRefund)}
+                  </button>
+                </div>
+
+                {/* Fare Classes */}
+                <div>
+                  <div className="section-label" style={{ marginBottom: 5 }}>
+                    Fare Class · {FARE_CLASSES[line.fareClass].summary}
+                  </div>
+                  <div className="fare-class-row">
+                    {(['economy', 'standard', 'executive'] as FareClass[]).map((fc) => (
+                      <button
+                        key={fc}
+                        type="button"
+                        className={`fare-btn ${line.fareClass === fc ? 'active' : ''}`}
+                        onClick={() => onSetFareClass(line.id, fc)}
+                      >
+                        {FARE_CLASSES[fc].label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Vehicle Variants */}
+                <div className="section-label" style={{ marginTop: 2 }}>
+                  Vehicle Variant
                 </div>
                 <div className="variant-list">
                   {variants.map((v) => {
@@ -150,38 +209,54 @@ export function LinesModal({
             );
           })}
 
-          {lockedMode && (
-            <div className="panel-block" style={{ borderColor: 'rgba(245, 158, 11, 0.5)' }}>
+          {/* Expand with New Line for Unlocked Modes */}
+          <div className="panel-block">
+            <div className="section-label">Open Additional Corridor ({formatMoney(NEW_LINE_COST)})</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {city.unlockedModes.map((m) => {
+                const count = city.lines.filter((l) => l.mode === m).length;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    disabled={count >= 3 || city.cash < NEW_LINE_COST}
+                    onClick={() => onCreateLine(m)}
+                  >
+                    <ModeIcon mode={m} size={14} />
+                    + {MODE_META[m].shortLabel} Line ({count}/3)
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Unlock New Transit Modes */}
+          {lockedModes.map((mode) => (
+            <div key={mode} className="panel-block" style={{ borderColor: MODE_META[mode].color }}>
               <div className="panel-row">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  {lockedMode === 'tram' ? <IconTram size={20} /> : <IconBus size={20} />}
+                  <ModeIcon mode={mode} size={22} />
                   <div>
-                    <div style={{ fontWeight: 800 }}>Unlock {MODE_META[lockedMode].label}</div>
+                    <div style={{ fontWeight: 900 }}>Unlock {MODE_META[mode].label}</div>
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                      Opens cross-bridge line {MODE_META[lockedMode].lineCode} and boosts city fare yield.
+                      {MODE_META[mode].tagline}
                     </div>
                   </div>
                 </div>
               </div>
               <button
-                id="unlock-second-mode-btn"
+                id={`unlock-mode-${mode}-btn`}
                 type="button"
-                className="btn-primary"
-                style={{ width: '100%', background: 'var(--signal-amber)' }}
-                disabled={city.cash < SECOND_MODE_UNLOCK_COST}
-                onClick={onUnlockSecondMode}
+                className="btn-amber"
+                style={{ width: '100%' }}
+                disabled={city.cash < MODE_UNLOCK_COST[mode]}
+                onClick={() => onUnlockMode(mode)}
               >
-                Build {MODE_META[lockedMode].label} ({formatMoney(SECOND_MODE_UNLOCK_COST)})
+                Launch {MODE_META[mode].shortLabel} ({formatMoney(MODE_UNLOCK_COST[mode])})
               </button>
             </div>
-          )}
-
-          <div className="panel-block">
-            <div className="section-label">Upcoming Modes (M2 &amp; M3 Roadmap)</div>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              Harbor Ferry (waterfront docks) · Underground Metro · Urban Cable Car · Commuter Rail (S-Bahn) · Automated Skytrain · High-Speed Intercity Rail · Express Maglev · Low-Pressure Vacuum Rail.
-            </div>
-          </div>
+          ))}
         </div>
       </div>
     </div>

@@ -1,7 +1,8 @@
-import { CRISIS_GRACE_SEC } from '../sim/catalog';
+import { useState } from 'react';
+import { CRISIS_GRACE_SEC, getVariantById } from '../sim/catalog';
 import { formatMoney, formatRate } from '../sim/engine';
 import type { CityState, StationState } from '../sim/types';
-import { IconClose, IconWarning } from './Icons';
+import { IconClose, IconMove, IconPlus, IconTrash, IconWarning } from './Icons';
 
 interface StationInspectorProps {
   city: CityState;
@@ -9,6 +10,10 @@ interface StationInspectorProps {
   onClose: () => void;
   onBoostPlatform: (stationId: string) => void;
   onEmergencyRelief: (stationId: string) => void;
+  onMoveStation: (stationId: string) => void;
+  onDeleteStation: (stationId: string) => void;
+  onReassignLine: (stationId: string, newLineId: string) => void;
+  onDeployVehicleOnLine: (lineId: string, stationId: string) => void;
 }
 
 export function StationInspector({
@@ -17,19 +22,34 @@ export function StationInspector({
   onClose,
   onBoostPlatform,
   onEmergencyRelief,
+  onMoveStation,
+  onDeleteStation,
+  onReassignLine,
+  onDeployVehicleOnLine,
 }: StationInspectorProps) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
   const fillPct = station.isHub
     ? Math.min(100, Math.round((city.hubQueue / Math.max(1, city.hubCapacity)) * 100))
     : Math.min(100, Math.round((station.queue / Math.max(1, station.capacity)) * 100));
   const boostCost = Math.round(145 * Math.pow(1.65, station.localBoostLevel));
+  const line = city.lines.find((l) => l.id === station.lineId) ?? city.lines[0];
+  const lineUnitCost = line ? getVariantById(line.variantId).vehicleCost : 250;
+  const lineUnitsCount = line ? city.vehicles.filter((v) => v.lineId === line.id).length : 0;
+  const compatibleLines = line
+    ? city.lines.filter((l) => l.mode === line.mode && l.id !== line.id)
+    : [];
+  const refund = Math.round(Math.max(80, station.buildCostPaid * 0.5));
 
   return (
-    <div className="inspector-card" role="dialog" aria-label={station.name}>
+    <div className="inspector-card" id="station-inspector" role="dialog" aria-label={station.name}>
       <div className="inspector-head">
         <div>
           <div className="inspector-title">{station.name}</div>
           <div className="inspector-sub">
-            {station.isHub ? 'Central Interchange Hub' : station.districtName}
+            {station.isHub
+              ? 'Central Interchange Hub'
+              : `${station.districtName} · Line ${line?.code ?? '-'}`}
           </div>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Close inspector">
@@ -40,12 +60,31 @@ export function StationInspector({
       <div className="inspector-metrics">
         <span>
           Load:{' '}
-          <strong style={{ color: fillPct >= 95 ? 'var(--signal-crimson)' : fillPct >= 75 ? 'var(--signal-amber)' : 'var(--signal-cyan)' }}>
-            {station.isHub ? `${Math.round(city.hubQueue)}/${city.hubCapacity}` : `${Math.round(station.queue)}/${station.capacity}`} ({fillPct}%)
+          <strong
+            style={{
+              color:
+                fillPct >= 95
+                  ? 'var(--signal-crimson)'
+                  : fillPct >= 75
+                    ? 'var(--signal-amber)'
+                    : 'var(--signal-cyan)',
+            }}
+          >
+            {station.isHub
+              ? `${Math.round(city.hubQueue)}/${city.hubCapacity}`
+              : `${Math.round(station.queue)}/${station.capacity}`}{' '}
+            ({fillPct}%)
           </strong>
         </span>
         {!station.isHub && (
-          <span>Demand: <strong>{station.effectiveDemandPerMin}/m</strong></span>
+          <span>
+            Demand: <strong>{station.effectiveDemandPerMin}/m</strong>
+          </span>
+        )}
+        {line && (
+          <span>
+            Line {line.code}: <strong>{lineUnitsCount} units</strong>
+          </span>
         )}
         {station.alertLevel === 'critical' && (
           <span style={{ color: 'var(--signal-coral)' }}>
@@ -53,35 +92,94 @@ export function StationInspector({
           </span>
         )}
         {station.crisisActive && (
-          <span style={{ color: 'var(--signal-crimson)', fontWeight: 700 }}>
+          <span style={{ color: 'var(--signal-crimson)', fontWeight: 800 }}>
             Fine {formatRate(-station.finePerSec)}
           </span>
         )}
       </div>
 
-      {!station.isHub && (
-        <div className="inspector-actions">
+      <div className="inspector-actions">
+        {line && (
           <button
+            id="inspector-deploy-unit-btn"
             type="button"
-            className="btn-secondary btn-sm"
-            style={{ flex: 1 }}
-            disabled={city.cash < boostCost}
-            onClick={() => onBoostPlatform(station.id)}
+            className="btn-primary btn-sm"
+            disabled={city.cash < lineUnitCost}
+            onClick={() => onDeployVehicleOnLine(line.id, station.id)}
           >
-            Expand Platform ({formatMoney(boostCost)})
+            <IconPlus size={14} />
+            Unit ({formatMoney(lineUnitCost)})
           </button>
-          {(station.crisisActive || station.alertLevel === 'critical' || fillPct >= 75) && (
+        )}
+
+        {!station.isHub && (
+          <>
             <button
+              id="inspector-expand-btn"
               type="button"
-              className="btn-danger btn-sm"
-              onClick={() => onEmergencyRelief(station.id)}
+              className="btn-secondary btn-sm"
+              disabled={city.cash < boostCost}
+              onClick={() => onBoostPlatform(station.id)}
             >
-              <IconWarning size={13} />
-              Free Relief
+              +{12} Cap ({formatMoney(boostCost)})
             </button>
-          )}
-        </div>
-      )}
+
+            <button
+              id="inspector-move-btn"
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => onMoveStation(station.id)}
+            >
+              <IconMove size={13} />
+              Move
+            </button>
+
+            {!confirmDelete ? (
+              <button
+                id="inspector-delete-btn"
+                type="button"
+                className="btn-secondary btn-sm"
+                style={{ color: 'var(--signal-coral)' }}
+                onClick={() => setConfirmDelete(true)}
+              >
+                <IconTrash size={13} />
+                Delete
+              </button>
+            ) : (
+              <button
+                id="inspector-confirm-delete-btn"
+                type="button"
+                className="btn-danger btn-sm"
+                onClick={() => onDeleteStation(station.id)}
+              >
+                Confirm (+{formatMoney(refund)})
+              </button>
+            )}
+
+            {compatibleLines.map((cl) => (
+              <button
+                key={cl.id}
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => onReassignLine(station.id, cl.id)}
+              >
+                Move to {cl.code}
+              </button>
+            ))}
+
+            {(station.crisisActive || station.alertLevel === 'critical' || fillPct >= 75) && (
+              <button
+                type="button"
+                className="btn-danger btn-sm"
+                onClick={() => onEmergencyRelief(station.id)}
+              >
+                <IconWarning size={13} />
+                Free Relief
+              </button>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

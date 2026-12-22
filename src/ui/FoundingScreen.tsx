@@ -6,7 +6,7 @@ import {
   getVariantsForMode,
 } from '../sim/catalog';
 import { CITY_LIST } from '../sim/cities';
-import type { CityId, EmblemId, FoundingConfig, TransitMode } from '../sim/types';
+import type { CityId, EmblemId, FoundingConfig } from '../sim/types';
 import { IconBus, IconEmblem, IconTram } from './Icons';
 
 interface FoundingScreenProps {
@@ -17,33 +17,33 @@ function CityMiniMap({ cityId }: { cityId: CityId }) {
   if (cityId === 'vespera-bay') {
     return (
       <svg viewBox="0 0 240 120" preserveAspectRatio="xMidYMid slice" className="city-mini-map" aria-hidden="true">
-        <rect width="240" height="120" fill="#070E18" />
-        <path d="M0 0 H121 L118 46 L124 72 L102 82 L65 92 L45 110 H0 Z" fill="#132234" stroke="#28466B" strokeWidth="1.5" />
-        <path d="M104 86 L128 80 L149 90 L148 112 L108 112 Z" fill="#132234" stroke="#28466B" strokeWidth="1.5" />
-        <path d="M161 0 H240 V114 H196 L176 90 L161 52 Z" fill="#132234" stroke="#28466B" strokeWidth="1.5" />
-        <line x1="118" y1="36" x2="162" y2="36" stroke="#4D6F99" strokeWidth="3.5" />
-        <line x1="106" y1="74" x2="115" y2="88" stroke="#4D6F99" strokeWidth="3" />
-        <line x1="146" y1="94" x2="176" y2="90" stroke="#4D6F99" strokeWidth="3" />
-        <path d="M49 78 L84 54 L84 24" fill="none" stroke="#22D3EE" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx="84" cy="54" r="5" fill="#0B131F" stroke="#22D3EE" strokeWidth="2.5" />
+        <rect width="240" height="120" fill="#060D17" />
+        <path d="M0 0 H116 C126 24 114 48 122 68 C118 82 95 85 78 96 C55 108 26 112 0 120 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
+        <path d="M104 86 C120 78 144 82 149 94 C149 108 130 115 110 110 C98 104 97 92 104 86 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
+        <path d="M158 0 H240 V120 H188 C176 102 162 82 164 62 C156 42 162 20 158 0 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
+        <line x1="118" y1="38" x2="160" y2="38" stroke="#577CA8" strokeWidth="3.5" />
+        <line x1="106" y1="74" x2="115" y2="86" stroke="#577CA8" strokeWidth="3" />
+        <line x1="147" y1="95" x2="173" y2="90" stroke="#577CA8" strokeWidth="3" />
+        <path d="M49 78 L86 55 L86 24" fill="none" stroke="#22D3EE" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="86" cy="55" r="5" fill="#0B131F" stroke="#22D3EE" strokeWidth="2.5" />
         <circle cx="49" cy="78" r="3.5" fill="#0B131F" stroke="#22D3EE" strokeWidth="2" />
-        <circle cx="84" cy="24" r="3.5" fill="#0B131F" stroke="#22D3EE" strokeWidth="2" />
+        <circle cx="86" cy="24" r="3.5" fill="#0B131F" stroke="#22D3EE" strokeWidth="2" />
       </svg>
     );
   }
   return (
     <svg viewBox="0 0 240 120" preserveAspectRatio="xMidYMid slice" className="city-mini-map" aria-hidden="true">
-      <rect width="240" height="120" fill="#070E18" />
-      <path d="M0 0 H240 V38 L195 43 L165 34 L125 30 L85 35 L48 45 H0 Z" fill="#132234" stroke="#28466B" strokeWidth="1.5" />
-      <path d="M66 54 L98 47 L136 47 L156 56 L152 70 L126 76 L85 74 L64 66 Z" fill="#132234" stroke="#28466B" strokeWidth="1.5" />
-      <path d="M0 80 H45 L82 90 L132 91 L176 80 L240 76 V120 H0 Z" fill="#132234" stroke="#28466B" strokeWidth="1.5" />
-      <line x1="112" y1="30" x2="112" y2="48" stroke="#4D6F99" strokeWidth="3.5" />
-      <line x1="105" y1="74" x2="105" y2="90" stroke="#4D6F99" strokeWidth="3.5" />
-      <line x1="193" y1="41" x2="193" y2="77" stroke="#4D6F99" strokeWidth="3.5" />
-      <path d="M112 24 L112 60 L105 98" fill="none" stroke="#F59E0B" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="112" cy="60" r="5" fill="#0B131F" stroke="#F59E0B" strokeWidth="2.5" />
-      <circle cx="112" cy="24" r="3.5" fill="#0B131F" stroke="#F59E0B" strokeWidth="2" />
-      <circle cx="105" cy="98" r="3.5" fill="#0B131F" stroke="#F59E0B" strokeWidth="2" />
+      <rect width="240" height="120" fill="#060D17" />
+      <path d="M0 0 H240 V42 C200 46 175 40 152 33 C122 25 94 31 64 40 C36 47 16 44 0 40 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
+      <path d="M72 56 C96 44 134 44 156 56 C162 66 150 75 128 77 C98 78 72 72 72 56 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
+      <path d="M0 78 C36 74 66 80 95 87 C124 91 154 84 182 76 C206 72 224 75 240 76 V120 H0 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
+      <line x1="114" y1="30" x2="114" y2="48" stroke="#577CA8" strokeWidth="3.5" />
+      <line x1="106" y1="75" x2="106" y2="90" stroke="#577CA8" strokeWidth="3.5" />
+      <line x1="190" y1="42" x2="190" y2="76" stroke="#577CA8" strokeWidth="3.5" />
+      <path d="M114 24 L114 60 L106 96" fill="none" stroke="#F59E0B" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="114" cy="60" r="5" fill="#0B131F" stroke="#F59E0B" strokeWidth="2.5" />
+      <circle cx="114" cy="24" r="3.5" fill="#0B131F" stroke="#F59E0B" strokeWidth="2" />
+      <circle cx="106" cy="96" r="3.5" fill="#0B131F" stroke="#F59E0B" strokeWidth="2" />
     </svg>
   );
 }
@@ -53,12 +53,12 @@ export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
   const [emblem, setEmblem] = useState<EmblemId>('diamond');
   const [liveryColor, setLiveryColor] = useState(LIVERY_COLORS[0].hex);
   const [cityId, setCityId] = useState<CityId>('vespera-bay');
-  const [mode, setMode] = useState<TransitMode>('bus');
+  const [mode, setMode] = useState<'bus' | 'tram'>('bus');
   const [variantId, setVariantId] = useState('metrolink-artic');
 
   const variants = getVariantsForMode(mode);
 
-  const handleModeChange = (nextMode: TransitMode) => {
+  const handleModeChange = (nextMode: 'bus' | 'tram') => {
     setMode(nextMode);
     const list = getVariantsForMode(nextMode);
     setVariantId(list[1]?.id ?? list[0].id);

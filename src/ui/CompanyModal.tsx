@@ -1,18 +1,35 @@
 import { useState } from 'react';
-import { ACHIEVEMENTS } from '../sim/catalog';
+import { ACHIEVEMENTS, MASTERPLAN_UPGRADES, getMasterplanCost } from '../sim/catalog';
 import { getAchievementFareMultiplier } from '../sim/engine';
 import { parseGameState, serializeGameState } from '../sim/storage';
-import type { GameState } from '../sim/types';
-import { IconClose, IconCompany, IconEmblem, IconTrophy } from './Icons';
+import type { GameState, MasterplanUpgradeId } from '../sim/types';
+import {
+  IconClose,
+  IconCompany,
+  IconEmblem,
+  IconMoon,
+  IconResearch,
+  IconSun,
+  IconTrophy,
+} from './Icons';
 
 interface CompanyModalProps {
   state: GameState;
   onClose: () => void;
+  onBuyMasterplan: (id: MasterplanUpgradeId) => void;
+  onToggleTheme: () => void;
   onImportSave: (imported: GameState) => void;
   onResetGame: () => void;
 }
 
-export function CompanyModal({ state, onClose, onImportSave, onResetGame }: CompanyModalProps) {
+export function CompanyModal({
+  state,
+  onClose,
+  onBuyMasterplan,
+  onToggleTheme,
+  onImportSave,
+  onResetGame,
+}: CompanyModalProps) {
   const company = state.company!;
   const fareMult = getAchievementFareMultiplier(company);
   const [importText, setImportText] = useState('');
@@ -47,12 +64,12 @@ export function CompanyModal({ state, onClose, onImportSave, onResetGame }: Comp
         className="modal-sheet"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
-        aria-label="Company Headquarters"
+        aria-label="Company HQ and Masterplan Research"
       >
         <div className="modal-header">
           <div className="modal-title">
             <IconCompany size={18} />
-            Company HQ
+            Company HQ &amp; Research
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close HQ">
             <IconClose size={16} />
@@ -65,33 +82,96 @@ export function CompanyModal({ state, onClose, onImportSave, onResetGame }: Comp
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <div
                   style={{
-                    width: 40,
-                    height: 40,
+                    width: 42,
+                    height: 42,
                     borderRadius: 10,
-                    border: `1.5px solid ${company.liveryColor}`,
+                    border: `2px solid ${company.liveryColor}`,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     color: company.liveryColor,
-                    background: '#0A121E',
+                    background: 'var(--surface-well)',
                   }}
                 >
                   <IconEmblem id={company.emblem} size={22} />
                 </div>
                 <div>
-                  <div style={{ fontWeight: 800, fontSize: 16 }}>{company.name}</div>
-                  <div className="mono" style={{ fontSize: 12, color: 'var(--signal-gold)' }}>
-                    {company.blueprints} Masterplan Blueprints
+                  <div style={{ fontWeight: 900, fontSize: 16 }}>{company.name}</div>
+                  <div className="mono" style={{ fontSize: 12, color: 'var(--signal-gold)', fontWeight: 800 }}>
+                    {company.blueprints} Blueprints available
                   </div>
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div className="section-label">Fare Bonus</div>
-                <div className="mono" style={{ fontWeight: 800, color: 'var(--signal-emerald)' }}>
+                <div className="section-label">Ach. Bonus</div>
+                <div className="mono" style={{ fontWeight: 900, color: 'var(--signal-emerald)' }}>
                   +{Math.round((fareMult - 1) * 100)}%
                 </div>
               </div>
             </div>
+            <div className="panel-row" style={{ marginTop: 2 }}>
+              <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 700 }}>
+                Map &amp; Console Theme
+              </span>
+              <button
+                id="modal-theme-btn"
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={onToggleTheme}
+              >
+                {company.theme === 'dark' ? <IconSun size={14} /> : <IconMoon size={14} />}
+                {company.theme === 'dark' ? 'Switch to Light' : 'Switch to Dark'}
+              </button>
+            </div>
+          </div>
+
+          {/* Spendable Masterplan Research Tree */}
+          <div className="panel-block">
+            <div className="section-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <IconResearch size={14} />
+              Masterplan Research (Permanent Across All Cities)
+            </div>
+            {MASTERPLAN_UPGRADES.map((def) => {
+              const rank = company.masterplanRanks[def.id] ?? 0;
+              const maxed = rank >= def.maxRank;
+              const cost = getMasterplanCost(def, rank);
+              const canBuy = !maxed && company.blueprints >= cost;
+              return (
+                <div
+                  key={def.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    padding: '7px 0',
+                    borderBottom: '1px solid var(--border-steel)',
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 800, fontSize: 13 }}>
+                      {def.name}{' '}
+                      <span className="mono" style={{ fontSize: 12, color: 'var(--signal-cyan)' }}>
+                        R{rank}/{def.maxRank}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      {def.perRankLabel} · {def.description}
+                    </div>
+                  </div>
+                  <button
+                    id={`mp-buy-${def.id}`}
+                    type="button"
+                    className={canBuy ? 'btn-amber btn-sm' : 'btn-secondary btn-sm'}
+                    style={{ flex: '0 0 auto' }}
+                    disabled={!canBuy}
+                    onClick={() => onBuyMasterplan(def.id)}
+                  >
+                    {maxed ? 'MAX' : `${cost} BP`}
+                  </button>
+                </div>
+              );
+            })}
           </div>
 
           <div className="panel-block">
@@ -109,17 +189,32 @@ export function CompanyModal({ state, onClose, onImportSave, onResetGame }: Comp
                     justifyContent: 'space-between',
                     gap: 8,
                     padding: '6px 0',
-                    borderBottom: '1px solid rgba(36, 54, 79, 0.5)',
-                    opacity: unlocked ? 1 : 0.6,
+                    borderBottom: '1px solid var(--border-steel)',
+                    opacity: unlocked ? 1 : 0.65,
                   }}
                 >
                   <div>
-                    <div style={{ fontWeight: 700, fontSize: 13, color: unlocked ? 'var(--signal-gold)' : 'var(--text-primary)' }}>
+                    <div
+                      style={{
+                        fontWeight: 800,
+                        fontSize: 13,
+                        color: unlocked ? 'var(--signal-gold)' : 'var(--text-primary)',
+                      }}
+                    >
                       {ach.name}
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{ach.description}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      {ach.description}
+                    </div>
                   </div>
-                  <div className="mono" style={{ fontSize: 12, whiteSpace: 'nowrap', color: unlocked ? 'var(--signal-emerald)' : 'var(--text-muted)' }}>
+                  <div
+                    className="mono"
+                    style={{
+                      fontSize: 12,
+                      whiteSpace: 'nowrap',
+                      color: unlocked ? 'var(--signal-emerald)' : 'var(--text-muted)',
+                    }}
+                  >
                     +{ach.bonusFarePct}% · {ach.blueprintReward} BP
                   </div>
                 </div>
@@ -144,15 +239,13 @@ export function CompanyModal({ state, onClose, onImportSave, onResetGame }: Comp
               value={importText}
               onChange={(e) => setImportText(e.target.value)}
             />
-            {feedback && (
-              <div style={{ fontSize: 12, color: 'var(--signal-cyan)' }}>{feedback}</div>
-            )}
+            {feedback && <div style={{ fontSize: 12, color: 'var(--signal-cyan)' }}>{feedback}</div>}
           </div>
 
           <div className="panel-block">
             <div className="panel-row">
               <div>
-                <div style={{ fontWeight: 700, fontSize: 13 }}>Reset Save Data</div>
+                <div style={{ fontWeight: 800, fontSize: 13 }}>Reset Save Data</div>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                   Starts a fresh company from the Founding screen.
                 </div>

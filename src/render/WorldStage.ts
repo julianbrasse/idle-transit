@@ -10,6 +10,7 @@ import type {
   GameState,
   PlacementEvaluation,
   StationState,
+  ThemeMode,
   Vec2,
   VehicleState,
 } from '../sim/types';
@@ -26,6 +27,167 @@ function hexToNum(hex: string): number {
   return parseInt(hex.replace('#', ''), 16);
 }
 
+interface Palette {
+  ocean: number;
+  oceanHex: string;
+  oceanGrid: number;
+  oceanShallow: number;
+  oceanRim: number;
+  channelDash: number;
+  landShadow: number;
+  land: number;
+  shoreStroke: number;
+  contourFill: number;
+  contourStroke: number;
+  parkFill: number;
+  parkStroke: number;
+  treeA: number;
+  treeB: number;
+  districtTints: Record<string, { fill: number; alpha: number }>;
+  coreGlow: number;
+  roofHigh: number;
+  roofMid: number;
+  roofLow: number;
+  roofStroke: number;
+  windowWarm: number;
+  windowCool: number;
+  roadLocal: number;
+  roadAve: number;
+  roadArt: number;
+  roadDash: number;
+  bridgeShadow: number;
+  bridgeDeck: number;
+  bridgeRail: number;
+  bridgeLight: number;
+  districtLabel: string;
+  districtStroke: string;
+  stationPlate: number;
+  stationRingBg: number;
+  stationLabel: string;
+  stationLabelHub: string;
+  stationLabelStroke: string;
+  stationCountFill: string;
+  lineCasing: number;
+  pierFill: number;
+  pierStroke: number;
+  vehicleBody: number;
+  carWarm: number;
+  carCool: number;
+  waterGlint: number;
+}
+
+const DARK_PALETTE: Palette = {
+  ocean: 0x060d17,
+  oceanHex: '#060D17',
+  oceanGrid: 0x0f2035,
+  oceanShallow: 0x0b1a2d,
+  oceanRim: 0x18385c,
+  channelDash: 0x1f456d,
+  landShadow: 0x02060c,
+  land: 0x111d2e,
+  shoreStroke: 0x2a4a72,
+  contourFill: 0x17263c,
+  contourStroke: 0x223856,
+  parkFill: 0x112d26,
+  parkStroke: 0x205245,
+  treeA: 0x184237,
+  treeB: 0x23594a,
+  districtTints: {
+    core: { fill: 0x1b2c44, alpha: 0.72 },
+    market: { fill: 0x17263c, alpha: 0.55 },
+    historic: { fill: 0x1a2840, alpha: 0.68 },
+    industrial: { fill: 0x142031, alpha: 0.58 },
+    residential: { fill: 0x132030, alpha: 0.42 },
+    campus: { fill: 0x12262d, alpha: 0.48 },
+  },
+  coreGlow: 0x22d3ee,
+  roofHigh: 0x223652,
+  roofMid: 0x1b2c44,
+  roofLow: 0x162538,
+  roofStroke: 0x2f496c,
+  windowWarm: 0xf7cf86,
+  windowCool: 0x7dd3fc,
+  roadLocal: 0x1b2c43,
+  roadAve: 0x253b59,
+  roadArt: 0x2f4b72,
+  roadDash: 0x4c71a1,
+  bridgeShadow: 0x02050a,
+  bridgeDeck: 0x263a54,
+  bridgeRail: 0x577ca8,
+  bridgeLight: 0xfbbf24,
+  districtLabel: '#8CA8C8',
+  districtStroke: '#070F1A',
+  stationPlate: 0x08111c,
+  stationRingBg: 0x1f334d,
+  stationLabel: '#D2E1F3',
+  stationLabelHub: '#22D3EE',
+  stationLabelStroke: '#060D17',
+  stationCountFill: '#F0F6FC',
+  lineCasing: 0x060d17,
+  pierFill: 0x19293e,
+  pierStroke: 0x35547c,
+  vehicleBody: 0x0f1a29,
+  carWarm: 0xfcd38d,
+  carCool: 0x7dd3fc,
+  waterGlint: 0x3c79b3,
+};
+
+const LIGHT_PALETTE: Palette = {
+  ocean: 0xbdd4e7,
+  oceanHex: '#BDD4E7',
+  oceanGrid: 0xacc5da,
+  oceanShallow: 0xd0e2f0,
+  oceanRim: 0x8fb0cc,
+  channelDash: 0x7c9fbc,
+  landShadow: 0x7f9bb3,
+  land: 0xedf1f5,
+  shoreStroke: 0x8fa7be,
+  contourFill: 0xe3e9ef,
+  contourStroke: 0xcbd6e2,
+  parkFill: 0xc7e0d0,
+  parkStroke: 0x90ba9f,
+  treeA: 0xa4cfb4,
+  treeB: 0x82b895,
+  districtTints: {
+    core: { fill: 0xdde5ee, alpha: 0.72 },
+    market: { fill: 0xe4ebf2, alpha: 0.6 },
+    historic: { fill: 0xe6e4dc, alpha: 0.65 },
+    industrial: { fill: 0xdbe2e9, alpha: 0.58 },
+    residential: { fill: 0xe7ecf1, alpha: 0.45 },
+    campus: { fill: 0xd8e8e2, alpha: 0.5 },
+  },
+  coreGlow: 0x0284c7,
+  roofHigh: 0xc9d5e3,
+  roofMid: 0xd4dee9,
+  roofLow: 0xdce4ed,
+  roofStroke: 0xafbfd0,
+  windowWarm: 0xd97706,
+  windowCool: 0x0284c7,
+  roadLocal: 0xc8d5e2,
+  roadAve: 0xb0c2d4,
+  roadArt: 0x8fa6be,
+  roadDash: 0xf6f8fb,
+  bridgeShadow: 0x7c98b0,
+  bridgeDeck: 0x6b8299,
+  bridgeRail: 0x3b5066,
+  bridgeLight: 0xd97706,
+  districtLabel: '#3E5670',
+  districtStroke: '#EEF2F6',
+  stationPlate: 0xffffff,
+  stationRingBg: 0xc2d0de,
+  stationLabel: '#132234',
+  stationLabelHub: '#0284C7',
+  stationLabelStroke: '#F6F8FB',
+  stationCountFill: '#0F1D2E',
+  lineCasing: 0xffffff,
+  pierFill: 0xc8d5e2,
+  pierStroke: 0x849db5,
+  vehicleBody: 0x1e293b,
+  carWarm: 0xd97706,
+  carCool: 0x0284c7,
+  waterGlint: 0xe6f2fc,
+};
+
 interface AmbientCar {
   roadPoints: Vec2[];
   segIdx: number;
@@ -33,6 +195,14 @@ interface AmbientCar {
   dir: 1 | -1;
   speed: number;
   warm: boolean;
+}
+
+interface AmbientBoat {
+  path: Vec2[];
+  segIdx: number;
+  t: number;
+  dir: 1 | -1;
+  speed: number;
 }
 
 interface RippleEffect {
@@ -55,8 +225,9 @@ export interface WorldStageCallbacks {
   onStationTap: (stationId: string) => void;
   onDroneTap: (droneId: string) => void;
   onVehicleTap: (vehicleId: string) => void;
-  onPlacementMove: (worldPos: Vec2) => void;
+  onPlacementDrag: (worldPos: Vec2) => void;
   onPlacementTap: (worldPos: Vec2) => void;
+  onPlacementConfirmDirect: () => void;
 }
 
 export class WorldStage {
@@ -79,28 +250,30 @@ export class WorldStage {
   private callbacks: WorldStageCallbacks;
   private mounted = false;
   private destroyed = false;
+  private theme: ThemeMode = 'dark';
   private builtCityId: CityId | null = null;
+  private builtTheme: ThemeMode | null = null;
   private ambientCars: AmbientCar[] = [];
+  private ambientBoats: AmbientBoat[] = [];
   private waterGlints: Array<{ x: number; y: number; len: number; phase: number; speed: number }> = [];
   private ripples: RippleEffect[] = [];
   private popups: FloatingPopup[] = [];
   private lastRippleTime = 0;
 
-  // Camera state
-  private camX = 600;
-  private camY = 450;
-  private zoom = 0.72;
-  private targetZoom = 0.72;
-  private targetCamX = 600;
-  private targetCamY = 450;
+  private camX = 800;
+  private camY = 600;
+  private zoom = 0.56;
+  private targetZoom = 0.56;
+  private targetCamX = 800;
+  private targetCamY = 600;
   private viewWidth = 390;
   private viewHeight = 480;
 
-  // Interaction state
   private placementMode = false;
   private placementEval: PlacementEvaluation | null = null;
   private activePointers = new Map<number, { x: number; y: number }>();
   private dragStart: { x: number; y: number; camX: number; camY: number } | null = null;
+  private draggingPin = false;
   private movedBeyondTap = false;
   private lastPinchDist = 0;
   private latestState: GameState | null = null;
@@ -124,7 +297,12 @@ export class WorldStage {
     this.popupLayer = new Container();
   }
 
-  async init(initialCityId: CityId): Promise<void> {
+  private get palette(): Palette {
+    return this.theme === 'light' ? LIGHT_PALETTE : DARK_PALETTE;
+  }
+
+  async init(initialCityId: CityId, theme: ThemeMode = 'dark'): Promise<void> {
+    this.theme = theme;
     const rect = this.container.getBoundingClientRect();
     this.viewWidth = Math.max(200, Math.round(rect.width || 390));
     this.viewHeight = Math.max(160, Math.round(rect.height || 480));
@@ -132,7 +310,7 @@ export class WorldStage {
     await this.app.init({
       width: this.viewWidth,
       height: this.viewHeight,
-      background: '#070E18',
+      background: this.palette.oceanHex,
       antialias: true,
       preference: 'webgl',
       resolution: Math.min(window.devicePixelRatio || 1, 2),
@@ -174,6 +352,23 @@ export class WorldStage {
     this.resizeObserver.observe(this.container);
   }
 
+  public setTheme(theme: ThemeMode): void {
+    if (this.theme === theme) return;
+    this.theme = theme;
+    if (this.mounted && !this.destroyed) {
+      this.app.renderer.background.color = this.palette.oceanHex;
+      if (this.builtCityId) {
+        this.buildCity(this.builtCityId);
+        // Clear station text badges so they rebuild with light/dark ink
+        for (const pair of this.stationBadges.values()) {
+          pair.count.destroy();
+          pair.label.destroy();
+        }
+        this.stationBadges.clear();
+      }
+    }
+  }
+
   private handleResize(): void {
     if (!this.mounted || this.destroyed) return;
     const rect = this.container.getBoundingClientRect();
@@ -195,7 +390,7 @@ export class WorldStage {
   }
 
   public adjustZoom(deltaFactor: number): void {
-    this.targetZoom = Math.max(0.45, Math.min(2.35, this.targetZoom * deltaFactor));
+    this.targetZoom = Math.max(0.36, Math.min(2.15, this.targetZoom * deltaFactor));
   }
 
   public setPlacementMode(active: boolean, evaluation: PlacementEvaluation | null): void {
@@ -203,7 +398,6 @@ export class WorldStage {
     this.placementMode = active;
     this.placementEval = evaluation;
     if (changed && this.builtCityId) {
-      // Zoom out gently so the player sees more districts when picking a spot
       this.fitCamera(this.builtCityId, false);
     }
   }
@@ -214,33 +408,42 @@ export class WorldStage {
       text: label,
       style: new TextStyle({
         fontFamily: "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace",
-        fontSize: 15,
-        fontWeight: '700',
+        fontSize: 20,
+        fontWeight: '800',
         fill: colorHex,
-        stroke: { color: '#060B13', width: 3.5 },
+        stroke: { color: this.palette.oceanHex, width: 4.5 },
       }),
     });
     text.anchor.set(0.5);
-    text.position.set(worldPos.x, worldPos.y - 16);
+    text.position.set(worldPos.x, worldPos.y - 22);
     this.popupLayer.addChild(text);
-    this.popups.push({ text, vy: -32, life: 0, maxLife: 1.35 });
+    this.popups.push({ text, vy: -38, life: 0, maxLife: 1.45 });
   }
 
-  public spawnSurgeRipple(x: number, y: number, color = 0x22d3ee, maxR = 230): void {
-    this.ripples.push({ x, y, r: 18, maxR, alpha: 0.72, color });
+  public spawnSurgeRipple(x: number, y: number, color = 0x22d3ee, maxR = 260): void {
+    this.ripples.push({ x, y, r: 20, maxR, alpha: 0.72, color });
+  }
+
+  private clampCamera(x: number, y: number): Vec2 {
+    if (!this.builtCityId) return { x, y };
+    const b = getCityDef(this.builtCityId).playBounds;
+    return {
+      x: Math.max(b.minX + 60, Math.min(b.maxX - 60, x)),
+      y: Math.max(b.minY + 60, Math.min(b.maxY - 60, y)),
+    };
   }
 
   private fitCamera(cityId: CityId, instant: boolean): void {
     const def = getCityDef(cityId);
-    const isNarrow = this.viewWidth < 500;
-    const padX = isNarrow ? 1.02 : 0.92;
-    const padY = this.placementMode ? 0.94 : 0.94;
-    const scaleX = (this.viewWidth * padX) / (def.worldWidth * (isNarrow ? 0.78 : 0.88));
-    const scaleY = (this.viewHeight * padY) / (def.worldHeight * (isNarrow ? 0.76 : 0.84));
-    const fit = Math.max(0.38, Math.min(1.22, Math.min(scaleX, scaleY)));
+    const isNarrow = this.viewWidth < 520;
+    const spanW = def.playBounds.maxX - def.playBounds.minX;
+    const spanH = def.playBounds.maxY - def.playBounds.minY;
+    const scaleX = this.viewWidth / (spanW * (isNarrow ? 0.74 : 0.92));
+    const scaleY = this.viewHeight / (spanH * (isNarrow ? 0.84 : 0.92));
+    const fit = Math.max(0.36, Math.min(1.05, Math.min(scaleX, scaleY)));
     this.targetZoom = fit;
-    this.targetCamX = def.worldWidth * (isNarrow ? 0.48 : 0.5);
-    this.targetCamY = def.worldHeight * 0.49;
+    this.targetCamX = def.hubPos.x + (isNarrow ? 30 : 65);
+    this.targetCamY = def.hubPos.y + 10;
     if (instant) {
       this.zoom = fit;
       this.camX = this.targetCamX;
@@ -277,24 +480,25 @@ export class WorldStage {
       const pt = getLocalPos(e);
       this.activePointers.set(e.pointerId, pt);
       if (this.activePointers.size === 1) {
+        const worldPt = this.screenToWorld(pt.x, pt.y);
         this.dragStart = { x: pt.x, y: pt.y, camX: this.targetCamX, camY: this.targetCamY };
         this.movedBeyondTap = false;
-        if (this.placementMode) {
-          this.callbacks.onPlacementMove(this.screenToWorld(pt.x, pt.y));
-        }
+        // Start dragging the locked pin ONLY if pointer down is near the ghost pin!
+        this.draggingPin =
+          this.placementMode &&
+          Boolean(this.placementEval) &&
+          dist(worldPt, this.placementEval!.snappedPos) < 58;
       } else if (this.activePointers.size === 2) {
+        this.draggingPin = false;
         const pts = [...this.activePointers.values()];
         this.lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       }
     });
 
     canvas.addEventListener('pointermove', (e) => {
-      const pt = getLocalPos(e);
-      if (this.placementMode && this.activePointers.size === 0) {
-        this.callbacks.onPlacementMove(this.screenToWorld(pt.x, pt.y));
-        return;
-      }
+      // CRITICAL FIX: Never move the locked ghost pin on passive mouse hover!
       if (!this.activePointers.has(e.pointerId)) return;
+      const pt = getLocalPos(e);
       this.activePointers.set(e.pointerId, pt);
 
       if (this.activePointers.size === 2) {
@@ -302,7 +506,7 @@ export class WorldStage {
         const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         if (this.lastPinchDist > 8) {
           const factor = d / this.lastPinchDist;
-          this.targetZoom = Math.max(0.36, Math.min(2.35, this.targetZoom * factor));
+          this.targetZoom = Math.max(0.36, Math.min(2.15, this.targetZoom * factor));
         }
         this.lastPinchDist = d;
         this.movedBeyondTap = true;
@@ -312,14 +516,18 @@ export class WorldStage {
       if (this.dragStart) {
         const dx = pt.x - this.dragStart.x;
         const dy = pt.y - this.dragStart.y;
-        if (Math.hypot(dx, dy) > 8) {
-          this.movedBeyondTap = true;
-        }
-        if (this.movedBeyondTap) {
-          this.targetCamX = Math.max(120, Math.min(1080, this.dragStart.camX - dx / this.zoom));
-          this.targetCamY = Math.max(80, Math.min(820, this.dragStart.camY - dy / this.zoom));
-        } else if (this.placementMode) {
-          this.callbacks.onPlacementMove(this.screenToWorld(pt.x, pt.y));
+        if (Math.hypot(dx, dy) > 8) this.movedBeyondTap = true;
+
+        if (this.draggingPin && this.placementMode) {
+          const wp = this.screenToWorld(pt.x, pt.y);
+          this.callbacks.onPlacementDrag(wp);
+        } else if (this.movedBeyondTap) {
+          const clamped = this.clampCamera(
+            this.dragStart.camX - dx / this.zoom,
+            this.dragStart.camY - dy / this.zoom
+          );
+          this.targetCamX = clamped.x;
+          this.targetCamY = clamped.y;
         }
       }
     });
@@ -333,6 +541,7 @@ export class WorldStage {
       this.activePointers.delete(e.pointerId);
       if (this.activePointers.size === 0) {
         this.dragStart = null;
+        this.draggingPin = false;
         this.lastPinchDist = 0;
       }
     };
@@ -345,7 +554,7 @@ export class WorldStage {
       (e) => {
         e.preventDefault();
         const factor = e.deltaY < 0 ? 1.12 : 0.89;
-        this.targetZoom = Math.max(0.36, Math.min(2.35, this.targetZoom * factor));
+        this.targetZoom = Math.max(0.36, Math.min(2.15, this.targetZoom * factor));
       },
       { passive: false }
     );
@@ -356,31 +565,40 @@ export class WorldStage {
     if (!state) return;
 
     if (this.placementMode) {
+      // Tapping directly on an already-locked valid pin confirms placement!
+      if (
+        this.placementEval &&
+        this.placementEval.valid &&
+        dist(worldPos, this.placementEval.snappedPos) < 34
+      ) {
+        this.callbacks.onPlacementConfirmDirect();
+        return;
+      }
       this.callbacks.onPlacementTap(worldPos);
       return;
     }
 
     const city = state.cities[state.activeCityId];
 
-    // Check Drones first (generous tap radius!)
+    // Drones first (generous tap radius)
     for (const drone of city.drones) {
-      if (dist(worldPos, drone.pos) < 38) {
+      if (dist(worldPos, drone.pos) < 46) {
         this.callbacks.onDroneTap(drone.id);
         return;
       }
     }
 
-    // Check broken-down vehicles (quick tap repair)
+    // Broken-down vehicles (quick tap repair)
     for (const v of city.vehicles) {
-      if (v.brokenDown && dist(worldPos, v.pos) < 30) {
+      if (v.brokenDown && dist(worldPos, v.pos) < 36) {
         this.callbacks.onVehicleTap(v.id);
         return;
       }
     }
 
-    // Check stations
+    // Stations & Hub
     for (const st of city.stations) {
-      const hitR = st.isHub ? 36 : 28;
+      const hitR = st.isHub ? 44 : 34;
       if (dist(worldPos, st.pos) < hitR) {
         this.callbacks.onStationTap(st.id);
         return;
@@ -390,47 +608,52 @@ export class WorldStage {
 
   private buildCity(cityId: CityId): void {
     this.builtCityId = cityId;
+    this.builtTheme = this.theme;
+    const pal = this.palette;
+
     this.cartoLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
-    this.stationsLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
-    this.stationBadges.clear();
     this.districtLabels = [];
     this.ambientCars = [];
+    this.ambientBoats = [];
     this.waterGlints = [];
     this.ripples = [];
 
     const def = getCityDef(cityId);
     const rand = seededRand(def.seed);
-
     const g = new Graphics();
 
-    // 1. Deep ocean background plate (extends outside logical bounds for smooth pan)
-    g.rect(-600, -500, def.worldWidth + 1200, def.worldHeight + 1000);
-    g.fill(0x070e18);
+    // 1. Seamless endless ocean plate
+    g.beginPath();
+    g.rect(-1400, -1200, def.worldWidth + 2800, def.worldHeight + 2400);
+    g.fill(pal.ocean);
 
-    // Subtle deep-water latitude/longitude hydrographic grid
-    for (let x = -400; x <= def.worldWidth + 400; x += 120) {
-      g.moveTo(x, -400).lineTo(x, def.worldHeight + 400);
+    // Subtle nautical grid
+    g.beginPath();
+    for (let x = -1200; x <= def.worldWidth + 1200; x += 140) {
+      g.moveTo(x, -1200).lineTo(x, def.worldHeight + 1200);
     }
-    for (let y = -400; y <= def.worldHeight + 400; y += 120) {
-      g.moveTo(-400, y).lineTo(def.worldWidth + 400, y);
+    for (let y = -1200; y <= def.worldHeight + 1200; y += 140) {
+      g.moveTo(-1200, y).lineTo(def.worldWidth + 1200, y);
     }
-    g.stroke({ width: 1, color: 0x0e1d30, alpha: 0.45 });
+    g.stroke({ width: 1, color: pal.oceanGrid, alpha: 0.42 });
 
-    // 2. Bathymetric coastal shelf contours
+    // 2. Bathymetric coastal shelf contours (organic Chaikin polygons!)
     for (const poly of def.waterShallowPolygons) {
+      g.beginPath();
       g.poly(poly.flatMap((p) => [p.x, p.y]), true);
-      g.fill({ color: 0x0b1829, alpha: 0.95 });
-      g.stroke({ width: 2, color: 0x152e4a, alpha: 0.55 });
+      g.fill({ color: pal.oceanShallow, alpha: 0.94 });
+      g.stroke({ width: 2.5, color: pal.oceanRim, alpha: 0.55 });
     }
 
-    // 3. Navigation channel decor lines
+    // 3. Shipping channel dashed guides
     for (const path of def.waterDecorPaths) {
       if (path.length < 2) continue;
+      g.beginPath();
       for (let i = 0; i < path.length - 1; i++) {
         const a = path[i];
         const b = path[i + 1];
         const segLen = dist(a, b);
-        const dashes = Math.floor(segLen / 34);
+        const dashes = Math.max(2, Math.floor(segLen / 38));
         for (let d = 0; d < dashes; d += 2) {
           const t0 = d / dashes;
           const t1 = Math.min(1, (d + 0.9) / dashes);
@@ -438,12 +661,13 @@ export class WorldStage {
           g.lineTo(a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1);
         }
       }
+      g.stroke({ width: 1.5, color: pal.channelDash, alpha: 0.45 });
     }
-    g.stroke({ width: 1.5, color: 0x1b3a5c, alpha: 0.45 });
 
-    // 4. Industrial piers / docks extending into water
+    // 4. Industrial piers / docks
     if (def.pierRects) {
       for (const pier of def.pierRects) {
+        g.beginPath();
         g.poly(
           [
             pier.x,
@@ -457,43 +681,51 @@ export class WorldStage {
           ],
           true
         );
-        g.fill(0x162436);
-        g.stroke({ width: 1, color: 0x2c4566, alpha: 0.8 });
+        g.fill(pal.pierFill);
+        g.stroke({ width: 1.2, color: pal.pierStroke, alpha: 0.85 });
       }
     }
 
-    // 5. Landmass drop shadow & main terrain fill
+    // 5. Landmass drop shadow & seamless sprawling organic landmasses
     for (const poly of def.landPolygons) {
-      g.poly(poly.flatMap((p) => [p.x + 6, p.y + 8]), true);
-      g.fill({ color: 0x03070d, alpha: 0.65 });
+      g.beginPath();
+      g.poly(poly.flatMap((p) => [p.x + 7, p.y + 9]), true);
+      g.fill({ color: pal.landShadow, alpha: this.theme === 'dark' ? 0.65 : 0.35 });
     }
     for (const poly of def.landPolygons) {
+      g.beginPath();
       g.poly(poly.flatMap((p) => [p.x, p.y]), true);
-      g.fill(0x111c2b);
-      g.stroke({ width: 2.5, color: 0x264060, alpha: 0.95 });
+      g.fill(pal.land);
+      g.stroke({ width: 3, color: pal.shoreStroke, alpha: 0.95 });
     }
 
-    // 6. District terrain elevation shading
-    const districtTint: Record<string, { fill: number; alpha: number }> = {
-      core: { fill: 0x19283e, alpha: 0.72 },
-      market: { fill: 0x162438, alpha: 0.52 },
-      historic: { fill: 0x18253a, alpha: 0.65 },
-      industrial: { fill: 0x141f2f, alpha: 0.58 },
-      residential: { fill: 0x132030, alpha: 0.42 },
-      campus: { fill: 0x12252b, alpha: 0.45 },
-    };
+    // 6. Topographic rolling elevation contours
+    for (const contour of def.elevationContours) {
+      g.beginPath();
+      g.poly(contour.flatMap((p) => [p.x, p.y]), true);
+      g.fill({ color: pal.contourFill, alpha: 0.52 });
+      g.stroke({ width: 1.5, color: pal.contourStroke, alpha: 0.6 });
+    }
 
+    // 7. District terrain shading & subtle core illumination
     for (const d of def.districts) {
-      const tint = districtTint[d.kind] ?? districtTint.residential;
+      const tint = pal.districtTints[d.kind] ?? pal.districtTints.residential;
+      g.beginPath();
       g.poly(d.polygon.flatMap((p) => [p.x, p.y]), true);
       g.fill({ color: tint.fill, alpha: tint.alpha });
+      if (d.kind === 'core' || d.kind === 'historic') {
+        g.beginPath();
+        g.circle(d.labelPos.x, d.labelPos.y + 40, 175);
+        g.fill({ color: pal.coreGlow, alpha: this.theme === 'dark' ? 0.045 : 0.03 });
+      }
     }
 
-    // 7. Park greenbelts & canopy dots
+    // 8. Organic park greenbelts & canopy clusters
     for (const park of def.parks) {
+      g.beginPath();
       g.poly(park.polygon.flatMap((p) => [p.x, p.y]), true);
-      g.fill({ color: 0x112a24, alpha: 0.92 });
-      g.stroke({ width: 1.5, color: 0x1f493d, alpha: 0.75 });
+      g.fill({ color: pal.parkFill, alpha: 0.95 });
+      g.stroke({ width: 1.8, color: pal.parkStroke, alpha: 0.8 });
 
       const xs = park.polygon.map((p) => p.x);
       const ys = park.polygon.map((p) => p.y);
@@ -501,42 +733,43 @@ export class WorldStage {
       const maxX = Math.max(...xs);
       const minY = Math.min(...ys);
       const maxY = Math.max(...ys);
-      for (let i = 0; i < 24; i++) {
+      for (let i = 0; i < 32; i++) {
         const tx = minX + rand() * (maxX - minX);
         const ty = minY + rand() * (maxY - minY);
         if (pointInPolygon({ x: tx, y: ty }, park.polygon)) {
-          g.circle(tx, ty, 3.5 + rand() * 5.5);
-          g.fill({ color: i % 2 === 0 ? 0x183c33 : 0x204d40, alpha: 0.72 });
+          g.beginPath();
+          g.circle(tx, ty, 4 + rand() * 7);
+          g.fill({ color: i % 2 === 0 ? pal.treeA : pal.treeB, alpha: 0.8 });
         }
       }
     }
 
-    // 8. Architectural city blocks with lit micro window flecks
-    this.drawCityBlocks(g, def, rand);
+    // 9. Lit architectural city blocks
+    this.drawCityBlocks(g, def, rand, pal);
 
-    // 9. Road grid (local -> avenue -> arterial)
+    // 10. Roads (local -> avenue -> arterial)
     const drawRoads = (tier: 'local' | 'avenue' | 'arterial', width: number, color: number, alpha: number) => {
+      g.beginPath();
       for (const road of def.roads) {
         if (road.tier !== tier) continue;
         g.moveTo(road.points[0].x, road.points[0].y);
-        for (let i = 1; i < road.points.length; i++) {
-          g.lineTo(road.points[i].x, road.points[i].y);
-        }
+        for (let i = 1; i < road.points.length; i++) g.lineTo(road.points[i].x, road.points[i].y);
       }
       g.stroke({ width, color, alpha, cap: 'round', join: 'round' });
     };
+    drawRoads('local', 5, pal.roadLocal, 0.92);
+    drawRoads('avenue', 7.5, pal.roadAve, 0.96);
+    drawRoads('arterial', 11.5, pal.roadArt, 0.98);
 
-    drawRoads('local', 4.5, 0x1a293f, 0.9);
-    drawRoads('avenue', 6.5, 0x223652, 0.95);
-    drawRoads('arterial', 9.5, 0x2a4366, 0.98);
-    // Crisp dashed lane centerline on arterials
+    // Arterial lane dashes
+    g.beginPath();
     for (const road of def.roads) {
       if (road.tier !== 'arterial') continue;
       for (let i = 0; i < road.points.length - 1; i++) {
         const a = road.points[i];
         const b = road.points[i + 1];
         const len = dist(a, b);
-        const steps = Math.max(2, Math.floor(len / 18));
+        const steps = Math.max(2, Math.floor(len / 22));
         for (let s = 0; s < steps; s += 2) {
           const t0 = s / steps;
           const t1 = Math.min(1, (s + 0.85) / steps);
@@ -545,9 +778,9 @@ export class WorldStage {
         }
       }
     }
-    g.stroke({ width: 1, color: 0x456794, alpha: 0.4 });
+    g.stroke({ width: 1.2, color: pal.roadDash, alpha: 0.45 });
 
-    // 10. Physical bridges (shadows, deck spans, steel side rails, pylon lights)
+    // 11. Physical bridges
     for (const br of def.bridges) {
       const dx = br.to.x - br.from.x;
       const dy = br.to.y - br.from.y;
@@ -555,85 +788,97 @@ export class WorldStage {
       const nx = (-dy / len) * (br.width * 0.5);
       const ny = (dx / len) * (br.width * 0.5);
 
-      // Bridge water shadow
-      g.moveTo(br.from.x + 4, br.from.y + 7);
-      g.lineTo(br.to.x + 4, br.to.y + 7);
-      g.stroke({ width: br.width + 4, color: 0x02050a, alpha: 0.65, cap: 'butt' });
+      g.beginPath();
+      g.moveTo(br.from.x + 4, br.from.y + 8);
+      g.lineTo(br.to.x + 4, br.to.y + 8);
+      g.stroke({ width: br.width + 5, color: pal.bridgeShadow, alpha: 0.6, cap: 'butt' });
 
-      // Main deck
+      g.beginPath();
       g.moveTo(br.from.x, br.from.y);
       g.lineTo(br.to.x, br.to.y);
-      g.stroke({ width: br.width, color: 0x24364e, alpha: 1, cap: 'butt' });
+      g.stroke({ width: br.width, color: pal.bridgeDeck, alpha: 1, cap: 'butt' });
 
-      // Side steel girders
+      g.beginPath();
       g.moveTo(br.from.x + nx, br.from.y + ny);
       g.lineTo(br.to.x + nx, br.to.y + ny);
       g.moveTo(br.from.x - nx, br.from.y - ny);
       g.lineTo(br.to.x - nx, br.to.y - ny);
-      g.stroke({ width: 2.5, color: 0x4d6f99, alpha: 0.95 });
+      g.stroke({ width: 2.8, color: pal.bridgeRail, alpha: 0.96 });
 
-      // Pylon towers at 30% and 70%
       for (const t of [0.28, 0.72]) {
         const px = br.from.x + dx * t;
         const py = br.from.y + dy * t;
-        g.circle(px + nx * 0.92, py + ny * 0.92, 3.2);
-        g.fill(0xfbbf24);
-        g.circle(px - nx * 0.92, py - ny * 0.92, 3.2);
-        g.fill(0xfbbf24);
+        g.beginPath();
+        g.circle(px + nx * 0.92, py + ny * 0.92, 3.8);
+        g.circle(px - nx * 0.92, py - ny * 0.92, 3.8);
+        g.fill(pal.bridgeLight);
       }
     }
 
     this.cartoLayer.addChild(g);
 
-    // Subtle district labels
+    // District labels
     for (const d of def.districts) {
       const label = new Text({
         text: d.name.toUpperCase(),
         style: new TextStyle({
           fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif",
-          fontSize: 15,
-          fontWeight: '700',
-          letterSpacing: 1.9,
-          fill: '#7F9AB9',
-          stroke: { color: '#09111D', width: 3.5 },
+          fontSize: 18,
+          fontWeight: '800',
+          letterSpacing: 2.2,
+          fill: pal.districtLabel,
+          stroke: { color: pal.districtStroke, width: 4.5 },
         }),
       });
       label.anchor.set(0.5);
       label.position.set(d.labelPos.x, d.labelPos.y);
-      label.alpha = 0.72;
+      label.alpha = 0.76;
       this.cartoLayer.addChild(label);
       this.districtLabels.push(label);
     }
 
-    // Seed ambient traffic cars along avenues & arterials
+    // Seed ambient cars & harbor boats
     const activeRoads = def.roads.filter((r) => r.tier !== 'local');
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 46; i++) {
       const r = activeRoads[i % activeRoads.length];
       this.ambientCars.push({
         roadPoints: r.points,
         segIdx: Math.floor(rand() * Math.max(1, r.points.length - 1)),
         t: rand(),
         dir: rand() < 0.5 ? 1 : -1,
-        speed: 0.24 + rand() * 0.22,
+        speed: 0.25 + rand() * 0.24,
         warm: rand() < 0.68,
       });
     }
 
-    // Seed subtle water glints strictly inside open water
-    for (let i = 0; i < 36; i++) {
-      let wx = rand() * def.worldWidth;
-      let wy = rand() * def.worldHeight;
+    for (const path of def.waterDeepPaths) {
+      if (path.length < 2) continue;
+      for (let i = 0; i < 2; i++) {
+        this.ambientBoats.push({
+          path,
+          segIdx: Math.floor(rand() * (path.length - 1)),
+          t: rand(),
+          dir: i % 2 === 0 ? 1 : -1,
+          speed: 0.14 + rand() * 0.08,
+        });
+      }
+    }
+
+    // Water glints strictly inside water
+    for (let i = 0; i < 46; i++) {
+      let wx = rand() * (def.worldWidth + 400) - 200;
+      let wy = rand() * (def.worldHeight + 400) - 200;
       let tries = 0;
-      while (tries < 12 && def.landPolygons.some((poly) => pointInPolygon({ x: wx, y: wy }, poly))) {
-        wx = rand() * def.worldWidth;
-        wy = rand() * def.worldHeight;
+      while (tries < 14 && def.landPolygons.some((poly) => pointInPolygon({ x: wx, y: wy }, poly))) {
+        wx = rand() * (def.worldWidth + 400) - 200;
+        wy = rand() * (def.worldHeight + 400) - 200;
         tries += 1;
       }
-      if (tries < 12) {
+      if (tries < 14) {
         this.waterGlints.push({
           x: wx,
           y: wy,
-          len: 14 + rand() * 26,
+          len: 16 + rand() * 28,
           phase: rand() * Math.PI * 2,
           speed: 0.6 + rand() * 0.6,
         });
@@ -641,20 +886,19 @@ export class WorldStage {
     }
   }
 
-  private drawCityBlocks(g: Graphics, def: CityDef, rand: () => number): void {
-    const step = 28;
-    for (let x = 22; x < def.worldWidth - 22; x += step) {
-      for (let y = 22; y < def.worldHeight - 22; y += step) {
-        const pt = { x: x + 10, y: y + 10 };
+  private drawCityBlocks(g: Graphics, def: CityDef, rand: () => number, pal: Palette): void {
+    const step = 34;
+    for (let x = -220; x < def.worldWidth + 220; x += step) {
+      for (let y = -180; y < def.worldHeight + 180; y += step) {
+        const pt = { x: x + 12, y: y + 12 };
         if (!def.landPolygons.some((poly) => pointInPolygon(pt, poly))) continue;
         if (def.parks.some((pk) => pointInPolygon(pt, pk.polygon))) continue;
 
-        // Avoid blocking roads
         let nearRoad = false;
         for (const r of def.roads) {
           for (let i = 0; i < r.points.length - 1; i++) {
             const proj = closestPointOnSegment(pt, r.points[i], r.points[i + 1]);
-            if (dist(pt, proj) < (r.tier === 'arterial' ? 15 : 11)) {
+            if (dist(pt, proj) < (r.tier === 'arterial' ? 19 : 13)) {
               nearRoad = true;
               break;
             }
@@ -664,34 +908,34 @@ export class WorldStage {
         if (nearRoad) continue;
 
         const d = def.districts.find((distDef) => pointInPolygon(pt, distDef.polygon));
-        const density = d?.blockDensity ?? 0.45;
+        const density = d ? d.blockDensity : 0.28; // Outer sprawl stays organically thinner!
         if (rand() > density) continue;
 
-        const w = 11 + rand() * 11;
-        const h = 10 + rand() * 11;
-        const ox = x + rand() * 5;
-        const oy = y + rand() * 5;
-        const heightBoost = d?.baseHeight ?? 0.5;
+        const w = 13 + rand() * 13;
+        const h = 12 + rand() * 13;
+        const ox = x + rand() * 6;
+        const oy = y + rand() * 6;
+        const heightBoost = d?.baseHeight ?? 0.35;
 
-        // Footprint shadow + building roof
-        g.rect(ox + 2, oy + 2.5, w, h);
-        g.fill({ color: 0x060b12, alpha: 0.5 });
+        g.beginPath();
+        g.rect(ox + 2.5, oy + 3, w, h);
+        g.fill({ color: pal.landShadow, alpha: this.theme === 'dark' ? 0.45 : 0.22 });
 
-        const roofTone =
-          heightBoost > 0.8 ? 0x1f314b : heightBoost > 0.6 ? 0x1a2a40 : 0x162438;
+        const roofTone = heightBoost > 0.8 ? pal.roofHigh : heightBoost > 0.6 ? pal.roofMid : pal.roofLow;
+        g.beginPath();
         g.rect(ox, oy, w, h);
-        g.fill({ color: roofTone, alpha: 0.92 });
-        g.stroke({ width: 0.9, color: 0x2c4364, alpha: 0.65 });
+        g.fill({ color: roofTone, alpha: 0.94 });
+        g.stroke({ width: 1, color: pal.roofStroke, alpha: 0.68 });
 
-        // Warm amber / cool cyan micro window glow specks
-        const litRoll = rand();
-        if (litRoll < heightBoost * 0.58) {
-          const litColor = rand() < 0.62 ? 0xf5c87a : 0x7dd3fc;
-          g.rect(ox + 2, oy + 2, 2.2, 2.2);
-          g.fill({ color: litColor, alpha: 0.55 + rand() * 0.35 });
-          if (heightBoost > 0.72 && rand() < 0.6) {
-            g.rect(ox + w - 4.2, oy + h - 4.2, 2, 2);
-            g.fill({ color: litColor, alpha: 0.48 });
+        if (this.theme === 'dark' && rand() < heightBoost * 0.62) {
+          const litColor = rand() < 0.62 ? pal.windowWarm : pal.windowCool;
+          g.beginPath();
+          g.rect(ox + 2.5, oy + 2.5, 2.8, 2.8);
+          g.fill({ color: litColor, alpha: 0.6 + rand() * 0.32 });
+          if (heightBoost > 0.72 && rand() < 0.55) {
+            g.beginPath();
+            g.rect(ox + w - 5, oy + h - 5, 2.4, 2.4);
+            g.fill({ color: litColor, alpha: 0.5 });
           }
         }
       }
@@ -703,37 +947,39 @@ export class WorldStage {
     this.latestState = state;
     this.animTime += dtSec;
 
+    if (state.company && state.company.theme !== this.builtTheme) {
+      this.setTheme(state.company.theme);
+    }
+
     if (this.builtCityId !== state.activeCityId) {
       this.buildCity(state.activeCityId);
+      for (const pair of this.stationBadges.values()) {
+        pair.count.destroy();
+        pair.label.destroy();
+      }
+      this.stationBadges.clear();
       this.fitCamera(state.activeCityId, true);
     }
 
-    // Smooth camera lerp
     const lerp = Math.min(1, dtSec * 8.5);
     this.camX += (this.targetCamX - this.camX) * lerp;
     this.camY += (this.targetCamY - this.camY) * lerp;
     this.zoom += (this.targetZoom - this.zoom) * lerp;
     this.applyCameraTransform();
 
-    // Scale district labels slightly with zoom for clean LOD
-    const labelAlpha = this.placementMode ? 0.9 : Math.max(0.45, Math.min(0.82, this.zoom * 0.9));
-    for (const lbl of this.districtLabels) {
-      lbl.alpha = labelAlpha;
-    }
+    const labelAlpha = this.placementMode ? 0.92 : Math.max(0.5, Math.min(0.84, this.zoom * 1.1));
+    for (const lbl of this.districtLabels) lbl.alpha = labelAlpha;
 
     const city = state.cities[state.activeCityId];
 
-    // Trigger surge ripples from Hub while holding
-    if (city.surgeHolding && city.surgeEnergy > 2 && this.animTime - this.lastRippleTime > 0.36) {
+    if (city.surgeHolding && city.surgeEnergy > 2 && this.animTime - this.lastRippleTime > 0.34) {
       this.lastRippleTime = this.animTime;
       const hub = city.stations.find((s) => s.isHub);
-      if (hub) {
-        this.spawnSurgeRipple(hub.pos.x, hub.pos.y, 0x22d3ee, 250);
-      }
+      if (hub) this.spawnSurgeRipple(hub.pos.x, hub.pos.y, 0x22d3ee, 280);
     }
 
     this.renderWaterShimmer();
-    this.renderAmbientTraffic(dtSec);
+    this.renderAmbientWorld(dtSec);
     this.renderCorridors(city);
     this.renderEffects(dtSec);
     this.renderPlacementOverlay(city);
@@ -745,114 +991,176 @@ export class WorldStage {
 
   private renderWaterShimmer(): void {
     const g = this.waterShimmerLayer;
+    const pal = this.palette;
     g.clear();
     for (const gl of this.waterGlints) {
       const wave = Math.sin(this.animTime * gl.speed + gl.phase);
-      const alpha = 0.08 + (wave * 0.5 + 0.5) * 0.14;
-      const dx = Math.cos(this.animTime * 0.3 + gl.phase) * 8;
+      const alpha = (this.theme === 'dark' ? 0.08 : 0.25) + (wave * 0.5 + 0.5) * 0.14;
+      const dx = Math.cos(this.animTime * 0.3 + gl.phase) * 9;
+      g.beginPath();
       g.moveTo(gl.x + dx, gl.y);
       g.lineTo(gl.x + dx + gl.len, gl.y + 1.5);
-      g.stroke({ width: 1.5, color: 0x3b73a8, alpha, cap: 'round' });
+      g.stroke({ width: 1.8, color: pal.waterGlint, alpha, cap: 'round' });
     }
   }
 
-  private renderAmbientTraffic(dt: number): void {
+  private renderAmbientWorld(dt: number): void {
     const g = this.ambientLayer;
+    const pal = this.palette;
     g.clear();
+
+    // Boulevard headlights
     for (const car of this.ambientCars) {
       const pts = car.roadPoints;
       if (pts.length < 2) continue;
       const a = pts[car.segIdx];
       const b = pts[car.segIdx + 1];
       const segLen = Math.max(10, dist(a, b));
-      car.t += ((car.speed * 100) / segLen) * dt * car.dir;
-
+      car.t += ((car.speed * 110) / segLen) * dt * car.dir;
       if (car.t >= 1) {
-        if (car.segIdx < pts.length - 2) {
-          car.segIdx += 1;
-          car.t = 0;
-        } else {
-          car.t = 1;
-          car.dir = -1;
-        }
+        if (car.segIdx < pts.length - 2) { car.segIdx += 1; car.t = 0; } else { car.t = 1; car.dir = -1; }
       } else if (car.t <= 0) {
-        if (car.segIdx > 0) {
-          car.segIdx -= 1;
-          car.t = 1;
-        } else {
-          car.t = 0;
-          car.dir = 1;
-        }
+        if (car.segIdx > 0) { car.segIdx -= 1; car.t = 1; } else { car.t = 0; car.dir = 1; }
       }
-
       const x = a.x + (b.x - a.x) * car.t;
       const y = a.y + (b.y - a.y) * car.t;
       const angle = Math.atan2(b.y - a.y, b.x - a.x) + (car.dir === -1 ? Math.PI : 0);
-      const tx = Math.cos(angle) * 4.5;
-      const ty = Math.sin(angle) * 4.5;
-      // Soft faint headlight streak
+      const tx = Math.cos(angle) * 5;
+      const ty = Math.sin(angle) * 5;
+      g.beginPath();
       g.moveTo(x - tx, y - ty);
       g.lineTo(x + tx, y + ty);
-      g.stroke({
-        width: 2,
-        color: car.warm ? 0xfcd38d : 0x7dd3fc,
-        alpha: 0.42,
-        cap: 'round',
-      });
+      g.stroke({ width: 2.3, color: car.warm ? pal.carWarm : pal.carCool, alpha: 0.48, cap: 'round' });
+    }
+
+    // Gentle harbor boats leaving V-wakes
+    for (const boat of this.ambientBoats) {
+      const pts = boat.path;
+      const a = pts[boat.segIdx];
+      const b = pts[boat.segIdx + 1];
+      const segLen = Math.max(12, dist(a, b));
+      boat.t += ((boat.speed * 95) / segLen) * dt * boat.dir;
+      if (boat.t >= 1) {
+        if (boat.segIdx < pts.length - 2) { boat.segIdx += 1; boat.t = 0; } else { boat.t = 1; boat.dir = -1; }
+      } else if (boat.t <= 0) {
+        if (boat.segIdx > 0) { boat.segIdx -= 1; boat.t = 1; } else { boat.t = 0; boat.dir = 1; }
+      }
+      const x = a.x + (b.x - a.x) * boat.t;
+      const y = a.y + (b.y - a.y) * boat.t;
+      const ang = Math.atan2(b.y - a.y, b.x - a.x) + (boat.dir === -1 ? Math.PI : 0);
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      // Wake V
+      g.beginPath();
+      g.moveTo(x - cos * 6, y - sin * 6);
+      g.lineTo(x - cos * 22 + sin * 8, y - sin * 22 - cos * 8);
+      g.moveTo(x - cos * 6, y - sin * 6);
+      g.lineTo(x - cos * 22 - sin * 8, y - sin * 22 + cos * 8);
+      g.stroke({ width: 1.5, color: pal.waterGlint, alpha: 0.35, cap: 'round' });
+      // Hull dot
+      g.beginPath();
+      g.circle(x, y, 2.5);
+      g.fill(pal.carWarm);
     }
   }
 
   private renderCorridors(city: CityState): void {
     const g = this.linesLayer;
+    const pal = this.palette;
     g.clear();
+
     for (const line of city.lines) {
       if (line.polyline.length < 2) continue;
       const col = hexToNum(line.color);
       const congestedPulse = line.congested ? 0.55 + Math.sin(this.animTime * 8) * 0.25 : 0;
 
-      // Wide ambient corridor glow
+      // Ambient glow pass
+      g.beginPath();
       g.moveTo(line.polyline[0].x, line.polyline[0].y);
-      for (let i = 1; i < line.polyline.length; i++) {
-        g.lineTo(line.polyline[i].x, line.polyline[i].y);
-      }
+      for (let i = 1; i < line.polyline.length; i++) g.lineTo(line.polyline[i].x, line.polyline[i].y);
       g.stroke({
-        width: line.congested ? 18 : 14,
+        width: line.congested ? 22 : 16,
         color: line.congested ? 0xef4444 : col,
-        alpha: line.congested ? 0.24 + congestedPulse * 0.14 : 0.18,
+        alpha: line.congested ? 0.28 + congestedPulse * 0.14 : this.theme === 'dark' ? 0.22 : 0.15,
         cap: 'round',
         join: 'round',
       });
 
-      // Crisp dark casing for contrast over bridges & arterials
-      g.moveTo(line.polyline[0].x, line.polyline[0].y);
-      for (let i = 1; i < line.polyline.length; i++) {
-        g.lineTo(line.polyline[i].x, line.polyline[i].y);
-      }
-      g.stroke({ width: 7.5, color: 0x070e18, alpha: 0.85, cap: 'round', join: 'round' });
-
-      // Main vibrant line core
-      g.moveTo(line.polyline[0].x, line.polyline[0].y);
-      for (let i = 1; i < line.polyline.length; i++) {
-        g.lineTo(line.polyline[i].x, line.polyline[i].y);
-      }
-      g.stroke({
-        width: line.mode === 'tram' ? 5 : 4.2,
-        color: col,
-        alpha: 0.96,
-        cap: 'round',
-        join: 'round',
-      });
-
-      // Tram double-rail sleeper ticks
-      if (line.mode === 'tram') {
+      if (line.mode === 'ferry') {
+        // Dashed nautical turquoise sea lane
+        g.beginPath();
         for (let i = 0; i < line.polyline.length - 1; i++) {
           const a = line.polyline[i];
           const b = line.polyline[i + 1];
           const len = dist(a, b);
-          if (len < 12) continue;
-          const nx = (-(b.y - a.y) / len) * 3.8;
-          const ny = ((b.x - a.x) / len) * 3.8;
-          const steps = Math.floor(len / 18);
+          const steps = Math.max(2, Math.floor(len / 18));
+          for (let s = 0; s < steps; s += 2) {
+            const t0 = s / steps;
+            const t1 = Math.min(1, (s + 0.9) / steps);
+            g.moveTo(a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0);
+            g.lineTo(a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1);
+          }
+        }
+        g.stroke({ width: 5, color: col, alpha: 0.95, cap: 'round' });
+        continue;
+      }
+
+      if (line.mode === 'metro') {
+        // Crisp dark/white casing + bold subterranean dashed tunnel rail
+        g.beginPath();
+        g.moveTo(line.polyline[0].x, line.polyline[0].y);
+        for (let i = 1; i < line.polyline.length; i++) g.lineTo(line.polyline[i].x, line.polyline[i].y);
+        g.stroke({ width: 9.5, color: pal.lineCasing, alpha: 0.88, cap: 'round', join: 'round' });
+
+        g.beginPath();
+        g.moveTo(line.polyline[0].x, line.polyline[0].y);
+        for (let i = 1; i < line.polyline.length; i++) g.lineTo(line.polyline[i].x, line.polyline[i].y);
+        g.stroke({ width: 6, color: col, alpha: 0.96, cap: 'round', join: 'round' });
+
+        g.beginPath();
+        for (let i = 0; i < line.polyline.length - 1; i++) {
+          const a = line.polyline[i];
+          const b = line.polyline[i + 1];
+          const len = dist(a, b);
+          const steps = Math.max(2, Math.floor(len / 20));
+          for (let s = 0; s < steps; s += 2) {
+            const t0 = s / steps;
+            const t1 = Math.min(1, (s + 0.85) / steps);
+            g.moveTo(a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0);
+            g.lineTo(a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1);
+          }
+        }
+        g.stroke({ width: 2, color: 0xffffff, alpha: 0.65, cap: 'round' });
+        continue;
+      }
+
+      // Bus & Tram solid corridor with high-contrast casing
+      g.beginPath();
+      g.moveTo(line.polyline[0].x, line.polyline[0].y);
+      for (let i = 1; i < line.polyline.length; i++) g.lineTo(line.polyline[i].x, line.polyline[i].y);
+      g.stroke({ width: 9.5, color: pal.lineCasing, alpha: 0.88, cap: 'round', join: 'round' });
+
+      g.beginPath();
+      g.moveTo(line.polyline[0].x, line.polyline[0].y);
+      for (let i = 1; i < line.polyline.length; i++) g.lineTo(line.polyline[i].x, line.polyline[i].y);
+      g.stroke({
+        width: line.mode === 'tram' ? 6 : 5.2,
+        color: col,
+        alpha: 0.98,
+        cap: 'round',
+        join: 'round',
+      });
+
+      if (line.mode === 'tram') {
+        g.beginPath();
+        for (let i = 0; i < line.polyline.length - 1; i++) {
+          const a = line.polyline[i];
+          const b = line.polyline[i + 1];
+          const len = dist(a, b);
+          if (len < 14) continue;
+          const nx = (-(b.y - a.y) / len) * 4.6;
+          const ny = ((b.x - a.x) / len) * 4.6;
+          const steps = Math.floor(len / 20);
           for (let s = 1; s < steps; s++) {
             const t = s / steps;
             const px = a.x + (b.x - a.x) * t;
@@ -860,7 +1168,7 @@ export class WorldStage {
             g.moveTo(px - nx, py - ny).lineTo(px + nx, py + ny);
           }
         }
-        g.stroke({ width: 1.2, color: 0xfff0cc, alpha: 0.48 });
+        g.stroke({ width: 1.4, color: 0xfff0cc, alpha: 0.55 });
       }
     }
   }
@@ -870,43 +1178,51 @@ export class WorldStage {
     g.clear();
     if (!this.placementMode) return;
 
-    // Show no-build halos around existing stations
+    const ev = this.placementEval;
+    const ignoringId = ev?.relocateStationId;
+
     for (const st of city.stations) {
+      if (st.id === ignoringId) continue;
+      g.beginPath();
       g.circle(st.pos.x, st.pos.y, MIN_STATION_SPACING);
       g.fill({ color: 0xef4444, alpha: 0.05 });
-      g.stroke({ width: 1.2, color: 0xfb7185, alpha: 0.35 });
+      g.stroke({ width: 1.5, color: 0xfb7185, alpha: 0.42 });
     }
 
-    const ev = this.placementEval;
     if (!ev) return;
-
     const accent = ev.valid ? 0x22d3ee : 0xef4444;
 
-    // Preview curved route
     if (ev.previewPolyline.length >= 2) {
+      g.beginPath();
       g.moveTo(ev.previewPolyline[0].x, ev.previewPolyline[0].y);
       for (let i = 1; i < ev.previewPolyline.length; i++) {
         g.lineTo(ev.previewPolyline[i].x, ev.previewPolyline[i].y);
       }
-      g.stroke({ width: 3.5, color: accent, alpha: 0.55, cap: 'round', join: 'round' });
+      g.stroke({ width: 4.5, color: accent, alpha: 0.65, cap: 'round', join: 'round' });
     }
 
-    // Catchment radius glow
+    g.beginPath();
     g.circle(ev.snappedPos.x, ev.snappedPos.y, ev.catchmentRadius);
-    g.fill({ color: accent, alpha: 0.1 });
-    g.stroke({ width: 2, color: accent, alpha: 0.72 });
+    g.fill({ color: accent, alpha: 0.11 });
+    g.stroke({ width: 2.2, color: accent, alpha: 0.78 });
 
-    // Ghost station ring
-    const pulse = 1 + Math.sin(this.animTime * 6) * 0.12;
-    g.circle(ev.snappedPos.x, ev.snappedPos.y, 18 * pulse);
-    g.fill({ color: 0x0b131f, alpha: 0.9 });
-    g.stroke({ width: 3.5, color: accent, alpha: 1 });
-    g.circle(ev.snappedPos.x, ev.snappedPos.y, 6);
+    const pulse = 1 + Math.sin(this.animTime * 6.5) * 0.12;
+    g.beginPath();
+    g.circle(ev.snappedPos.x, ev.snappedPos.y, 26 * pulse);
+    g.fill({ color: this.palette.stationPlate, alpha: 0.92 });
+    g.stroke({ width: 4, color: accent, alpha: 1 });
+
+    // Crosshair + center pin
+    g.beginPath();
+    g.moveTo(ev.snappedPos.x - 10, ev.snappedPos.y).lineTo(ev.snappedPos.x + 10, ev.snappedPos.y);
+    g.moveTo(ev.snappedPos.x, ev.snappedPos.y - 10).lineTo(ev.snappedPos.x, ev.snappedPos.y + 10);
+    g.stroke({ width: 2.2, color: accent });
+    g.beginPath();
+    g.circle(ev.snappedPos.x, ev.snappedPos.y, 5);
     g.fill(accent);
   }
 
   private renderStations(city: CityState): void {
-    // Rebuild graphic layer cleanly per frame (tiny node count: 3..15 stations)
     const oldG = this.stationsLayer.getChildByName('stations-gfx') as Graphics | null;
     const g = oldG ?? new Graphics();
     if (!oldG) {
@@ -923,7 +1239,6 @@ export class WorldStage {
       this.drawStation(g, city, st, pulse);
     }
 
-    // Cleanup removed badges
     for (const [id, pair] of this.stationBadges.entries()) {
       if (!activeIds.has(id)) {
         pair.count.destroy();
@@ -934,78 +1249,86 @@ export class WorldStage {
   }
 
   private drawStation(g: Graphics, city: CityState, st: StationState, pulse: number): void {
-    const r = st.isHub ? 24 : 18;
+    const pal = this.palette;
+    const r = st.isHub ? 29 : 22;
     const fillPct = st.isHub
       ? Math.min(1, city.hubQueue / Math.max(1, city.hubCapacity))
       : Math.min(1, st.queue / Math.max(1, st.capacity));
 
     let ringColor = 0x22d3ee;
+    if (st.isDock) ringColor = 0x14b8a6;
+    if (st.isMetroPortal) ringColor = 0xf43f5e;
     if (st.alertLevel === 'congested') ringColor = 0xf59e0b;
     if (st.alertLevel === 'critical') ringColor = 0xfb7185;
     if (st.alertLevel === 'crisis') ringColor = 0xef4444;
 
     if (st.isHub) {
-      // Soft hub halo
-      g.circle(st.pos.x, st.pos.y, r + 15 + pulse * 4);
-      g.fill({ color: 0x22d3ee, alpha: 0.09 });
-      g.circle(st.pos.x, st.pos.y, r + 7);
-      g.stroke({ width: 1.5, color: 0x355075, alpha: 0.9 });
-    } else if (st.crisisActive) {
-      // Additive red warning spill across city blocks!
-      g.circle(st.pos.x, st.pos.y, r + 32 + pulse * 14);
-      g.fill({ color: 0xef4444, alpha: 0.16 + pulse * 0.14 });
-    } else if (st.alertLevel === 'critical') {
-      g.circle(st.pos.x, st.pos.y, r + 20 + pulse * 8);
-      g.fill({ color: 0xfb7185, alpha: 0.12 });
-    }
-
-    // Main circular plate
-    g.beginPath();
-    g.circle(st.pos.x, st.pos.y, r);
-    g.fill(0x09121e);
-    g.stroke({ width: 3.5, color: 0x1e3049, alpha: 0.95 });
-
-    // Concentric capacity fill arc (beginPath + moveTo avoids Pixi v8 connecting from (0,0))
-    if (fillPct > 0.02) {
-      const startAngle = -Math.PI * 0.5;
-      const endAngle = startAngle + Math.PI * 2 * fillPct;
       g.beginPath();
-      g.moveTo(st.pos.x + Math.cos(startAngle) * r, st.pos.y + Math.sin(startAngle) * r);
-      g.arc(st.pos.x, st.pos.y, r, startAngle, endAngle);
-      g.stroke({ width: st.isHub ? 5 : 4.2, color: ringColor, alpha: 1, cap: 'round' });
+      g.circle(st.pos.x, st.pos.y, r + 17 + pulse * 5);
+      g.fill({ color: pal.coreGlow, alpha: 0.1 });
+      g.beginPath();
+      g.circle(st.pos.x, st.pos.y, r + 8);
+      g.stroke({ width: 2, color: pal.shoreStroke, alpha: 0.9 });
+    } else if (st.crisisActive) {
+      g.beginPath();
+      g.circle(st.pos.x, st.pos.y, r + 36 + pulse * 14);
+      g.fill({ color: 0xef4444, alpha: 0.18 + pulse * 0.16 });
+    } else if (st.alertLevel === 'critical') {
+      g.beginPath();
+      g.circle(st.pos.x, st.pos.y, r + 24 + pulse * 8);
+      g.fill({ color: 0xfb7185, alpha: 0.14 });
     }
 
-    // Critical 12s countdown arc inside plate edge
+    // Plate (square chamfer for Metro portal, round for surface/docks)
+    if (st.isMetroPortal) {
+      g.beginPath();
+      g.roundRect(st.pos.x - r, st.pos.y - r, r * 2, r * 2, 7);
+      g.fill(pal.stationPlate);
+      g.stroke({ width: 4, color: ringColor, alpha: 1 });
+    } else {
+      g.beginPath();
+      g.circle(st.pos.x, st.pos.y, r);
+      g.fill(pal.stationPlate);
+      g.stroke({ width: 4, color: pal.stationRingBg, alpha: 0.95 });
+
+      if (fillPct > 0.02) {
+        const startAngle = -Math.PI * 0.5;
+        const endAngle = startAngle + Math.PI * 2 * fillPct;
+        g.beginPath();
+        g.moveTo(st.pos.x + Math.cos(startAngle) * r, st.pos.y + Math.sin(startAngle) * r);
+        g.arc(st.pos.x, st.pos.y, r, startAngle, endAngle);
+        g.stroke({ width: st.isHub ? 5.8 : 5, color: ringColor, alpha: 1, cap: 'round' });
+      }
+    }
+
     if (st.alertLevel === 'critical' && st.crisisTimer > 0) {
-      const gracePct = Math.min(1, st.crisisTimer / 12);
-      const cr = r - 5;
+      const cr = r - 6;
       const startAngle = -Math.PI * 0.5;
       g.beginPath();
       g.moveTo(st.pos.x + Math.cos(startAngle) * cr, st.pos.y + Math.sin(startAngle) * cr);
-      g.arc(st.pos.x, st.pos.y, cr, startAngle, startAngle + Math.PI * 2 * gracePct);
-      g.stroke({ width: 2.5, color: 0xef4444, alpha: 0.95 });
+      g.arc(st.pos.x, st.pos.y, cr, startAngle, startAngle + Math.PI * 2 * Math.min(1, st.crisisTimer / 12));
+      g.stroke({ width: 3, color: 0xef4444, alpha: 0.95 });
     }
 
-    // Commuter pips clustered neatly on outer rim
-    const pipCount = st.isHub ? Math.min(12, Math.floor(city.hubQueue / 4)) : Math.min(10, Math.floor(st.queue / 3.5));
+    const pipCount = st.isHub
+      ? Math.min(12, Math.floor(city.hubQueue / 4))
+      : Math.min(10, Math.floor(st.queue / 3.5));
     for (let i = 0; i < pipCount; i++) {
       const a = -Math.PI * 0.5 + (i / 10) * Math.PI * 2;
-      const px = st.pos.x + Math.cos(a) * (r + 7.5);
-      const py = st.pos.y + Math.sin(a) * (r + 7.5);
-      g.circle(px, py, 2.5);
-      g.fill(st.crisisActive ? 0xfb7185 : 0xe6eef7);
+      g.beginPath();
+      g.circle(st.pos.x + Math.cos(a) * (r + 9), st.pos.y + Math.sin(a) * (r + 9), 3);
+      g.fill(st.crisisActive ? 0xfb7185 : pal.windowCool);
     }
 
-    // Ensure crisp text badge
     let pair = this.stationBadges.get(st.id);
     if (!pair) {
       const count = new Text({
         text: '0',
         style: new TextStyle({
           fontFamily: "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace",
-          fontSize: st.isHub ? 18 : 16,
-          fontWeight: '700',
-          fill: '#E6EEF7',
+          fontSize: st.isHub ? 20 : 18,
+          fontWeight: '800',
+          fill: pal.stationCountFill,
         }),
       });
       count.anchor.set(0.5);
@@ -1014,10 +1337,10 @@ export class WorldStage {
         text: st.name,
         style: new TextStyle({
           fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif",
-          fontSize: 15,
-          fontWeight: st.isHub ? '700' : '600',
-          fill: st.isHub ? '#22D3EE' : '#C8D8EC',
-          stroke: { color: '#070E18', width: 4 },
+          fontSize: 17,
+          fontWeight: st.isHub ? '800' : '700',
+          fill: st.isHub ? pal.stationLabelHub : pal.stationLabel,
+          stroke: { color: pal.stationLabelStroke, width: 4.5 },
         }),
       });
       label.anchor.set(0.5, 0);
@@ -1027,23 +1350,18 @@ export class WorldStage {
       this.stationBadges.set(st.id, pair);
     }
 
-    pair.count.text = st.isHub
-      ? `${Math.round(city.hubQueue)}`
-      : `${Math.round(st.queue)}`;
-    pair.count.style.fill = st.crisisActive ? '#FCA5A5' : '#E6EEF7';
+    pair.count.text = st.isHub ? `${Math.round(city.hubQueue)}` : `${Math.round(st.queue)}`;
+    pair.count.style.fill = st.crisisActive ? '#EF4444' : pal.stationCountFill;
     pair.count.position.set(st.pos.x, st.pos.y);
 
     pair.label.text = st.name;
-    pair.label.position.set(st.pos.x, st.pos.y + r + 10);
+    pair.label.position.set(st.pos.x, st.pos.y + r + 12);
   }
 
   private renderVehicles(city: CityState): void {
     const g = this.vehiclesLayer;
     g.clear();
-
-    for (const v of city.vehicles) {
-      this.drawVehicle(g, city, v);
-    }
+    for (const v of city.vehicles) this.drawVehicle(g, city, v);
   }
 
   private drawVehicle(g: Graphics, city: CityState, v: VehicleState): void {
@@ -1054,74 +1372,78 @@ export class WorldStage {
 
     const cos = Math.cos(v.angle);
     const sin = Math.sin(v.angle);
-    const xform = (lx: number, ly: number): [number, number] => [
+    const xf = (lx: number, ly: number): [number, number] => [
       v.pos.x + lx * cos - ly * sin,
       v.pos.y + lx * sin + ly * cos,
     ];
 
-    // Forward headlight cone
-    if (!v.brokenDown) {
-      const hFront = v.mode === 'tram' ? 14 : 9;
-      const p0 = xform(hFront, 0);
-      const p1 = xform(hFront + 18, -7);
-      const p2 = xform(hFront + 18, 7);
-      g.poly([...p0, ...p1, ...p2], true);
-      g.fill({ color: 0xfff4d6, alpha: 0.16 });
-    }
-
-    if (v.mode === 'tram') {
-      // Twin-car articulated Tram silhouette
-      for (const offset of [-7.5, 7.5]) {
-        const corners = [
-          ...xform(offset - 6.2, -4.4),
-          ...xform(offset + 6.2, -4.4),
-          ...xform(offset + 6.2, 4.4),
-          ...xform(offset - 6.2, 4.4),
-        ];
-        g.poly(corners, true);
-        g.fill(v.brokenDown ? 0x3b151a : 0x0f1a29);
-        g.stroke({ width: 2, color: v.brokenDown ? 0xef4444 : col, alpha: 1 });
+    if (v.mode === 'ferry') {
+      // Animated white-teal V wake behind ferry
+      if (!v.brokenDown) {
+        g.beginPath();
+        g.moveTo(...xf(-12, 0));
+        g.lineTo(...xf(-30, -11));
+        g.moveTo(...xf(-12, 0));
+        g.lineTo(...xf(-30, 11));
+        g.stroke({ width: 2.2, color: 0x99f6e4, alpha: 0.45, cap: 'round' });
       }
-      // Joint bellows
-      const joint = [
-        ...xform(-2, -2.8),
-        ...xform(2, -2.8),
-        ...xform(2, 2.8),
-        ...xform(-2, 2.8),
-      ];
-      g.poly(joint, true);
-      g.fill(0x283e5c);
+      // Pointed boat hull
+      g.beginPath();
+      g.poly([...xf(-14, -7), ...xf(6, -7), ...xf(17, 0), ...xf(6, 7), ...xf(-14, 7)], true);
+      g.fill(v.brokenDown ? 0x3b151a : this.palette.vehicleBody);
+      g.stroke({ width: 2.5, color: v.brokenDown ? 0xef4444 : col });
+      g.beginPath();
+      g.circle(...xf(1, 0), 4);
+      g.fill(col);
+    } else if (v.mode === 'metro') {
+      // Sleek 3-car underground rapid consist
+      for (const off of [-13, 0, 13]) {
+        g.beginPath();
+        g.poly([...xf(off - 5.5, -5.8), ...xf(off + 5.5, -5.8), ...xf(off + 5.5, 5.8), ...xf(off - 5.5, 5.8)], true);
+        g.fill(v.brokenDown ? 0x3b151a : this.palette.vehicleBody);
+        g.stroke({ width: 2.2, color: v.brokenDown ? 0xef4444 : col });
+      }
+    } else if (v.mode === 'tram') {
+      if (!v.brokenDown) {
+        g.beginPath();
+        g.poly([...xf(18, 0), ...xf(40, -10), ...xf(40, 10)], true);
+        g.fill({ color: 0xfff4d6, alpha: 0.2 });
+      }
+      for (const off of [-9.5, 9.5]) {
+        g.beginPath();
+        g.poly([...xf(off - 7.8, -6), ...xf(off + 7.8, -6), ...xf(off + 7.8, 6), ...xf(off - 7.8, 6)], true);
+        g.fill(v.brokenDown ? 0x3b151a : this.palette.vehicleBody);
+        g.stroke({ width: 2.4, color: v.brokenDown ? 0xef4444 : col });
+      }
+      g.beginPath();
+      g.poly([...xf(-2.5, -3.5), ...xf(2.5, -3.5), ...xf(2.5, 3.5), ...xf(-2.5, 3.5)], true);
+      g.fill(0x3a5478);
     } else {
-      // Sleek Bus silhouette (length scaled slightly by variant!)
-      const halfL = v.variantId === 'metrolink-artic' ? 10.5 : 8;
-      const body = [
-        ...xform(-halfL, -4.6),
-        ...xform(halfL, -4.6),
-        ...xform(halfL, 4.6),
-        ...xform(-halfL, 4.6),
-      ];
-      g.poly(body, true);
-      g.fill(v.brokenDown ? 0x3b151a : 0x0f1a29);
-      g.stroke({ width: 2, color: v.brokenDown ? 0xef4444 : col, alpha: 1 });
+      // Bigger crisp Bus silhouette
+      if (!v.brokenDown) {
+        g.beginPath();
+        g.poly([...xf(13, 0), ...xf(35, -9), ...xf(35, 9)], true);
+        g.fill({ color: 0xfff4d6, alpha: 0.18 });
+      }
+      const halfL = v.variantId === 'metrolink-artic' ? 14 : 11;
+      g.beginPath();
+      g.poly([...xf(-halfL, -6.5), ...xf(halfL, -6.5), ...xf(halfL, 6.5), ...xf(-halfL, 6.5)], true);
+      g.fill(v.brokenDown ? 0x3b151a : this.palette.vehicleBody);
+      g.stroke({ width: 2.6, color: v.brokenDown ? 0xef4444 : col });
 
-      // Load-factor roof bar
-      const fillLen = Math.max(2, (halfL * 2 - 4) * loadPct);
-      const bar = [
-        ...xform(-halfL + 2, -2),
-        ...xform(-halfL + 2 + fillLen, -2),
-        ...xform(-halfL + 2 + fillLen, 2),
-        ...xform(-halfL + 2, 2),
-      ];
-      g.poly(bar, true);
+      // Roof load bar
+      const fillLen = Math.max(3, (halfL * 2 - 6) * loadPct);
+      g.beginPath();
+      g.poly([...xf(-halfL + 3, -3), ...xf(-halfL + 3 + fillLen, -3), ...xf(-halfL + 3 + fillLen, 3), ...xf(-halfL + 3, 3)], true);
       g.fill(v.brokenDown ? 0xef4444 : col);
     }
 
-    // Broken-down flashing crimson beacon
     if (v.brokenDown) {
       const flash = Math.sin(this.animTime * 11) > 0;
-      g.circle(v.pos.x, v.pos.y, flash ? 14 : 9);
-      g.fill({ color: 0xef4444, alpha: flash ? 0.35 : 0.14 });
-      g.stroke({ width: 2, color: 0xfb7185, alpha: 0.95 });
+      g.beginPath();
+      g.circle(v.pos.x, v.pos.y, flash ? 18 : 11);
+      g.fill({ color: 0xef4444, alpha: flash ? 0.36 : 0.15 });
+      g.stroke({ width: 2.5, color: 0xfb7185, alpha: 0.95 });
     }
   }
 
@@ -1134,31 +1456,28 @@ export class WorldStage {
       const isGold = d.kind === 'golden';
       const color = isGold ? 0xfbbf24 : 0x38bdf8;
 
-      // Ground cast shadow (offset down-right for crisp altitude feel!)
-      g.ellipse(d.pos.x + 12, d.pos.y + 18, 12, 6);
-      g.fill({ color: 0x02060c, alpha: 0.52 });
+      g.beginPath();
+      g.ellipse(d.pos.x + 15, d.pos.y + 22, 15, 8);
+      g.fill({ color: 0x02060c, alpha: this.theme === 'dark' ? 0.52 : 0.28 });
 
-      // Pulsing halo ring
-      g.circle(d.pos.x, d.pos.y, 18 + pulse * 8);
-      g.fill({ color, alpha: isGold ? 0.22 : 0.14 });
-      g.stroke({ width: 1.8, color, alpha: 0.85 });
+      g.beginPath();
+      g.circle(d.pos.x, d.pos.y, 24 + pulse * 10);
+      g.fill({ color, alpha: isGold ? 0.24 : 0.16 });
+      g.stroke({ width: 2.2, color, alpha: 0.9 });
 
-      // Quad-rotor chassis
-      g.moveTo(d.pos.x - 10, d.pos.y - 10).lineTo(d.pos.x + 10, d.pos.y + 10);
-      g.moveTo(d.pos.x - 10, d.pos.y + 10).lineTo(d.pos.x + 10, d.pos.y - 10);
-      g.stroke({ width: 2.5, color: 0xe6eef7, alpha: 0.95 });
-      for (const [ox, oy] of [
-        [-10, -10],
-        [10, -10],
-        [-10, 10],
-        [10, 10],
-      ]) {
-        g.circle(d.pos.x + ox, d.pos.y + oy, 3.8);
+      g.beginPath();
+      g.moveTo(d.pos.x - 13, d.pos.y - 13).lineTo(d.pos.x + 13, d.pos.y + 13);
+      g.moveTo(d.pos.x - 13, d.pos.y + 13).lineTo(d.pos.x + 13, d.pos.y - 13);
+      g.stroke({ width: 3, color: this.theme === 'dark' ? 0xe6eef7 : 0x1e293b });
+      for (const [ox, oy] of [[-13, -13], [13, -13], [-13, 13], [13, 13]]) {
+        g.beginPath();
+        g.circle(d.pos.x + ox, d.pos.y + oy, 4.8);
         g.fill(color);
       }
-      g.circle(d.pos.x, d.pos.y, 5);
-      g.fill(0x0b131f);
-      g.stroke({ width: 2, color });
+      g.beginPath();
+      g.circle(d.pos.x, d.pos.y, 6);
+      g.fill(this.palette.stationPlate);
+      g.stroke({ width: 2.5, color });
     }
   }
 
@@ -1167,14 +1486,15 @@ export class WorldStage {
     g.clear();
     for (let i = this.ripples.length - 1; i >= 0; i--) {
       const rp = this.ripples[i];
-      rp.r += dt * 195;
-      rp.alpha = Math.max(0, 0.65 * (1 - rp.r / rp.maxR));
+      rp.r += dt * 210;
+      rp.alpha = Math.max(0, 0.7 * (1 - rp.r / rp.maxR));
       if (rp.r >= rp.maxR) {
         this.ripples.splice(i, 1);
         continue;
       }
+      g.beginPath();
       g.circle(rp.x, rp.y, rp.r);
-      g.stroke({ width: 3, color: rp.color, alpha: rp.alpha });
+      g.stroke({ width: 3.5, color: rp.color, alpha: rp.alpha });
     }
   }
 

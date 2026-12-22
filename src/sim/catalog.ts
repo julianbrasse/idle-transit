@@ -1,36 +1,136 @@
 import type {
   AchievementDef,
+  ContractDef,
   DispatcherDef,
   EmblemId,
+  FareClass,
+  MasterplanUpgradeDef,
+  MasterplanUpgradeId,
   TransitMode,
   VariantDef,
 } from './types';
 
 export const CRISIS_GRACE_SEC = 12;
 export const OVERDRAFT_FLOOR = -5000;
-export const MIN_STATION_SPACING = 78;
-export const CATCHMENT_RADIUS = 132;
+export const MIN_STATION_SPACING = 82;
+export const CATCHMENT_RADIUS = 142;
+export const RELOCATION_COST = 60;
+export const NEW_LINE_COST = 600;
 export const CORPORATE_SEED_GRANT_AMOUNT = 1200;
 export const CORPORATE_SEED_GRANT_MIN_BALANCE = 2200;
-export const SECOND_MODE_UNLOCK_COST = 950;
+
+export const MODE_UNLOCK_COST: Record<TransitMode, number> = {
+  bus: 0,
+  tram: 850,
+  ferry: 1650,
+  metro: 3200,
+};
+
+export const MODE_ORDER: TransitMode[] = ['bus', 'tram', 'ferry', 'metro'];
 
 export const MODE_META: Record<
   TransitMode,
-  { label: string; shortLabel: string; lineCode: string; lineName: string; color: string }
+  {
+    label: string;
+    shortLabel: string;
+    unitPlural: string;
+    codePrefix: string;
+    lineCode: string;
+    lineName: string;
+    color: string;
+    altColors: string[];
+    fareBonus: number;
+    tagline: string;
+  }
 > = {
   bus: {
     label: 'City Bus',
     shortLabel: 'Bus',
+    unitPlural: 'buses',
+    codePrefix: 'B',
     lineCode: 'B1',
     lineName: 'Harbor Surface Bus',
     color: '#22D3EE',
+    altColors: ['#22D3EE', '#38BDF8', '#06B6D4'],
+    fareBonus: 1.0,
+    tagline: 'Flexible arterial road network with bridge crossings.',
   },
   tram: {
     label: 'Tram / Light Rail',
     shortLabel: 'Tram',
+    unitPlural: 'trams',
+    codePrefix: 'T',
     lineCode: 'T1',
     lineName: 'Civic Light Rail',
     color: '#F59E0B',
+    altColors: ['#F59E0B', '#FB923C', '#EAB308'],
+    fareBonus: 1.24,
+    tagline: 'High-capacity street rail with cross-bridge priority.',
+  },
+  ferry: {
+    label: 'Harbor Ferry',
+    shortLabel: 'Ferry',
+    unitPlural: 'ferries',
+    codePrefix: 'F',
+    lineCode: 'F1',
+    lineName: 'Harbor Water Shuttle',
+    color: '#14B8A6',
+    altColors: ['#14B8A6', '#2DD4BF', '#0EA5E9'],
+    fareBonus: 1.38,
+    tagline: 'Waterfront dock snapping — slices straight across bays.',
+  },
+  metro: {
+    label: 'Underground Metro',
+    shortLabel: 'Metro',
+    unitPlural: 'trains',
+    codePrefix: 'M',
+    lineCode: 'M1',
+    lineName: 'Subterranean Rapid Line',
+    color: '#F43F5E',
+    altColors: ['#F43F5E', '#FB7185', '#EC4899'],
+    fareBonus: 1.68,
+    tagline: 'Deep tunnels bypassing surface streets & bridges entirely.',
+  },
+};
+
+export const FARE_CLASSES: Record<
+  FareClass,
+  {
+    id: FareClass;
+    label: string;
+    shortLabel: string;
+    fareMult: number;
+    demandMult: number;
+    moraleDriftPerSec: number;
+    summary: string;
+  }
+> = {
+  economy: {
+    id: 'economy',
+    label: 'Economy',
+    shortLabel: 'Eco',
+    fareMult: 0.82,
+    demandMult: 1.28,
+    moraleDriftPerSec: 0.12,
+    summary: '-18% fare · +28% riders · boosts Morale',
+  },
+  standard: {
+    id: 'standard',
+    label: 'Standard',
+    shortLabel: 'Std',
+    fareMult: 1.0,
+    demandMult: 1.0,
+    moraleDriftPerSec: 0,
+    summary: 'Balanced fare yield & ridership',
+  },
+  executive: {
+    id: 'executive',
+    label: 'Executive',
+    shortLabel: 'Exec',
+    fareMult: 1.55,
+    demandMult: 0.78,
+    moraleDriftPerSec: -0.04,
+    summary: '+55% fare · -22% volume · stricter trust',
   },
 };
 
@@ -39,7 +139,7 @@ export const LIVERY_COLORS = [
   { id: 'amber', label: 'Tram Amber', hex: '#F59E0B' },
   { id: 'emerald', label: 'Transit Emerald', hex: '#10B981' },
   { id: 'sky', label: 'Harbor Sky', hex: '#38BDF8' },
-  { id: 'coral', label: 'Express Coral', hex: '#FB7185' },
+  { id: 'coral', label: 'Metro Coral', hex: '#FB7185' },
 ];
 
 export const EMBLEM_OPTIONS: Array<{ id: EmblemId; label: string }> = [
@@ -59,16 +159,17 @@ export const COMPANY_NAME_PRESETS = [
 ];
 
 export const VEHICLE_VARIANTS: VariantDef[] = [
+  // Bus
   {
     id: 'cityhopper-micro',
     mode: 'bus',
     name: 'CityHopper Micro',
     tagline: 'Agile neighborhood chain runner',
     capacity: 18,
-    speedMult: 1.1,
+    speedMult: 1.12,
     maxStops: 8,
     reliability: 96,
-    vehicleCost: 190,
+    vehicleCost: 180,
   },
   {
     id: 'metrolink-artic',
@@ -76,10 +177,10 @@ export const VEHICLE_VARIANTS: VariantDef[] = [
     name: 'MetroLink Artic',
     tagline: 'High-capacity articulated workhorse',
     capacity: 42,
-    speedMult: 0.85,
+    speedMult: 0.88,
     maxStops: 6,
     reliability: 90,
-    vehicleCost: 260,
+    vehicleCost: 250,
   },
   {
     id: 'swiftcoach-express',
@@ -87,18 +188,19 @@ export const VEHICLE_VARIANTS: VariantDef[] = [
     name: 'SwiftCoach Express',
     tagline: 'Fast low-stop cross-bridge shuttle',
     capacity: 28,
-    speedMult: 1.45,
+    speedMult: 1.46,
     maxStops: 3,
     reliability: 82,
-    vehicleCost: 290,
+    vehicleCost: 280,
   },
+  // Tram
   {
     id: 'heritage-streetcar',
     mode: 'tram',
     name: 'Heritage Streetcar',
     tagline: 'Reliable classic urban loop tram',
     capacity: 56,
-    speedMult: 0.88,
+    speedMult: 0.9,
     maxStops: 6,
     reliability: 97,
     vehicleCost: 340,
@@ -125,11 +227,78 @@ export const VEHICLE_VARIANTS: VariantDef[] = [
     reliability: 80,
     vehicleCost: 430,
   },
+  // Ferry
+  {
+    id: 'water-taxi-cat',
+    mode: 'ferry',
+    name: 'Water Taxi Cat',
+    tagline: 'Nimble shoreline catamaran',
+    capacity: 44,
+    speedMult: 1.05,
+    maxStops: 5,
+    reliability: 95,
+    vehicleCost: 420,
+  },
+  {
+    id: 'harbor-double-decker',
+    mode: 'ferry',
+    name: 'Harbor Double-Decker',
+    tagline: 'High-volume bay commuter vessel',
+    capacity: 82,
+    speedMult: 0.82,
+    maxStops: 4,
+    reliability: 92,
+    vehicleCost: 520,
+  },
+  {
+    id: 'hydrofoil-express',
+    mode: 'ferry',
+    name: 'Hydrofoil Express',
+    tagline: 'Rapid point-to-point bay skimmer',
+    capacity: 54,
+    speedMult: 1.48,
+    maxStops: 3,
+    reliability: 84,
+    vehicleCost: 590,
+  },
+  // Metro
+  {
+    id: 'urban-3car',
+    mode: 'metro',
+    name: 'Urban 3-Car',
+    tagline: 'Frequent local subway loop consist',
+    capacity: 92,
+    speedMult: 1.15,
+    maxStops: 7,
+    reliability: 96,
+    vehicleCost: 680,
+  },
+  {
+    id: 'heavy-6car',
+    mode: 'metro',
+    name: 'Heavy 6-Car',
+    tagline: 'Massive trunk-line metro capacity',
+    capacity: 155,
+    speedMult: 0.94,
+    maxStops: 5,
+    reliability: 92,
+    vehicleCost: 820,
+  },
+  {
+    id: 'express-tube',
+    mode: 'metro',
+    name: 'Express Tube',
+    tagline: 'Non-stop deep-bore district shuttle',
+    capacity: 118,
+    speedMult: 1.56,
+    maxStops: 3,
+    reliability: 86,
+    vehicleCost: 920,
+  },
 ];
 
 export function getVariantById(id: string): VariantDef {
-  const found = VEHICLE_VARIANTS.find((v) => v.id === id);
-  return found ?? VEHICLE_VARIANTS[0];
+  return VEHICLE_VARIANTS.find((v) => v.id === id) ?? VEHICLE_VARIANTS[0];
 }
 
 export function getVariantsForMode(mode: TransitMode): VariantDef[] {
@@ -154,6 +323,153 @@ export const DISPATCHERS: DispatcherDef[] = [
     durationSec: 20,
     cooldownSec: 75,
     effectKind: 'hub-lockdown',
+  },
+];
+
+export const MASTERPLAN_UPGRADES: MasterplanUpgradeDef[] = [
+  {
+    id: 'platform-cap',
+    name: 'Deep Platforms',
+    description: 'Permanently expands station capacity across all cities.',
+    maxRank: 5,
+    baseCost: 1,
+    costStep: 1,
+    perRankLabel: '+18% Cap',
+  },
+  {
+    id: 'fleet-speed',
+    name: 'Signal Priority',
+    description: 'Automated green-wave timing boosts all vehicle speeds.',
+    maxRank: 5,
+    baseCost: 1,
+    costStep: 1,
+    perRankLabel: '+12% Speed',
+  },
+  {
+    id: 'hub-clearing',
+    name: 'Contactless Gates',
+    description: 'Accelerates Central Interchange clearing rates worldwide.',
+    maxRank: 5,
+    baseCost: 1,
+    costStep: 1,
+    perRankLabel: '+16% Hub',
+  },
+  {
+    id: 'civic-charter',
+    name: 'Civic Charter',
+    description: 'Raises base fare yield and eases Morale pressure.',
+    maxRank: 5,
+    baseCost: 2,
+    costStep: 1,
+    perRankLabel: '+10% Fares',
+  },
+  {
+    id: 'drone-radar',
+    name: 'Airspace Radar',
+    description: 'Increases aerial courier drone frequency & payout.',
+    maxRank: 4,
+    baseCost: 1,
+    costStep: 1,
+    perRankLabel: '+20% Drones',
+  },
+  {
+    id: 'night-shift',
+    name: 'Night-Shift Crews',
+    description: 'Boosts safe offline earnings across all cities.',
+    maxRank: 5,
+    baseCost: 2,
+    costStep: 1,
+    perRankLabel: '+15% Offline',
+  },
+];
+
+export function createEmptyMasterplanRanks(): Record<MasterplanUpgradeId, number> {
+  return {
+    'platform-cap': 0,
+    'fleet-speed': 0,
+    'hub-clearing': 0,
+    'civic-charter': 0,
+    'drone-radar': 0,
+    'night-shift': 0,
+  };
+}
+
+export function getMasterplanCost(def: MasterplanUpgradeDef, currentRank: number): number {
+  return def.baseCost + currentRank * def.costStep;
+}
+
+export const CONTRACT_TEMPLATES: ContractDef[] = [
+  {
+    id: 'ct-deploy-1',
+    kind: 'vehicles',
+    title: 'Expand the Fleet',
+    description: 'Deploy 1 additional vehicle onto any corridor.',
+    target: 1,
+    rewardCash: 320,
+    rewardBlueprints: 1,
+  },
+  {
+    id: 'ct-station-1',
+    kind: 'stations',
+    title: 'New District Stop',
+    description: 'Build 1 new station anywhere on the map.',
+    target: 1,
+    rewardCash: 420,
+    rewardBlueprints: 1,
+  },
+  {
+    id: 'ct-upgrades-1',
+    kind: 'upgrades',
+    title: 'Balance the Pipeline',
+    description: 'Purchase 3 stage upgrades (Concourse, Fleet, or Hub).',
+    target: 3,
+    rewardCash: 380,
+    rewardBlueprints: 1,
+  },
+  {
+    id: 'ct-riders-1',
+    kind: 'riders',
+    title: 'Morning Rush Charter',
+    description: 'Carry 120 riders across your active city.',
+    target: 120,
+    rewardCash: 550,
+    rewardBlueprints: 1,
+  },
+  {
+    id: 'ct-morale-1',
+    kind: 'morale',
+    title: 'Trusted Commute',
+    description: 'Lift local Civic Morale to 86% or higher.',
+    target: 86,
+    rewardCash: 500,
+    rewardBlueprints: 2,
+  },
+  {
+    id: 'ct-drone-1',
+    kind: 'drones',
+    title: 'Airspace Audit',
+    description: 'Intercept 1 courier or golden drone flying overhead.',
+    target: 1,
+    rewardCash: 460,
+    rewardBlueprints: 1,
+  },
+  {
+    id: 'ct-riders-2',
+    kind: 'riders',
+    title: 'Regional Commuter Surge',
+    description: 'Carry 400 riders across your network.',
+    target: 400,
+    rewardCash: 1100,
+    rewardBlueprints: 2,
+  },
+  {
+    id: 'ct-station-2',
+    kind: 'stations',
+    title: 'Cross-Town Expansion',
+    description: 'Build 2 new stations to widen coverage.',
+    target: 2,
+    rewardCash: 950,
+    rewardBlueprints: 2,
   },
 ];
 
@@ -185,7 +501,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   {
     id: 'dual-mode',
     name: 'Integrated Authority',
-    description: 'Operate both Bus and Tram corridors in a single city.',
+    description: 'Operate at least 2 transit modes in a single city.',
     bonusFarePct: 5,
     blueprintReward: 2,
     condition: { kind: 'unlock-both-modes', target: 1 },
@@ -210,11 +526,11 @@ export const ACHIEVEMENTS: AchievementDef[] = [
 
 export const UPGRADE_COSTS = {
   concourseBase: 110,
-  concourseScale: 1.56,
+  concourseScale: 1.54,
   fleetBase: 135,
-  fleetScale: 1.58,
+  fleetScale: 1.56,
   hubBase: 120,
-  hubScale: 1.55,
-  stationBase: 240,
-  stationScale: 1.48,
+  hubScale: 1.52,
+  stationBase: 220,
+  stationScale: 1.44,
 };

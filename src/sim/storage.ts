@@ -1,14 +1,65 @@
 import { DISPATCHERS, createEmptyMasterplanRanks } from './catalog';
 import { CITY_LIST, getCityDef } from './cities';
 import { createEmptyAnalytics, createInitialCityState, recomputeCityTelemetry } from './engine';
-import { buildCorridorPath, computeParallelLineOffsets } from './placement';
+import {
+  buildCorridorPath,
+  clampToPlayBounds,
+  computeParallelLineOffsets,
+  findDistrictAt,
+  findLandPolygonIndex,
+  snapToRoadNetwork,
+} from './placement';
 import type { CityId, EmblemId, GameState, Vec2 } from './types';
 
-export const SAVE_STORAGE_KEY = 'idle-transit.save.v5';
-const LEGACY_STORAGE_KEYS = ['idle-transit.save.v4', 'idle-transit.save.v3'];
+export const SAVE_STORAGE_KEY = 'idle-transit.save.v6';
+const LEGACY_STORAGE_KEYS = ['idle-transit.save.v5', 'idle-transit.save.v4', 'idle-transit.save.v3'];
 
 const VALID_EMBLEMS: EmblemId[] = ['compass', 'tram', 'anchor', 'crown', 'flame', 'navigation'];
 const VALID_CITY_IDS: CityId[] = ['vespera-bay', 'aurelia-crossing', 'montclair-basin'];
+
+function rescueStationOntoLand(
+  cityDef: ReturnType<typeof getCityDef>,
+  pos: Vec2
+): Vec2 {
+  const clamped = clampToPlayBounds(cityDef, pos);
+  if (findLandPolygonIndex(cityDef, clamped) !== -1) return clamped;
+
+  // Prefer nearest road/intersection node strictly inside land
+  let best: Vec2 | null = null;
+  let bestD = Infinity;
+  for (const road of cityDef.roads) {
+    for (const pt of road.points) {
+      const c = clampToPlayBounds(cityDef, pt);
+      if (findLandPolygonIndex(cityDef, c) === -1) continue;
+      const d = Math.hypot(c.x - clamped.x, c.y - clamped.y);
+      if (d < bestD) {
+        bestD = d;
+        best = { x: Math.round(c.x), y: Math.round(c.y) };
+      }
+    }
+    for (let i = 0; i < road.points.length - 1; i++) {
+      const a = road.points[i];
+      const b = road.points[i + 1];
+      for (const frac of [0.25, 0.5, 0.75]) {
+        const mid = clampToPlayBounds(cityDef, {
+          x: a.x + (b.x - a.x) * frac,
+          y: a.y + (b.y - a.y) * frac,
+        });
+        if (findLandPolygonIndex(cityDef, mid) === -1) continue;
+        const d = Math.hypot(mid.x - clamped.x, mid.y - clamped.y);
+        if (d < bestD) {
+          bestD = d;
+          best = { x: Math.round(mid.x), y: Math.round(mid.y) };
+        }
+      }
+    }
+  }
+  if (best) return best;
+
+  const snapped = snapToRoadNetwork(cityDef, clamped, 900);
+  if (findLandPolygonIndex(cityDef, snapped.pos) !== -1) return snapped.pos;
+  return { ...cityDef.hubPos };
+}
 
 export function serializeGameState(state: GameState): string {
   return JSON.stringify(state);
@@ -18,7 +69,7 @@ export function parseGameState(raw: string): GameState | null {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown> & Partial<GameState>;
     const ver = Number(parsed?.schemaVersion);
-    if (!parsed || (ver !== 5 && ver !== 4 && ver !== 3 && ver !== 2 && ver !== 1)) {
+    if (!parsed || (ver !== 6 && ver !== 5 && ver !== 4 && ver !== 3 && ver !== 2 && ver !== 1)) {
       return null;
     }
     if (!parsed.cities || !parsed.cities['vespera-bay'] || !parsed.cities['aurelia-crossing']) {
@@ -56,6 +107,8 @@ export function parseGameState(raw: string): GameState | null {
       );
     }
 
+    const rescueRedesignedMaps = defIdNeedsRescue(ver);
+
     for (const def of CITY_LIST) {
       const c = parsed.cities[def.id];
       if (!c) continue;
@@ -86,8 +139,24 @@ export function parseGameState(raw: string): GameState | null {
       if (typeof c.hubCapacity === 'number' && c.hubCapacity > 0 && typeof c.hubQueue === 'number') {
         c.hubQueue = Math.min(c.hubCapacity * 2.5, Math.max(0, c.hubQueue));
       }
+      const isRedesignedCity = def.id === 'aurelia-crossing' || def.id === 'montclair-basin';
       for (const s of c.stations) {
         if (typeof s.buildCostPaid !== 'number') s.buildCostPaid = 220;
+        if (rescueRedesignedMaps && isRedesignedCity) {
+          if (s.isHub) {
+            s.pos = { ...def.hubPos };
+            s.districtId = def.hubDistrictId;
+            const hubDist = def.districts.find((d) => d.id === def.hubDistrictId);
+            if (hubDist) s.districtName = hubDist.name;
+          } else if (findLandPolygonIndex(def, s.pos) === -1) {
+            s.pos = rescueStationOntoLand(def, s.pos);
+            const distDef = findDistrictAt(def, s.pos);
+            if (distDef) {
+              s.districtId = distDef.id;
+              s.districtName = distDef.name;
+            }
+          }
+        }
       }
       for (const l of c.lines) {
         if (!l.fareClass) l.fareClass = 'standard';
@@ -115,11 +184,15 @@ export function parseGameState(raw: string): GameState | null {
       recomputeCityTelemetry(c, parsed.company ?? null);
     }
 
-    parsed.schemaVersion = 5;
+    parsed.schemaVersion = 6;
     return parsed as GameState;
   } catch {
     return null;
   }
+}
+
+function defIdNeedsRescue(version: number): boolean {
+  return version < 6;
 }
 
 export function saveGameToStorage(state: GameState): void {

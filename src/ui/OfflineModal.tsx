@@ -15,9 +15,11 @@ function formatDuration(sec: number): string {
 }
 
 export function OfflineModal({ report, onClose }: OfflineModalProps) {
+  const totalRiders = report.cityEarnings.reduce((sum, e) => sum + e.ridersServed, 0);
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Offline Summary">
+      <div id="offline-modal" className="modal-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Offline Summary">
         <div className="modal-header">
           <div className="modal-title">While You Were Away</div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
@@ -25,8 +27,14 @@ export function OfflineModal({ report, onClose }: OfflineModalProps) {
           </button>
         </div>
         <div className="modal-body">
+          <div className="panel-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <span className="pill-badge mono">{formatDuration(report.elapsedSec)} elapsed</span>
+            <span className="pill-badge mono" style={{ color: 'var(--signal-emerald)' }}>
+              Zero Offline Losses
+            </span>
+          </div>
           <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-            Your networks ran safely for <strong className="mono">{formatDuration(report.elapsedSec)}</strong> with zero offline fines, zero debt, and zero breakdowns.
+            Automated night-shift crews kept every corridor running smoothly — zero fines, zero debt, and zero breakdowns while offline.
           </div>
           <div className="panel-block">
             {report.cityEarnings.map((entry) => (
@@ -42,6 +50,10 @@ export function OfflineModal({ report, onClose }: OfflineModalProps) {
                 </div>
               </div>
             ))}
+            <div className="panel-row" style={{ paddingTop: 6, borderTop: '1px solid var(--line-subtle)', fontSize: 12 }}>
+              <span style={{ color: 'var(--text-secondary)' }}>Total Ridership</span>
+              <strong className="mono">{totalRiders.toLocaleString()} riders</strong>
+            </div>
           </div>
           <button type="button" className="btn-primary" onClick={onClose}>
             Resume Dispatch (+{formatMoney(report.totalCashEarned)})

@@ -105,6 +105,24 @@ class SoundEngine {
     this.vibrate([25, 40, 25]);
   }
 
+  public playLineUpgrade(): void {
+    this.playTone(392, 392, 0.08, 0.05, 'triangle');
+    this.playTone(523.25, 523.25, 0.09, 0.045, 'triangle', 0.055);
+    this.playTone(659.25, 659.25, 0.14, 0.045, 'sine', 0.11);
+    this.vibrate(10);
+  }
+
+  public playContractClaim(): void {
+    this.playTone(523.25, 523.25, 0.12, 0.06, 'sine');
+    this.playTone(783.99, 783.99, 0.18, 0.055, 'triangle', 0.08);
+    this.vibrate([10, 22, 12]);
+  }
+
+  public playCitySwitch(): void {
+    this.playTone(240, 480, 0.18, 0.045, 'sine');
+    this.vibrate(10);
+  }
+
   public playClick(): void {
     this.playTone(420, 340, 0.04, 0.03, 'sine');
   }

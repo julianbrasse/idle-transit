@@ -25,6 +25,7 @@ import {
   buildCivicEventArticle,
   buildCrisisArticle,
   buildDroneArticle,
+  buildFlavorArticle,
   buildFoundingArticle,
   buildMilestoneArticle,
   buildModeUnlockedArticle,
@@ -683,7 +684,7 @@ export function createNewGame(config: FoundingConfig, nowMs: number = Date.now()
   }
 
   const state: GameState = {
-    schemaVersion: 5,
+    schemaVersion: 6,
     company,
     activeCityId: config.startingCityId,
     cities,
@@ -1024,6 +1025,7 @@ function tickCityActive(
         kind: 'civic-event',
         message: `${done.title} Complete! +$${done.rewardCash.toLocaleString()} · +${done.rewardBlueprints} BP`,
       });
+      pushGazette(city, buildFlavorArticle(city.cityId, city.gazetteEdition + 1, companyName, nowMs));
       city.activeCivicEvent = null;
       city.nextCivicEventTimer = 95;
     }
@@ -1817,14 +1819,14 @@ export function createLine(
         ]
       : city.cityId === 'montclair-basin'
         ? [
-            { x: 760, y: 380, name: 'Summit Crossing' },
-            { x: 1740, y: 380, name: 'Panorama Terrace' },
-            { x: 760, y: 1410, name: 'Old Town Station' },
+            { x: 1700, y: 380, name: 'Panorama Terrace' },
+            { x: 780, y: 380, name: 'Summit Crossing' },
+            { x: 1700, y: 1460, name: 'Glacier Crossing' },
           ]
         : [
-            { x: 1740, y: 460, name: 'University Plaza' },
-            { x: 460, y: 1340, name: 'Old Mill Crossing' },
-            { x: 1740, y: 1340, name: 'Rivergate East' },
+            { x: 1660, y: 340, name: 'Cloister Plaza' },
+            { x: 1660, y: 1060, name: 'Delta Exchange' },
+            { x: 940, y: 1480, name: 'Glassworks Terrace' },
           ];
   const picked =
     candidatePool.find((c) => city.stations.every((s) => dist(s.pos, c) > 78)) ??
@@ -2216,8 +2218,8 @@ export function unlockMode(
       city.cityId === 'vespera-bay'
         ? { x: 1640, y: 540, name: 'Eastgate Quay' }
         : city.cityId === 'montclair-basin'
-          ? { x: 1740, y: 380, name: 'Panorama Promenade' }
-          : { x: 1740, y: 1340, name: 'Rivergate Plaza' };
+          ? { x: 1700, y: 380, name: 'Panorama Promenade' }
+          : { x: 1660, y: 1060, name: 'Delta Exchange' };
     const district = findDistrictAt(cityDef, crossBridgeCandidate);
     const uniqueName = existingNames.has(crossBridgeCandidate.name)
       ? generateStationName(district?.name ?? 'Exchange', existingNames, mode)
@@ -2314,6 +2316,74 @@ export function claimContract(state: GameState, contractId: string): { ok: boole
     ok: true,
     events: [{ kind: 'contract-claimed', message: `Contract +$${ct.rewardCash.toLocaleString()} · +${ct.rewardBlueprints} BP`, amount: ct.rewardCash }],
   };
+}
+
+export function claimAllContracts(state: GameState): { ok: boolean; count: number; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const company = state.company;
+  if (!company) return { ok: false, count: 0, events: [] };
+  const readyIds = city.contracts.filter((c) => c.completed && !c.claimed).map((c) => c.id);
+  let totalCash = 0;
+  let totalBp = 0;
+  let count = 0;
+  for (const id of readyIds) {
+    const res = claimContract(state, id);
+    if (res.ok) {
+      count += 1;
+      for (const ev of res.events) {
+        if (ev.amount) totalCash += ev.amount;
+        const m = ev.message?.match(/\+(\d+)\s*BP/);
+        if (m) totalBp += Number(m[1]);
+      }
+    }
+  }
+  if (count === 0) return { ok: false, count: 0, events: [] };
+  return {
+    ok: true,
+    count,
+    events: [
+      {
+        kind: 'contract-claimed',
+        message: `Claimed ${count} charters · +$${totalCash.toLocaleString()} · +${totalBp} BP`,
+        amount: totalCash,
+      },
+    ],
+  };
+}
+
+export function connectStationToNearestLine(
+  state: GameState,
+  stationId: string
+): { ok: boolean; reason?: string; lineCode?: string; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const st = city.stations.find((s) => s.id === stationId);
+  if (!st) return { ok: false, reason: 'Station not found', events: [] };
+  const eligible = city.lines.filter((l) => {
+    if (l.stopIds.includes(stationId)) return false;
+    if (st.isDock && l.mode !== 'ferry') return false;
+    if (!st.isDock && l.mode === 'ferry') return false;
+    const variant = getVariantById(l.variantId);
+    const nonHubCount = l.stopIds.filter((id) => !city.stations.find((s) => s.id === id)?.isHub).length;
+    return nonHubCount < variant.maxStops;
+  });
+  if (eligible.length === 0) {
+    return { ok: false, reason: 'No eligible line with open stop capacity', events: [] };
+  }
+  let bestLine = eligible[0];
+  let bestDist = Infinity;
+  for (const ln of eligible) {
+    for (const id of ln.stopIds) {
+      const other = city.stations.find((s) => s.id === id);
+      if (!other) continue;
+      const d = dist(st.pos, other.pos);
+      if (d < bestDist) {
+        bestDist = d;
+        bestLine = ln;
+      }
+    }
+  }
+  const res = addStationToLine(state, bestLine.id, stationId);
+  return { ...res, lineCode: bestLine.code };
 }
 
 export function buyMasterplanUpgrade(

@@ -155,3 +155,13 @@ When placing a station, the bottom Command Console gracefully compresses into a 
 - **Playable Border Vignette:** Outside `playBounds`, a restrained shaded vignette and crisp dashed cyan border communicate buildable limits without cutting the scenic backdrop into a rectangle.
 - **Live Crowd & Demand Heatmap:** Toggleable `#heatmap-toggle-btn` renders vivid teal/amber/coral radial glows weighted by both uncovered districts and live station queue fill.
 - **Orphan & Crew Visibility:** Unserved non-hub stations show a pulsing amber `NO LINE` tag above their rim; assigned/active Crew Managers appear as sleek clickable HUD pills beside route badges.
+
+---
+
+## 12. v6 Per-City Biome Palettes & Living Cartography
+
+- **Vespera Bay:** Oceanic midnight slate & cyan harbor beacons (dark) / crisp coastal blueprint atlas (light).
+- **Aurelia Crossing:** Venetian indigo-teal canals, warm sandstone-espresso land, terracotta roofs, & amber circular historic piazzas (dark) / sunlit Italian parchment atlas with aquamarine canals (light).
+- **Montclair Basin:** Deep sapphire glacial lake, slate-granite alpine slopes, snowline contour rims, & multi-tier conifer pine clusters (dark) / classic Swiss Federal topo map with pale ice-blue ridges (light).
+- **Hub Compass Crown & Crew Auras:** Central Hubs wear 4 cardinal compass crown ticks for instant orientation; corridors with assigned or active Crew Managers shimmer softly with an emerald transit aura.
+

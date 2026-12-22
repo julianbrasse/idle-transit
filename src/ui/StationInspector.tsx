@@ -30,6 +30,7 @@ interface StationInspectorProps {
   onToggleLineMembership: (lineId: string, stationId: string, add: boolean) => void;
   onEditLine: (lineId: string) => void;
   onDeployVehicleOnLine: (lineId: string, stationId: string) => void;
+  onConnectNearest: (stationId: string) => void;
 }
 
 export function StationInspector({
@@ -44,6 +45,7 @@ export function StationInspector({
   onToggleLineMembership,
   onEditLine,
   onDeployVehicleOnLine,
+  onConnectNearest,
 }: StationInspectorProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editingName, setEditingName] = useState(false);
@@ -60,6 +62,8 @@ export function StationInspector({
   const lineUnitsCount = primaryLine
     ? city.vehicles.filter((v) => v.lineId === primaryLine.id).length
     : 0;
+  const lineUpg = primaryLine?.upgrades;
+  const lineUpgTotal = lineUpg ? lineUpg.speed + lineUpg.capacity + lineUpg.dwell : 0;
   const refund = Math.round(Math.max(80, station.buildCostPaid * 0.5));
   const servingLabel =
     servingLines.length > 0 ? servingLines.map((l) => l.code).join(', ') : primaryLine?.code ?? '-';
@@ -152,6 +156,7 @@ export function StationInspector({
         {primaryLine && (
           <span>
             {primaryLine.code}: <strong>{lineUnitsCount} units</strong>
+            {lineUpgTotal > 0 ? ` · +${lineUpgTotal} upg` : ''}
           </span>
         )}
         {station.alertLevel === 'critical' && (
@@ -168,7 +173,16 @@ export function StationInspector({
 
       {!station.isHub && servingLines.length === 0 && (
         <div className="orphan-warning-box" id="orphan-station-warning">
-          Unserved station — tap a line chip below to connect it.
+          <span>Unserved station — earning reduced demand until linked.</span>
+          <button
+            id="connect-nearest-line-btn"
+            type="button"
+            className="btn-amber btn-sm"
+            style={{ padding: '4px 9px', fontSize: 11, flexShrink: 0 }}
+            onClick={() => onConnectNearest(station.id)}
+          >
+            Connect Nearest
+          </button>
         </div>
       )}
 

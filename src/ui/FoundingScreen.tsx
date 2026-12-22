@@ -7,64 +7,11 @@ import {
 } from '../sim/catalog';
 import { CITY_LIST } from '../sim/cities';
 import type { CityId, EmblemId, FoundingConfig } from '../sim/types';
+import { CityMiniMap } from './CityMiniMap';
 import { IconBus, IconEmblem, IconTram } from './Icons';
 
 interface FoundingScreenProps {
   onLaunch: (config: FoundingConfig) => void;
-}
-
-function CityMiniMap({ cityId }: { cityId: CityId }) {
-  if (cityId === 'vespera-bay') {
-    return (
-      <svg viewBox="0 0 240 120" preserveAspectRatio="xMidYMid slice" className="city-mini-map" aria-hidden="true">
-        <rect width="240" height="120" fill="#060D17" />
-        <path d="M0 0 H116 C126 24 114 48 122 68 C118 82 95 85 78 96 C55 108 26 112 0 120 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
-        <path d="M104 86 C120 78 144 82 149 94 C149 108 130 115 110 110 C98 104 97 92 104 86 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
-        <path d="M158 0 H240 V120 H188 C176 102 162 82 164 62 C156 42 162 20 158 0 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
-        <line x1="118" y1="38" x2="160" y2="38" stroke="#577CA8" strokeWidth="3.5" />
-        <line x1="106" y1="74" x2="115" y2="86" stroke="#577CA8" strokeWidth="3" />
-        <line x1="147" y1="95" x2="173" y2="90" stroke="#577CA8" strokeWidth="3" />
-        <path d="M49 78 L86 55 L86 24" fill="none" stroke="#22D3EE" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx="86" cy="55" r="5" fill="#0B131F" stroke="#22D3EE" strokeWidth="2.5" />
-        <circle cx="49" cy="78" r="3.5" fill="#0B131F" stroke="#22D3EE" strokeWidth="2" />
-        <circle cx="86" cy="24" r="3.5" fill="#0B131F" stroke="#22D3EE" strokeWidth="2" />
-      </svg>
-    );
-  }
-  if (cityId === 'montclair-basin') {
-    return (
-      <svg viewBox="0 0 240 120" preserveAspectRatio="xMidYMid slice" className="city-mini-map" aria-hidden="true">
-        <rect width="240" height="120" fill="#060D17" />
-        <path d="M0 0 H240 V40 C190 44 156 36 121 36 C88 36 48 44 0 48 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
-        <path d="M96 60 C106 49 136 49 148 60 C148 73 136 78 121 78 C104 78 95 72 96 60 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
-        <path d="M0 78 C46 76 82 86 121 84 C160 82 192 74 240 76 V120 H0 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
-        <line x1="76" y1="38" x2="76" y2="80" stroke="#577CA8" strokeWidth="3" />
-        <line x1="121" y1="36" x2="121" y2="50" stroke="#577CA8" strokeWidth="3" />
-        <line x1="121" y1="78" x2="121" y2="84" stroke="#577CA8" strokeWidth="3" />
-        <line x1="174" y1="39" x2="174" y2="79" stroke="#577CA8" strokeWidth="3" />
-        <path d="M76 18 L174 18" fill="none" stroke="#A855F7" strokeWidth="2.5" strokeDasharray="4 3" />
-        <path d="M121 26 L121 63 L121 98" fill="none" stroke="#22D3EE" strokeWidth="3" strokeLinecap="round" />
-        <circle cx="121" cy="63" r="5" fill="#0B131F" stroke="#22D3EE" strokeWidth="2.5" />
-        <circle cx="76" cy="18" r="3" fill="#0B131F" stroke="#A855F7" strokeWidth="2" />
-        <circle cx="174" cy="18" r="3" fill="#0B131F" stroke="#A855F7" strokeWidth="2" />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 240 120" preserveAspectRatio="xMidYMid slice" className="city-mini-map" aria-hidden="true">
-      <rect width="240" height="120" fill="#060D17" />
-      <path d="M0 0 H240 V42 C200 46 175 40 152 33 C122 25 94 31 64 40 C36 47 16 44 0 40 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
-      <path d="M72 56 C96 44 134 44 156 56 C162 66 150 75 128 77 C98 78 72 72 72 56 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
-      <path d="M0 78 C36 74 66 80 95 87 C124 91 154 84 182 76 C206 72 224 75 240 76 V120 H0 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
-      <line x1="114" y1="30" x2="114" y2="48" stroke="#577CA8" strokeWidth="3.5" />
-      <line x1="106" y1="75" x2="106" y2="90" stroke="#577CA8" strokeWidth="3.5" />
-      <line x1="190" y1="42" x2="190" y2="76" stroke="#577CA8" strokeWidth="3.5" />
-      <path d="M114 24 L114 60 L106 96" fill="none" stroke="#F59E0B" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="114" cy="60" r="5" fill="#0B131F" stroke="#F59E0B" strokeWidth="2.5" />
-      <circle cx="114" cy="24" r="3.5" fill="#0B131F" stroke="#F59E0B" strokeWidth="2" />
-      <circle cx="106" cy="96" r="3.5" fill="#0B131F" stroke="#F59E0B" strokeWidth="2" />
-    </svg>
-  );
 }
 
 export function FoundingScreen({ onLaunch }: FoundingScreenProps) {

@@ -179,3 +179,102 @@ export function buildCharterPrestigeArticle(
     timestampMs
   );
 }
+
+const CITY_FLAVOR_DISPATCHES: Record<CityId, Array<{ headline: string; body: string }>> = {
+  'vespera-bay': [
+    {
+      headline: 'Harbor Seals Spotted Commuting Near Pier Four',
+      body: 'Ferry captains report a polite pod of bay seals queuing behind the yellow line at Northbank Quay. Nobody has charged them a fare yet.',
+    },
+    {
+      headline: 'Bridge Operators Win Annual Paint-By-Numbers Award',
+      body: 'Local cartographers applauded the Estuary Span lighting upgrade, calling it visible from three coastal lighthouses and one low-flying seagull.',
+    },
+    {
+      headline: 'Coffee Kiosk Demands Express Turnstile Near Central',
+      body: 'Baristas say commuters running for evening trains are setting informal land-speed records between platforms A and C.',
+    },
+    {
+      headline: 'Survey Shows 92% Prefer Ferry Breeze Over Traffic',
+      body: 'The remaining 8% claimed they simply enjoy staring at red brake lights in the rain.',
+    },
+    {
+      headline: 'Estuary Foghorn Retuned to Pleasant Major Third',
+      body: 'Harbor acoustics engineers softened midnight blasts after residents complained their teacups rattled in B-flat.',
+    },
+    {
+      headline: 'Lost Umbrella Returned Using Lost-and-Found Ledger',
+      body: 'A bright cyan umbrella crossed three interchanges twice before reuniting with its grateful owner at Botanic Gate.',
+    },
+  ],
+  'aurelia-crossing': [
+    {
+      headline: 'Bakery Deliveries Arrive Early Via Twin-Islet Crossing',
+      body: 'Warm brioche crates cleared Rialto North Span six minutes ahead of schedule. San Marco cafés promptly hung celebratory pennants.',
+    },
+    {
+      headline: 'Gondoliers Approve Quiet Electric Bridge Approaches',
+      body: 'Canal guides say smoother viaduct joints mean fewer ripples in evening reflections beneath the terracotta arches.',
+    },
+    {
+      headline: 'Piazza Clockmaker Syncs Chimes to Line Headways',
+      body: 'Bell Tower Quarter now rings three seconds before outbound departures, turning the entire square into a giant pocket watch.',
+    },
+    {
+      headline: 'Glassworks Apprentices Praise Smooth Morning Commute',
+      body: 'Not a single sample goblet cracked on the cross-lagoon ride this week, breaking the previous record of two days.',
+    },
+    {
+      headline: 'Delta Exchange Hosts Impromptu Violin Recital',
+      body: 'Commuters applauded a quartet between trains; City Hall reminded everyone not to block the turnstile with cello cases.',
+    },
+    {
+      headline: 'Lantern Festival Boosts Lagoon Ridership Spirit',
+      body: 'Paper lanterns strung across Arsenal Sea Span gave evening riders one of the brightest commutes on the coast.',
+    },
+  ],
+  'montclair-basin': [
+    {
+      headline: 'Alpine Marmot Briefly Inspects Summit Gondola Cable',
+      body: 'Maintenance crews gave the furry safety auditor full marks and escorted it back toward Sprucewood Reserve with a carrot.',
+    },
+    {
+      headline: 'Watchmaker Cornice Commuters Boast 0.2s Punctuality',
+      body: 'Precision guild members noted the lakefront timetable matches their prized chronographs—even in brisk alpine gusts.',
+    },
+    {
+      headline: 'Glacier Lake Mirrors Neon Transit Spans at Dusk',
+      body: 'Photographers lined Chapel Islet seawall to capture parallel transit corridors reflected across glassy sapphire water.',
+    },
+    {
+      headline: 'Cheese Fondue Shop Opens Express Takeaway Window',
+      body: 'Located steps from Valley Station, the counter promises zero melted drips on carpeted cabin seats.',
+    },
+    {
+      headline: 'Pinecrest Pass Hikers Trade Boots for Skyway Ride',
+      body: 'After twelve kilometers of switchbacks, hikers unanimously declared the Panorama Gondola humanity’s greatest invention.',
+    },
+    {
+      headline: 'Clear Visibility Reported Across Horseshoe Basin',
+      body: 'Operators on Glacier Lake Bridge confirmed unbroken sightlines from West Quay all the way to the eastern snowline.',
+    },
+  ],
+};
+
+export function buildFlavorArticle(
+  cityId: CityId,
+  edition: number,
+  companyName: string,
+  timestampMs: number
+): GazetteArticle {
+  const pool = CITY_FLAVOR_DISPATCHES[cityId] ?? CITY_FLAVOR_DISPATCHES['vespera-bay'];
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  return createGazetteArticle(
+    cityId,
+    edition,
+    'milestone',
+    pick.headline,
+    `${pick.body} — ${companyName} Gazette Desk`,
+    timestampMs
+  );
+}

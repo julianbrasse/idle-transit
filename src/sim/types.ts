@@ -400,7 +400,7 @@ export interface CompanyState {
 }
 
 export interface GameState {
-  schemaVersion: 5;
+  schemaVersion: 6;
   company: CompanyState | null;
   activeCityId: CityId;
   cities: Record<CityId, CityState>;

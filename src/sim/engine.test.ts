@@ -5,13 +5,15 @@ import {
   NEW_LINE_COST,
   OVERDRAFT_FLOOR,
 } from './catalog';
-import { getCityDef } from './cities';
+import { CITY_LIST, getCityDef } from './cities';
 import {
   addStationToLine,
   assignDispatcher,
   buyMasterplanUpgrade,
   buyVehicle,
+  claimAllContracts,
   claimContract,
+  connectStationToNearestLine,
   createLine,
   createNewGame,
   deleteStation,
@@ -42,7 +44,7 @@ import {
   unlockMode,
   upgradeLine,
 } from './engine';
-import { buildCorridorPath, dist, evaluateStationPlacement } from './placement';
+import { buildCorridorPath, dist, evaluateStationPlacement, findLandPolygonIndex } from './placement';
 import { parseGameState, serializeGameState } from './storage';
 
 describe('Idle Transit v4 simulation core', () => {
@@ -205,7 +207,7 @@ describe('Idle Transit v4 simulation core', () => {
     }
 
     const restored = parseGameState(serializeGameState(state));
-    expect(restored?.schemaVersion).toBe(5);
+    expect(restored?.schemaVersion).toBe(6);
     expect(restored?.cities['vespera-bay'].lines[0].offsetPolyline.length).toBeGreaterThan(1);
     expect(restored?.cities['montclair-basin']).toBeDefined();
   });
@@ -348,7 +350,7 @@ describe('Idle Transit v4 simulation core', () => {
     delete rawV3.cities['montclair-basin'];
     delete rawV3.company.onboardingStep;
     const migrated = parseGameState(JSON.stringify(rawV3));
-    expect(migrated?.schemaVersion).toBe(5);
+    expect(migrated?.schemaVersion).toBe(6);
     expect(migrated?.cities['montclair-basin']).toBeDefined();
     expect(migrated?.company?.onboardingStep).toBe(3);
     expect(migrated?.cities['vespera-bay'].hubQueue).toBeLessThanOrEqual(
@@ -431,5 +433,65 @@ describe('Idle Transit v4 simulation core', () => {
         expect(dot).toBeGreaterThan(-0.92);
       }
     }
+  });
+
+  it('keeps all 3 cities starter stops on solid land, rescues stranded v5 stations, and supports v6 helpers', () => {
+    for (const def of CITY_LIST) {
+      expect(findLandPolygonIndex(def, def.hubPos)).not.toBe(-1);
+      for (const st of def.starterStops) {
+        expect(findLandPolygonIndex(def, st.pos)).not.toBe(-1);
+      }
+      expect(findLandPolygonIndex(def, def.metroStarterStop.pos)).not.toBe(-1);
+      if (def.railStarterStop) expect(findLandPolygonIndex(def, def.railStarterStop.pos)).not.toBe(-1);
+      if (def.hsrStarterStop) expect(findLandPolygonIndex(def, def.hsrStarterStop.pos)).not.toBe(-1);
+      if (def.maglevStarterStop) expect(findLandPolygonIndex(def, def.maglevStarterStop.pos)).not.toBe(-1);
+      for (const dock of def.ferryStarterStops) {
+        expect(findLandPolygonIndex(def, dock.pos)).not.toBe(-1);
+      }
+    }
+
+    // Water-rescue migration moves stranded v5 stations in Montclair/Aurelia onto land while preserving Vespera Bay
+    const state = createNewGame({
+      companyName: 'Rescue Test Co',
+      emblem: 'compass',
+      liveryColor: '#22D3EE',
+      startingCityId: 'vespera-bay',
+      startingMode: 'bus',
+      startingVariantId: 'metrolink-artic',
+    });
+    const legacy = JSON.parse(serializeGameState(state));
+    legacy.schemaVersion = 5;
+    // Drop a Montclair stop right in the middle of the new eastern glacial lake!
+    const mcStop = legacy.cities['montclair-basin'].stations.find((s: { isHub: boolean }) => !s.isHub);
+    mcStop.pos = { x: 1380, y: 920 }; // Deep water in horseshoe lake
+    const vbStop = legacy.cities['vespera-bay'].stations.find((s: { isHub: boolean }) => !s.isHub);
+    const vbOrig = { ...vbStop.pos };
+
+    const migrated = parseGameState(JSON.stringify(legacy))!;
+    expect(migrated.schemaVersion).toBe(6);
+    const mcDef = getCityDef('montclair-basin');
+    const rescued = migrated.cities['montclair-basin'].stations.find((s) => s.id === mcStop.id)!;
+    expect(findLandPolygonIndex(mcDef, rescued.pos)).not.toBe(-1);
+    const vbAfter = migrated.cities['vespera-bay'].stations.find((s) => s.id === vbStop.id)!;
+    expect(vbAfter.pos).toEqual(vbOrig);
+
+    // Connect Nearest rescues an orphan station onto the nearest eligible line
+    const vbCity = migrated.cities['vespera-bay'];
+    const orphan = vbCity.stations.find((s) => !s.isHub)!;
+    const line = vbCity.lines[0];
+    removeStationFromLine(migrated, line.id, orphan.id);
+    expect(line.stopIds).not.toContain(orphan.id);
+    const conn = connectStationToNearestLine(migrated, orphan.id);
+    expect(conn.ok).toBe(true);
+    expect(vbCity.lines.some((l) => l.stopIds.includes(orphan.id))).toBe(true);
+
+    // Claim All claims multiple ready contracts in one call
+    vbCity.contracts[0].completed = true;
+    vbCity.contracts[0].progress = vbCity.contracts[0].target;
+    vbCity.contracts[1].completed = true;
+    vbCity.contracts[1].progress = vbCity.contracts[1].target;
+    const claimedAll = claimAllContracts(migrated);
+    expect(claimedAll.ok).toBe(true);
+    expect(claimedAll.count).toBeGreaterThanOrEqual(2);
   });
 });

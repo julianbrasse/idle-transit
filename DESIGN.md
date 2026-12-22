@@ -181,3 +181,22 @@ Based on first hands-on playtesting, v2 adds and upgrades:
   - **Orphan Station Alert & Auto-Rename:** Unserved non-hub stations throttle gently (`25%` accrual) and display a pulsing **`NO LINE`** badge; moving a non-custom-named station into a new district auto-updates its name (preserving manually renamed stops).
   - **Hold to Boost, Heatmap & Playable Border:** Renamed `"Hold to Boost"` with `setPointerCapture` + sustained `1.35x` trickle hold; added toggleable live crowd/demand heatmap button and subtle dashed `playBounds` vignette frame; expanded Masterplan ranks + added `Seamless Transfers` & `Express Viaduct Charter`; rate-limited routine drone Gazette articles and deduplicated active contracts; file-based `.json` export/import in Company HQ.
   - **Save Schema v5:** `idle-transit.save.v5` migrates safely from `v4`/`v3`.
+
+---
+
+## 12. v6 Distinct Worlds, Biome Palettes, Living Graphics & UX Polish
+
+- **Distinct City Geographies (`src/sim/cities.ts`):**
+  - **Vespera Bay** (*Coastal Estuary*): Preserved byte-for-byte compatible with existing saves, enriched with harbor channel buoys & beacons.
+  - **Aurelia Crossing** (*Grand Canal Archipelago*): Completely rebuilt as a diagonal S-curve Venetian lagoon splitting NE & SW mainlands with **2 distinct islands** (*San Marco Islet* & *Delta Exchange*) stitched by **7 canal bridges** (single connected road graph, 67 nodes).
+  - **Montclair Basin** (*Swiss Alpine Horseshoe Lake*): Completely rebuilt as a sweeping **C-shaped mountain shoreline** wrapping an open eastern glacial lake with **Chapel Islet** and **4 lake crossings** (single connected road graph, 101 nodes).
+- **Safe Water-Rescue Migration (`schemaVersion: 6`):** Migrating `v1`–`v5` saves automatically rescues any `aurelia-crossing` or `montclair-basin` stations that would land in water onto the nearest valid solid-land road bank while keeping `vespera-bay` coordinates completely untouched.
+- **Shared City Mini-Maps & Multi-City Cards:** Reusable `src/ui/CityMiniMap.tsx` renders accurate biome silhouettes inside both `FoundingScreen` and `CitiesModal` alongside Charter Tier (`T0/T1/...`), active Crew count, and unlocked modes count.
+- **Gameplay & Quality-of-Life:**
+  - 1-tap **`Connect Nearest`** rescue button inside `StationInspector` for unserved orphan stations + serving line upgrade level summary.
+  - **`Claim All`** button in `ContractsModal` when 2+ charters are ready + completion counter badge.
+  - **18 witty city-specific Gazette dispatches** (`buildFlavorArticle`) triggered periodically on civic event completions.
+  - **Desktop Keyboard Shortcuts** (`Esc`, `Space` hold-to-boost ignoring inputs, `H` heatmap, `M` mini-map, `P` place, `+`/`-`/`0` zoom/recenter) + live district/demand/cost floating pin pill during placement.
+  - **Rich Sparse Audio (`src/audio/sfx.ts`):** Distinct event-only `playLineUpgrade()`, `playContractClaim()`, and `playCitySwitch()` chimes.
+  - **OfflineModal Polish:** Elapsed time, Zero Offline Losses badge, and total ridership recap.
+

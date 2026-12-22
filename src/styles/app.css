@@ -1966,6 +1966,10 @@ button:disabled {
 }
 
 .orphan-warning-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 6px 9px;
   border-radius: var(--radius-sm);
   background: var(--signal-amber-soft);
@@ -1973,4 +1977,63 @@ button:disabled {
   color: var(--signal-amber);
   font-size: 12px;
   font-weight: 800;
+}
+
+/* =========================================================
+   V6 POLISH: DISTINCT BIOME MINI-MAPS & PLACEMENT PILL
+   ========================================================= */
+.city-modal-preview {
+  position: relative;
+  width: 100%;
+  height: 108px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 1.5px solid var(--border-steel-hi);
+  background: #060D17;
+}
+
+.city-modal-minimap {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.city-modal-tier {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(6, 13, 23, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #FBBF24;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.placement-pin-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface-console);
+  border: 1.5px solid var(--signal-cyan);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  max-width: calc(100% - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48);
+  z-index: 20;
+  pointer-events: none;
+}
+
+.placement-pin-pill.invalid {
+  border-color: var(--signal-crimson);
+  color: var(--signal-crimson);
 }

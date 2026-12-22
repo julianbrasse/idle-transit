@@ -10,8 +10,10 @@ import {
   boostStationPlatform,
   buyMasterplanUpgrade,
   buyVehicle,
+  claimAllContracts,
   claimContract,
   collectDrone,
+  connectStationToNearestLine,
   createLine,
   deleteStation,
   dismissOnboarding,
@@ -134,6 +136,73 @@ export function GameShell({
     document.documentElement.setAttribute('data-theme', theme);
   });
 
+  // Desktop keyboard shortcuts (strictly ignores text inputs)
+  useEffect(() => {
+    const isTypingTarget = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable;
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTypingTarget(e.target)) return;
+      if (e.key === 'Escape') {
+        if (activeModal) {
+          setActiveModal(null);
+        } else if (placementMode) {
+          exitPlacement();
+        } else if (routeEditLineId) {
+          exitRouteEdit();
+        } else if (selectedStationId) {
+          setSelectedStationId(null);
+        }
+        return;
+      }
+      if (e.code === 'Space' && !activeModal) {
+        e.preventDefault();
+        if (!e.repeat) {
+          const ev = setSurgeHolding(stateRef.current, true);
+          handleSimEvents(ev);
+          forceUiSync();
+        }
+        return;
+      }
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === 'h') {
+        sfx.playClick();
+        setShowHeatmap((prev) => {
+          const next = !prev;
+          stageRef.current?.setHeatmapEnabled(next);
+          return next;
+        });
+      } else if (k === 'm') {
+        sfx.playClick();
+        setShowMiniMap((v) => !v);
+      } else if (k === 'p' && !activeModal) {
+        if (placementMode) exitPlacement();
+        else enterPlacement();
+      } else if (k === '+' || k === '=') {
+        stageRef.current?.adjustZoom(1.24);
+      } else if (k === '-') {
+        stageRef.current?.adjustZoom(0.8);
+      } else if (k === '0') {
+        stageRef.current?.recenter();
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        setSurgeHolding(stateRef.current, false);
+        forceUiSync();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [activeModal, placementMode, routeEditLineId, selectedStationId]);
+
   const handleSimEvents = (events: SimEvent[]) => {
     const now = performance.now();
     for (const ev of events) {
@@ -165,11 +234,15 @@ export function GameShell({
         ev.kind === 'mode-unlocked' ||
         ev.kind === 'masterplan'
       ) {
-        sfx.playUpgrade();
+        if (ev.kind === 'upgrade' && ev.message?.includes('Lv')) {
+          sfx.playLineUpgrade();
+        } else {
+          sfx.playUpgrade();
+        }
         if (ev.pos) stageRef.current?.spawnSurgeRipple(ev.pos.x, ev.pos.y, 0xf59e0b, 175);
         if (ev.message) showToast(ev.message);
       } else if (ev.kind === 'contract-claimed') {
-        sfx.playDrone(true);
+        sfx.playContractClaim();
         if (ev.message) showToast(ev.message);
       } else if (ev.kind === 'civic-event' || ev.kind === 'prestige') {
         sfx.playDrone(true);
@@ -199,7 +272,7 @@ export function GameShell({
         sfx.playUpgrade();
         if (ev.message) showToast(ev.message);
       } else if (ev.kind === 'city-switched') {
-        sfx.playClick();
+        sfx.playCitySwitch();
         if (ev.message) showToast(`Switched to ${ev.message}`);
       }
     }
@@ -453,15 +526,15 @@ export function GameShell({
         city.cityId === 'vespera-bay'
           ? { x: 1145, y: 740 }
           : city.cityId === 'montclair-basin'
-            ? { x: 960, y: 860 }
-            : { x: 1210, y: 1055 };
+            ? { x: 780, y: 900 }
+            : { x: 1120, y: 910 };
     } else {
       candidate =
         city.cityId === 'vespera-bay'
           ? { x: 1020, y: 690 }
           : city.cityId === 'montclair-basin'
-            ? { x: 1480, y: 380 }
-            : { x: 1380, y: 890 };
+            ? { x: 1440, y: 380 }
+            : { x: 1660, y: 1060 };
     }
 
     placementCursorRef.current = candidate;
@@ -489,8 +562,8 @@ export function GameShell({
         curCity.cityId === 'vespera-bay'
           ? { x: 1145, y: 740 }
           : curCity.cityId === 'montclair-basin'
-            ? { x: 960, y: 860 }
-            : { x: 1210, y: 1055 };
+            ? { x: 780, y: 900 }
+            : { x: 1120, y: 910 };
     }
     evaluateCursor(placementCursorRef.current, stageRef.current);
   };
@@ -828,10 +901,33 @@ export function GameShell({
                 saveGameToStorage(stateRef.current);
                 forceUiSync();
               }}
+              onConnectNearest={(stId) => {
+                const res = connectStationToNearestLine(stateRef.current, stId);
+                handleSimEvents(res.events);
+                if (res.ok && res.lineCode) {
+                  showToast(`Connected to ${res.lineCode}`);
+                } else if (res.reason) {
+                  showToast(res.reason);
+                }
+                saveGameToStorage(stateRef.current);
+                forceUiSync();
+              }}
             />
           )}
 
-          {toast && !selectedStation && <div className="toast-banner">{toast}</div>}
+          {placementMode && placementEval && (
+            <div
+              className={`placement-pin-pill mono ${placementEval.valid ? 'valid' : 'invalid'}`}
+              id="placement-pin-pill"
+              role="status"
+            >
+              {placementEval.valid
+                ? `${placementEval.districtName} · ${placementEval.effectiveDemandPerMin}/m · $${placementEval.cost.toLocaleString()}`
+                : placementEval.reason ?? 'Invalid site'}
+            </div>
+          )}
+
+          {toast && !selectedStation && !placementMode && <div className="toast-banner">{toast}</div>}
         </main>
 
         <CommandConsole
@@ -1006,6 +1102,12 @@ export function GameShell({
           onClose={() => setActiveModal(null)}
           onClaim={(ctId) => {
             const res = claimContract(stateRef.current, ctId);
+            handleSimEvents(res.events);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onClaimAll={() => {
+            const res = claimAllContracts(stateRef.current);
             handleSimEvents(res.events);
             saveGameToStorage(stateRef.current);
             forceUiSync();

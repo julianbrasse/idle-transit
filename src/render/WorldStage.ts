@@ -101,7 +101,7 @@ interface Palette {
   waterGlint: number;
 }
 
-const DARK_PALETTE: Palette = {
+const VESPERA_DARK: Palette = {
   ocean: 0x060d17,
   oceanHex: '#060D17',
   oceanGrid: 0x0f2035,
@@ -157,7 +157,121 @@ const DARK_PALETTE: Palette = {
   waterGlint: 0x3c79b3,
 };
 
-const LIGHT_PALETTE: Palette = {
+// Aurelia Crossing — Warm Mediterranean Dusk / Venetian Lagoon
+const AURELIA_DARK: Palette = {
+  ocean: 0x071a21,
+  oceanHex: '#071A21',
+  oceanGrid: 0x0e2f38,
+  oceanShallow: 0x0e333a,
+  oceanRim: 0x20606b,
+  channelDash: 0x2e7b86,
+  landShadow: 0x070a0d,
+  land: 0x241d1a,
+  shoreStroke: 0x6f5847,
+  contourFill: 0x2e241f,
+  contourStroke: 0x4e3c31,
+  parkFill: 0x1e2e1d,
+  parkStroke: 0x3a5a32,
+  treeA: 0x2c4727,
+  treeB: 0x3e6234,
+  districtTints: {
+    core: { fill: 0x3a2a23, alpha: 0.72 },
+    market: { fill: 0x322620, alpha: 0.56 },
+    historic: { fill: 0x3e2a20, alpha: 0.68 },
+    industrial: { fill: 0x26201e, alpha: 0.58 },
+    residential: { fill: 0x29211c, alpha: 0.44 },
+    campus: { fill: 0x212c22, alpha: 0.48 },
+  },
+  coreGlow: 0xf59e0b,
+  roofHigh: 0x4d3429,
+  roofMid: 0x3d2a22,
+  roofLow: 0x30231e,
+  roofStroke: 0x6e4a38,
+  windowWarm: 0xfcd38d,
+  windowCool: 0x5eead4,
+  roadLocal: 0x332924,
+  roadAve: 0x473830,
+  roadArt: 0x5c473b,
+  roadDash: 0x9c7f67,
+  bridgeShadow: 0x040b0e,
+  bridgeDeck: 0x4e3e34,
+  bridgeRail: 0x967c65,
+  bridgeLight: 0xfbbf24,
+  districtLabel: '#D8B899',
+  districtStroke: '#120C0A',
+  stationPlate: 0x140f0d,
+  stationRingBg: 0x403129,
+  stationLabel: '#F3DFC8',
+  stationLabelHub: '#FBBF24',
+  stationLabelStroke: '#120C0A',
+  stationCountFill: '#FFF4E6',
+  lineCasing: 0x110c0a,
+  pierFill: 0x3a2e26,
+  pierStroke: 0x735b49,
+  vehicleBody: 0x1c1411,
+  carWarm: 0xfde68a,
+  carCool: 0x5eead4,
+  waterGlint: 0x3eb0b8,
+};
+
+// Montclair Basin — Swiss Glacial Sapphire & Alpine Granite
+const MONTCLAIR_DARK: Palette = {
+  ocean: 0x08192a,
+  oceanHex: '#08192A',
+  oceanGrid: 0x10304d,
+  oceanShallow: 0x103554,
+  oceanRim: 0x2f74a3,
+  channelDash: 0x4893c4,
+  landShadow: 0x040910,
+  land: 0x16202a,
+  shoreStroke: 0x54738c,
+  contourFill: 0x223242,
+  contourStroke: 0x4c6e8a,
+  parkFill: 0x102821,
+  parkStroke: 0x24594a,
+  treeA: 0x163d32,
+  treeB: 0x1f5645,
+  districtTints: {
+    core: { fill: 0x223244, alpha: 0.72 },
+    market: { fill: 0x1c2b3c, alpha: 0.56 },
+    historic: { fill: 0x213042, alpha: 0.66 },
+    industrial: { fill: 0x192533, alpha: 0.58 },
+    residential: { fill: 0x192634, alpha: 0.42 },
+    campus: { fill: 0x172b30, alpha: 0.48 },
+  },
+  coreGlow: 0x38bdf8,
+  roofHigh: 0x32475e,
+  roofMid: 0x26384a,
+  roofLow: 0x1d2d3d,
+  roofStroke: 0x4c6782,
+  windowWarm: 0xfde68a,
+  windowCool: 0xbae6fd,
+  roadLocal: 0x233344,
+  roadAve: 0x30455c,
+  roadArt: 0x3f5976,
+  roadDash: 0x7aa0c4,
+  bridgeShadow: 0x030812,
+  bridgeDeck: 0x354b62,
+  bridgeRail: 0x86aecf,
+  bridgeLight: 0xe0f2fe,
+  districtLabel: '#B7D5EB',
+  districtStroke: '#0A131C',
+  stationPlate: 0x0a141f,
+  stationRingBg: 0x2a4259,
+  stationLabel: '#E4F1FC',
+  stationLabelHub: '#38BDF8',
+  stationLabelStroke: '#0A131C',
+  stationCountFill: '#F0F9FF',
+  lineCasing: 0x08111b,
+  pierFill: 0x24364a,
+  pierStroke: 0x5c7f9e,
+  vehicleBody: 0x13202e,
+  carWarm: 0xfef08a,
+  carCool: 0x7dd3fc,
+  waterGlint: 0x67c1f5,
+};
+
+const VESPERA_LIGHT: Palette = {
   ocean: 0xbdd4e7,
   oceanHex: '#BDD4E7',
   oceanGrid: 0xacc5da,
@@ -211,6 +325,132 @@ const LIGHT_PALETTE: Palette = {
   carWarm: 0xd97706,
   carCool: 0x0284c7,
   waterGlint: 0xe6f2fc,
+};
+
+// Aurelia Crossing Light — Sunlit Italian Parchment Atlas
+const AURELIA_LIGHT: Palette = {
+  ocean: 0xaad5d6,
+  oceanHex: '#AAD5D6',
+  oceanGrid: 0x95c3c5,
+  oceanShallow: 0xc4e4e3,
+  oceanRim: 0x6aa7ab,
+  channelDash: 0x579296,
+  landShadow: 0x8d8274,
+  land: 0xf4ede1,
+  shoreStroke: 0xb29a7c,
+  contourFill: 0xebe0ce,
+  contourStroke: 0xd4c1a5,
+  parkFill: 0xcfdcc0,
+  parkStroke: 0x91ad79,
+  treeA: 0xa5c188,
+  treeB: 0x7fa361,
+  districtTints: {
+    core: { fill: 0xe8d4c1, alpha: 0.68 },
+    market: { fill: 0xece0cf, alpha: 0.58 },
+    historic: { fill: 0xe7cfc0, alpha: 0.68 },
+    industrial: { fill: 0xe0d8cf, alpha: 0.56 },
+    residential: { fill: 0xefe6d8, alpha: 0.44 },
+    campus: { fill: 0xdde4d3, alpha: 0.48 },
+  },
+  coreGlow: 0xd97706,
+  roofHigh: 0xd5a489,
+  roofMid: 0xdeb79f,
+  roofLow: 0xe5c8b5,
+  roofStroke: 0xb7876f,
+  windowWarm: 0xb45309,
+  windowCool: 0x0f766e,
+  roadLocal: 0xd7cbb9,
+  roadAve: 0xc4b199,
+  roadArt: 0xa89278,
+  roadDash: 0xfaf5ee,
+  bridgeShadow: 0x7c7b72,
+  bridgeDeck: 0x8f7761,
+  bridgeRail: 0x544335,
+  bridgeLight: 0xd97706,
+  districtLabel: '#5B4333',
+  districtStroke: '#F7F1E8',
+  stationPlate: 0xfffaf2,
+  stationRingBg: 0xd7c7b2,
+  stationLabel: '#2C1D15',
+  stationLabelHub: '#B45309',
+  stationLabelStroke: '#FAF5EE',
+  stationCountFill: '#241710',
+  lineCasing: 0xfffaf2,
+  pierFill: 0xd3c4ae,
+  pierStroke: 0x9c8669,
+  vehicleBody: 0x3b2a21,
+  carWarm: 0xb45309,
+  carCool: 0x0f766e,
+  waterGlint: 0xeaf8f7,
+};
+
+// Montclair Basin Light — Classic Swiss Federal Topo Map
+const MONTCLAIR_LIGHT: Palette = {
+  ocean: 0x9fc9ea,
+  oceanHex: '#9FC9EA',
+  oceanGrid: 0x8cb8db,
+  oceanShallow: 0xbde0f6,
+  oceanRim: 0x679dc7,
+  channelDash: 0x558ab5,
+  landShadow: 0x7c8e9e,
+  land: 0xf5f8fa,
+  shoreStroke: 0x7d99b0,
+  contourFill: 0xe5edf2,
+  contourStroke: 0xabc2d4,
+  parkFill: 0xbcdbc6,
+  parkStroke: 0x76ad8b,
+  treeA: 0x86bf9b,
+  treeB: 0x5ea379,
+  districtTints: {
+    core: { fill: 0xdbe6ef, alpha: 0.7 },
+    market: { fill: 0xe3ecf3, alpha: 0.56 },
+    historic: { fill: 0xe3e8ed, alpha: 0.62 },
+    industrial: { fill: 0xd9e1e8, alpha: 0.58 },
+    residential: { fill: 0xebf0f4, alpha: 0.42 },
+    campus: { fill: 0xd4e8e3, alpha: 0.48 },
+  },
+  coreGlow: 0x0284c7,
+  roofHigh: 0xc2d2e0,
+  roofMid: 0xcfdce8,
+  roofLow: 0xdce5ee,
+  roofStroke: 0x9ab0c4,
+  windowWarm: 0xd97706,
+  windowCool: 0x0369a1,
+  roadLocal: 0xcad6e0,
+  roadAve: 0xafc2d1,
+  roadArt: 0x8ba3b8,
+  roadDash: 0xffffff,
+  bridgeShadow: 0x708ca3,
+  bridgeDeck: 0x5d768c,
+  bridgeRail: 0x334759,
+  bridgeLight: 0x0284c7,
+  districtLabel: '#2D4963',
+  districtStroke: '#F8FBFC',
+  stationPlate: 0xffffff,
+  stationRingBg: 0xbecfd9,
+  stationLabel: '#102438',
+  stationLabelHub: '#0284C7',
+  stationLabelStroke: '#FFFFFF',
+  stationCountFill: '#0C1E30',
+  lineCasing: 0xffffff,
+  pierFill: 0xc4d3df,
+  pierStroke: 0x7893aa,
+  vehicleBody: 0x162b3d,
+  carWarm: 0xd97706,
+  carCool: 0x0369a1,
+  waterGlint: 0xeef7fe,
+};
+
+const DARK_PALETTES: Record<CityId, Palette> = {
+  'vespera-bay': VESPERA_DARK,
+  'aurelia-crossing': AURELIA_DARK,
+  'montclair-basin': MONTCLAIR_DARK,
+};
+
+const LIGHT_PALETTES: Record<CityId, Palette> = {
+  'vespera-bay': VESPERA_LIGHT,
+  'aurelia-crossing': AURELIA_LIGHT,
+  'montclair-basin': MONTCLAIR_LIGHT,
 };
 
 interface AmbientCar {
@@ -357,11 +597,13 @@ export class WorldStage {
   }
 
   private get palette(): Palette {
-    return this.theme === 'light' ? LIGHT_PALETTE : DARK_PALETTE;
+    const table = this.theme === 'light' ? LIGHT_PALETTES : DARK_PALETTES;
+    return (this.builtCityId && table[this.builtCityId]) || table['vespera-bay'];
   }
 
   async init(initialCityId: CityId, theme: ThemeMode = 'dark'): Promise<void> {
     this.theme = theme;
+    this.builtCityId = initialCityId;
     const rect = this.container.getBoundingClientRect();
     this.viewWidth = Math.max(200, Math.round(rect.width || 390));
     this.viewHeight = Math.max(160, Math.round(rect.height || 480));
@@ -425,6 +667,7 @@ export class WorldStage {
         for (const pair of this.stationBadges.values()) {
           pair.count.destroy();
           pair.label.destroy();
+          pair.orphanTag?.destroy();
         }
         this.stationBadges.clear();
       }
@@ -750,6 +993,9 @@ export class WorldStage {
     this.builtCityId = cityId;
     this.builtTheme = this.theme;
     const pal = this.palette;
+    if (this.mounted && this.app.renderer) {
+      this.app.renderer.background.color = pal.oceanHex;
+    }
 
     this.cartoLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.districtLabels = [];
@@ -873,14 +1119,87 @@ export class WorldStage {
       const maxX = Math.max(...xs);
       const minY = Math.min(...ys);
       const maxY = Math.max(...ys);
-      for (let i = 0; i < 38; i++) {
+      for (let i = 0; i < (cityId === 'montclair-basin' ? 48 : 38); i++) {
         const tx = minX + rand() * (maxX - minX);
         const ty = minY + rand() * (maxY - minY);
         if (pointInPolygon({ x: tx, y: ty }, park.polygon)) {
-          g.beginPath();
-          g.circle(tx, ty, 5 + rand() * 9);
-          g.fill({ color: i % 2 === 0 ? pal.treeA : pal.treeB, alpha: 0.8 });
+          if (cityId === 'montclair-basin') {
+            const s = 6 + rand() * 8;
+            g.beginPath();
+            g.poly([tx, ty - s * 1.2, tx - s * 0.85, ty + s * 0.7, tx + s * 0.85, ty + s * 0.7], true);
+            g.fill({ color: i % 2 === 0 ? pal.treeA : pal.treeB, alpha: 0.9 });
+            g.beginPath();
+            g.poly([tx, ty - s * 1.45, tx - s * 0.55, ty + s * 0.05, tx + s * 0.55, ty + s * 0.05], true);
+            g.fill({ color: this.theme === 'dark' ? 0x2d745f : 0x4e8f68, alpha: 0.85 });
+          } else {
+            g.beginPath();
+            g.circle(tx, ty, 5 + rand() * 9);
+            g.fill({ color: i % 2 === 0 ? pal.treeA : pal.treeB, alpha: 0.8 });
+          }
         }
+      }
+    }
+
+    // 8b. Biome-specific architectural & topographic landmarks
+    if (cityId === 'aurelia-crossing') {
+      // Historic octagonal/circular stone piazzas & terracotta courtyard accents
+      const piazzas = [
+        { x: 940, y: 790, r: 58 },
+        { x: 1220, y: 340, r: 42 },
+        { x: 1660, y: 1060, r: 44 },
+        { x: 460, y: 1040, r: 36 },
+      ];
+      for (const pz of piazzas) {
+        g.beginPath();
+        g.circle(pz.x, pz.y, pz.r);
+        g.fill({ color: this.theme === 'dark' ? 0x47352b : 0xe7d6c1, alpha: 0.9 });
+        g.stroke({ width: 2.5, color: this.theme === 'dark' ? 0xa17c5e : 0xb08a66, alpha: 0.85 });
+        g.beginPath();
+        g.circle(pz.x, pz.y, pz.r * 0.62);
+        g.stroke({ width: 1.5, color: pal.coreGlow, alpha: 0.38 });
+      }
+    } else if (cityId === 'montclair-basin') {
+      // High-altitude alpine ridge snowline accents & scattered slope conifers
+      for (const contour of def.elevationContours) {
+        g.beginPath();
+        g.poly(contour.flatMap((p) => [p.x, p.y]), true);
+        g.stroke({
+          width: 2.8,
+          color: this.theme === 'dark' ? 0x7ab4db : 0x679dc7,
+          alpha: 0.55,
+        });
+      }
+      const ridgePines = [
+        { x: 260, y: 180 }, { x: 320, y: 150 }, { x: 680, y: 160 }, { x: 740, y: 185 },
+        { x: 1760, y: 140 }, { x: 1840, y: 155 }, { x: 2150, y: 160 }, { x: 180, y: 1380 },
+        { x: 200, y: 1450 }, { x: 255, y: 1520 }, { x: 1820, y: 1620 }, { x: 1920, y: 1640 },
+      ];
+      for (const pt of ridgePines) {
+        for (let k = 0; k < 3; k++) {
+          const tx = pt.x + (rand() - 0.5) * 44;
+          const ty = pt.y + (rand() - 0.5) * 32;
+          const s = 7 + rand() * 5;
+          g.beginPath();
+          g.poly([tx, ty - s * 1.25, tx - s * 0.8, ty + s * 0.65, tx + s * 0.8, ty + s * 0.65], true);
+          g.fill({ color: pal.treeB, alpha: 0.85 });
+        }
+      }
+    } else {
+      // Vespera Bay harbor channel beacons & outer breakwater markers
+      const buoys = [
+        { x: 1290, y: 260, c: 0x10b981 },
+        { x: 1330, y: 470, c: 0xef4444 },
+        { x: 1245, y: 980, c: 0x10b981 },
+        { x: 1315, y: 1090, c: 0xef4444 },
+        { x: 890, y: 1460, c: 0xf59e0b },
+      ];
+      for (const b of buoys) {
+        g.beginPath();
+        g.circle(b.x, b.y, 9);
+        g.fill({ color: b.c, alpha: 0.22 });
+        g.beginPath();
+        g.circle(b.x, b.y, 3.6);
+        g.fill({ color: b.c, alpha: 0.92 });
       }
     }
 
@@ -1097,6 +1416,7 @@ export class WorldStage {
       for (const pair of this.stationBadges.values()) {
         pair.count.destroy();
         pair.label.destroy();
+        pair.orphanTag?.destroy();
       }
       this.stationBadges.clear();
       this.fitCamera(state.activeCityId, true);
@@ -1354,6 +1674,23 @@ export class WorldStage {
       const alphaScale = isFocused ? 1.0 : 0.28;
       const col = hexToNum(line.color);
       const congestedPulse = line.congested ? 0.55 + Math.sin(this.animTime * 8) * 0.25 : 0;
+      const crewRt = city.dispatchers.find((d) => d.assignedTargetId === line.id);
+      const crewBoosted = Boolean(crewRt && crewRt.activeRemainingSec > 0);
+      const crewPulse = crewRt ? 0.5 + Math.sin(this.animTime * 4.5) * 0.5 : 0;
+
+      // Subtle shimmering corridor aura for assigned Crew Managers
+      if (crewRt) {
+        g.beginPath();
+        g.moveTo(poly[0].x, poly[0].y);
+        for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x, poly[i].y);
+        g.stroke({
+          width: crewBoosted ? 30 : 24,
+          color: 0x10b981,
+          alpha: (crewBoosted ? 0.2 + crewPulse * 0.14 : 0.1 + crewPulse * 0.06) * alphaScale,
+          cap: 'round',
+          join: 'round',
+        });
+      }
 
       // Ambient glow
       g.beginPath();
@@ -1698,11 +2035,19 @@ export class WorldStage {
 
     if (st.isHub) {
       g.beginPath();
-      g.circle(st.pos.x, st.pos.y, r + 20 + pulse * 5);
-      g.fill({ color: pal.coreGlow, alpha: 0.1 });
+      g.circle(st.pos.x, st.pos.y, r + 22 + pulse * 5);
+      g.fill({ color: pal.coreGlow, alpha: 0.11 });
       g.beginPath();
-      g.circle(st.pos.x, st.pos.y, r + 9);
-      g.stroke({ width: 2.2, color: pal.shoreStroke, alpha: 0.9 });
+      g.circle(st.pos.x, st.pos.y, r + 10);
+      g.stroke({ width: 2.6, color: pal.coreGlow, alpha: 0.72 });
+      // Compass crown cardinal ticks
+      g.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const ang = (i * Math.PI) / 2;
+        g.moveTo(st.pos.x + Math.cos(ang) * (r + 10), st.pos.y + Math.sin(ang) * (r + 10));
+        g.lineTo(st.pos.x + Math.cos(ang) * (r + 20), st.pos.y + Math.sin(ang) * (r + 20));
+      }
+      g.stroke({ width: 2.8, color: pal.coreGlow, alpha: 0.85, cap: 'round' });
     } else if (st.crisisActive) {
       g.beginPath();
       g.circle(st.pos.x, st.pos.y, r + 40 + pulse * 14);
@@ -1809,7 +2154,9 @@ export class WorldStage {
       this.stationBadges.set(st.id, pair);
     }
 
-    pair.count.text = st.isHub ? `${Math.round(city.hubQueue)}` : `${Math.round(st.queue)}`;
+    const qVal = st.isHub ? Math.round(city.hubQueue) : Math.round(st.queue);
+    pair.count.text = `${qVal}`;
+    pair.count.style.fontSize = qVal >= 1000 ? (st.isHub ? 17 : 15) : qVal >= 100 ? (st.isHub ? 20 : 17) : st.isHub ? 24 : 21;
     pair.count.style.fill = st.crisisActive ? '#EF4444' : pal.stationCountFill;
     pair.count.position.set(st.pos.x, st.pos.y);
 

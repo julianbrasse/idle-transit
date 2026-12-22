@@ -6,9 +6,18 @@ interface ContractsModalProps {
   city: CityState;
   onClose: () => void;
   onClaim: (contractId: string) => void;
+  onClaimAll: () => void;
 }
 
-export function ContractsModal({ city, onClose, onClaim }: ContractsModalProps) {
+export function ContractsModal({ city, onClose, onClaim, onClaimAll }: ContractsModalProps) {
+  const readyCount = city.contracts.filter((c) => c.completed && !c.claimed).length;
+  const totalReadyCash = city.contracts
+    .filter((c) => c.completed && !c.claimed)
+    .reduce((sum, c) => sum + c.rewardCash, 0);
+  const totalReadyBp = city.contracts
+    .filter((c) => c.completed && !c.claimed)
+    .reduce((sum, c) => sum + c.rewardBlueprints, 0);
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
@@ -29,9 +38,26 @@ export function ContractsModal({ city, onClose, onClaim }: ContractsModalProps) 
         </div>
 
         <div className="modal-body">
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            Complete municipal charters to earn instant operating cash and permanent Masterplan Blueprints ({city.contractsCompletedCount} claimed here).
+          <div className="panel-row" style={{ gap: 8, alignItems: 'center' }}>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', flex: 1 }}>
+              Complete municipal charters to earn instant operating cash and permanent Masterplan Blueprints.
+            </div>
+            <span className="pill-badge mono" style={{ flexShrink: 0 }}>
+              {city.contractsCompletedCount} done
+            </span>
           </div>
+
+          {readyCount >= 2 && (
+            <button
+              id="claim-all-contracts-btn"
+              type="button"
+              className="btn-amber btn-sm"
+              onClick={onClaimAll}
+            >
+              <IconCheck size={14} />
+              Claim All {readyCount} (+{formatMoney(totalReadyCash)} · +{totalReadyBp} BP)
+            </button>
+          )}
 
           {city.contracts.map((ct) => {
             const pct = Math.min(100, Math.round((ct.progress / Math.max(1, ct.target)) * 100));

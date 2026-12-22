@@ -5,6 +5,7 @@ import {
 import { CITY_LIST } from '../sim/cities';
 import { formatMoney, formatRate } from '../sim/engine';
 import type { CityId, GameState } from '../sim/types';
+import { CityMiniMap } from './CityMiniMap';
 import { IconCity, IconClose } from './Icons';
 
 interface CitiesModalProps {
@@ -49,6 +50,7 @@ export function CitiesModal({
           {CITY_LIST.map((def) => {
             const c = state.cities[def.id];
             const isActive = def.id === state.activeCityId;
+            const activeCrew = c.dispatchers.filter((d) => Boolean(d.assignedTargetId)).length;
             const canGrantFromActive =
               !isActive &&
               !c.seedGrantReceived &&
@@ -58,13 +60,25 @@ export function CitiesModal({
               <div
                 key={def.id}
                 className="panel-block"
-                style={isActive ? { borderColor: 'var(--signal-cyan)' } : undefined}
+                style={{
+                  padding: 10,
+                  borderColor: isActive ? 'var(--signal-cyan)' : undefined,
+                }}
               >
-                <div className="panel-row">
+                <div className="city-modal-preview">
+                  <CityMiniMap
+                    cityId={def.id}
+                    className="city-modal-minimap"
+                    preserveAspectRatio="xMidYMid meet"
+                  />
+                  <span className="city-modal-tier mono">T{c.charterTier ?? 0}</span>
+                </div>
+
+                <div className="panel-row" style={{ marginTop: 4 }}>
                   <div>
                     <div style={{ fontWeight: 800, fontSize: 15 }}>{def.name}</div>
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                      {def.regionLabel} · {c.stations.length} stations · {c.vehicles.length} units
+                      {def.regionLabel}
                     </div>
                   </div>
                   <div style={{ textAlign: 'right' }}>
@@ -77,12 +91,12 @@ export function CitiesModal({
                   </div>
                 </div>
 
-                <div className="panel-row" style={{ fontSize: 12 }}>
+                <div className="panel-row" style={{ fontSize: 11, flexWrap: 'wrap', gap: 6 }}>
                   <span className="mono" style={{ color: 'var(--text-secondary)' }}>
-                    Local Morale: <strong style={{ color: c.morale < 50 ? 'var(--signal-crimson)' : 'var(--signal-emerald)' }}>{Math.round(c.morale)}%</strong>
+                    {c.stations.length} stops · {c.vehicles.length} units · {c.unlockedModes.length} {c.unlockedModes.length === 1 ? 'mode' : 'modes'}{activeCrew > 0 ? ` · ${activeCrew} crew` : ''}
                   </span>
                   <span className="mono" style={{ color: 'var(--text-muted)' }}>
-                    {Math.round(c.lifetimeRiders).toLocaleString()} riders
+                    Morale <strong style={{ color: c.morale < 50 ? 'var(--signal-crimson)' : 'var(--signal-emerald)' }}>{Math.round(c.morale)}%</strong> · {Math.round(c.lifetimeRiders).toLocaleString()} riders
                   </span>
                 </div>
 

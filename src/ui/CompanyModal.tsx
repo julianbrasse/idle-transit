@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ACHIEVEMENTS, MASTERPLAN_UPGRADES, getMasterplanCost } from '../sim/catalog';
 import { getCityDef } from '../sim/cities';
 import {
@@ -14,12 +14,14 @@ import {
   IconAnalytics,
   IconClose,
   IconCompany,
+  IconDownload,
   IconEmblem,
   IconMoon,
   IconPrestige,
   IconResearch,
   IconSun,
   IconTrophy,
+  IconUpload,
 } from './Icons';
 
 interface CompanyModalProps {
@@ -68,6 +70,7 @@ export function CompanyModal({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmPrestige, setConfirmPrestige] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const busiestStation = city.stations
     .filter((s) => !s.isHub)
@@ -76,6 +79,48 @@ export function CompanyModal({
   const topLine = topLineEntry ? city.lines.find((l) => l.id === topLineEntry[0]) : city.lines[0];
   const prestigeReady = canPrestigeCity(city);
   const prestigeBp = getPrestigeBlueprintReward(city);
+
+  const handleExportFile = () => {
+    const json = serializeGameState(state);
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yy = String(now.getFullYear()).slice(-2);
+    const filename = `idletransit_backup_${dd}${mm}${yy}.json`;
+    try {
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setFeedback(`Downloaded ${filename}.`);
+    } catch {
+      setImportText(json);
+      setFeedback('Could not start download — JSON placed below to copy.');
+    }
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseGameState(text.trim());
+      if (!parsed || !parsed.company) {
+        setFeedback(`Invalid Idle Transit save file (${file.name}).`);
+        return;
+      }
+      onImportSave(parsed);
+      setFeedback(`Restored ${parsed.company.name} from ${file.name}.`);
+    } catch {
+      setFeedback(`Failed to read ${file.name}.`);
+    }
+  };
 
   const handleCopyExport = async () => {
     const json = serializeGameState(state);
@@ -363,18 +408,48 @@ export function CompanyModal({
 
           <div className="panel-block">
             <div className="section-label">Offline Save Backup</div>
+            <input
+              ref={fileInputRef}
+              id="import-save-file-input"
+              type="file"
+              accept=".json,application/json"
+              style={{ display: 'none' }}
+              onChange={handleImportFile}
+            />
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                id="export-save-file-btn"
+                type="button"
+                className="btn-primary btn-sm"
+                style={{ flex: 1 }}
+                onClick={handleExportFile}
+              >
+                <IconDownload size={14} />
+                Export File
+              </button>
+              <button
+                id="import-save-file-btn"
+                type="button"
+                className="btn-secondary btn-sm"
+                style={{ flex: 1 }}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <IconUpload size={14} />
+                Import File
+              </button>
+            </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="btn-secondary btn-sm" style={{ flex: 1 }} onClick={handleCopyExport}>
-                Export Save JSON
+                Copy JSON
               </button>
               <button type="button" className="btn-secondary btn-sm" style={{ flex: 1 }} onClick={handleImport}>
-                Import Save
+                Import Pasted JSON
               </button>
             </div>
             <textarea
               className="text-input"
               style={{ height: 64, padding: 8, fontSize: 12, fontFamily: 'var(--font-mono)', resize: 'none' }}
-              placeholder="Paste exported JSON save here to restore..."
+              placeholder="Or paste exported JSON save here to restore..."
               value={importText}
               onChange={(e) => setImportText(e.target.value)}
             />

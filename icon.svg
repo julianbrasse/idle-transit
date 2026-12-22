@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <radialGradient id="g" cx="50%" cy="45%" r="58%">
+      <stop offset="0%" stop-color="#132A45"/>
+      <stop offset="100%" stop-color="#07101C"/>
+    </radialGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#g)"/>
+  <ellipse cx="64" cy="64" rx="46" ry="22" transform="rotate(-32 64 64)" fill="none" stroke="#F59E0B" stroke-width="6.5"/>
+  <ellipse cx="64" cy="64" rx="46" ry="22" transform="rotate(-32 64 64)" fill="none" stroke="#22D3EE" stroke-width="6.5" stroke-dasharray="110 200" stroke-dashoffset="-15"/>
+  <circle cx="64" cy="64" r="29" fill="#0B1829" stroke="#22D3EE" stroke-width="5.5"/>
+  <circle cx="64" cy="64" r="25" fill="none" stroke="#E8F4FA" stroke-width="2.5"/>
+  <!-- Minimalist express tram front silhouette -->
+  <path d="M51 50 C51 44 56 41 64 41 C72 41 77 44 77 50 L79 72 C79 76 76 78 72 78 H56 C52 78 49 76 49 72 Z" fill="#F0F6FC"/>
+  <path d="M54 51 C54 48 58 46 64 46 C70 46 74 48 74 51 L75 61 H53 Z" fill="#13253B"/>
+  <circle cx="56" cy="70" r="2.6" fill="#22D3EE"/>
+  <circle cx="72" cy="70" r="2.6" fill="#22D3EE"/>
+  <path d="M55 83 L59 78 M73 83 L69 78" stroke="#8EA4C0" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

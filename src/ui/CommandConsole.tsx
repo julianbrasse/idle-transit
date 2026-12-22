@@ -373,10 +373,26 @@ export function CommandConsole({
         id="surge-dispatch-btn"
         type="button"
         className={`surge-bar ${city.surgeHolding ? 'holding' : ''}`}
-        onPointerDown={onSurgeDown}
-        onPointerUp={onSurgeUp}
+        onPointerDown={(e) => {
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore capture errors on synthetic events
+          }
+          onSurgeDown();
+        }}
+        onPointerUp={(e) => {
+          try {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            }
+          } catch {
+            // Ignore
+          }
+          onSurgeUp();
+        }}
         onPointerCancel={onSurgeUp}
-        onPointerLeave={onSurgeUp}
+        onLostPointerCapture={onSurgeUp}
         onContextMenu={(e) => e.preventDefault()}
       >
         <div
@@ -386,7 +402,7 @@ export function CommandConsole({
         <div className="surge-content">
           <span className="surge-left">
             <IconBolt size={16} strokeWidth={2.5} />
-            Hold to Dispatch
+            {city.surgeHolding ? 'Boosting Fleet...' : 'Hold to Boost'}
           </span>
           <span className="surge-mult">{city.surgeMultiplier.toFixed(1)}x</span>
         </div>

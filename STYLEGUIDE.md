@@ -146,3 +146,12 @@ When placing a station, the bottom Command Console gracefully compresses into a 
 - **Rounded-Corner Parallel Lines & New Mode Silhouettes:** `roundPolylineCorners` fillets every parallel lane bend smoothly. Cable Cars render twin aerial steel cables, pylons, and hanging cabins; Commuter Rail draws emerald dual rails with ballast ties and 3-car consists; High-Speed Rail renders an electric-sky speed stripe and tapered bullet express.
 - **Live Feedback & Wayfinding:** Place Mode displays radial district demand heatmap halos and line selector chips; boarding stations emit micro commuter particles into arriving vehicles; subtle ambient Rush/Night tinting stays `<= 0.08` alpha to keep map readability sharp.
 - **HUD Additions:** Toggleable interactive SVG overview **Mini-Map** with viewport rectangle and click-to-pan; camera-jump crisis and breakdown alert actions; compact Rush Hour clock pill in the TopBar; interactive Civic Event cards in Gazette; SVG sparkline in HQ Analytics; skippable 3-step onboarding hint pill.
+
+---
+
+## 11. v5 Elevated Maglev, Playable Frame & Live Crowd Heatmap
+
+- **Elevated Maglev (`X1`):** Casts a soft viaduct drop shadow, concrete circular piers, twin glowing `#E879F9` levitation rails, and a tapered floating aero-nose fuselage gliding cleanly over streets and water.
+- **Playable Border Vignette:** Outside `playBounds`, a restrained shaded vignette and crisp dashed cyan border communicate buildable limits without cutting the scenic backdrop into a rectangle.
+- **Live Crowd & Demand Heatmap:** Toggleable `#heatmap-toggle-btn` renders vivid teal/amber/coral radial glows weighted by both uncovered districts and live station queue fill.
+- **Orphan & Crew Visibility:** Unserved non-hub stations show a pulsing amber `NO LINE` tag above their rim; assigned/active Crew Managers appear as sleek clickable HUD pills beside route badges.

@@ -1,4 +1,4 @@
-export type TransitMode = 'bus' | 'tram' | 'cable' | 'ferry' | 'metro' | 'rail' | 'hsr';
+export type TransitMode = 'bus' | 'tram' | 'cable' | 'ferry' | 'metro' | 'rail' | 'hsr' | 'maglev';
 
 export type FareClass = 'economy' | 'standard' | 'executive';
 
@@ -20,7 +20,9 @@ export type MasterplanUpgradeId =
   | 'hub-clearing'
   | 'civic-charter'
   | 'drone-radar'
-  | 'night-shift';
+  | 'night-shift'
+  | 'interchange-flow'
+  | 'express-routing';
 
 export interface Vec2 {
   x: number;
@@ -118,6 +120,7 @@ export interface DispatcherDef {
   name: string;
   title: string;
   description: string;
+  passiveLabel: string;
   durationSec: number;
   cooldownSec: number;
   effectKind: 'fleet-surge' | 'hub-lockdown' | 'fleet-repair-shield' | 'fare-audit';
@@ -206,6 +209,7 @@ export interface CityDef {
   ];
   railStarterStop?: { name: string; districtId: string; pos: Vec2 };
   hsrStarterStop?: { name: string; districtId: string; pos: Vec2 };
+  maglevStarterStop?: { name: string; districtId: string; pos: Vec2 };
   waterDecorPaths: Vec2[][];
   pierRects?: Array<{ x: number; y: number; w: number; h: number; angle: number }>;
   seed: number;
@@ -232,6 +236,7 @@ export interface StationState {
   buildCostPaid: number;
   isDock?: boolean;
   isMetroPortal?: boolean;
+  customNamed?: boolean;
 }
 
 export interface VehicleState {
@@ -251,6 +256,12 @@ export interface VehicleState {
   angle: number;
   lastBoardedCount: number;
   lastBoardedTick: number;
+}
+
+export interface LineUpgrades {
+  speed: number;
+  capacity: number;
+  dwell: number;
 }
 
 export interface TransitLineState {
@@ -273,6 +284,7 @@ export interface TransitLineState {
   offsetSegmentLengths: number[];
   offsetTotalLength: number;
   congested: boolean;
+  upgrades: LineUpgrades;
 }
 
 export interface DroneState {
@@ -291,6 +303,7 @@ export interface DispatcherRuntime {
   id: DispatcherDef['id'];
   activeRemainingSec: number;
   cooldownRemainingSec: number;
+  assignedTargetId?: string | null; // 'hub' or a lineId
 }
 
 export interface GazetteArticle {
@@ -364,6 +377,7 @@ export interface CityState {
   gazette: GazetteArticle[];
   gazetteEdition: number;
   lastCrisisHeadlineAtMs: number;
+  lastDroneGazetteAtSec?: number;
   lastSafeBackgroundCashPerSec: number;
   telemetry: CityTelemetry;
   nextEntitySeq: number;
@@ -386,7 +400,7 @@ export interface CompanyState {
 }
 
 export interface GameState {
-  schemaVersion: 4;
+  schemaVersion: 5;
   company: CompanyState | null;
   activeCityId: CityId;
   cities: Record<CityId, CityState>;

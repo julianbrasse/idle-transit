@@ -4,8 +4,8 @@ import { createEmptyAnalytics, createInitialCityState, recomputeCityTelemetry } 
 import { buildCorridorPath, computeParallelLineOffsets } from './placement';
 import type { CityId, EmblemId, GameState, Vec2 } from './types';
 
-export const SAVE_STORAGE_KEY = 'idle-transit.save.v4';
-const LEGACY_STORAGE_KEYS = ['idle-transit.save.v3'];
+export const SAVE_STORAGE_KEY = 'idle-transit.save.v5';
+const LEGACY_STORAGE_KEYS = ['idle-transit.save.v4', 'idle-transit.save.v3'];
 
 const VALID_EMBLEMS: EmblemId[] = ['compass', 'tram', 'anchor', 'crown', 'flame', 'navigation'];
 const VALID_CITY_IDS: CityId[] = ['vespera-bay', 'aurelia-crossing', 'montclair-basin'];
@@ -18,7 +18,7 @@ export function parseGameState(raw: string): GameState | null {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown> & Partial<GameState>;
     const ver = Number(parsed?.schemaVersion);
-    if (!parsed || (ver !== 4 && ver !== 3 && ver !== 2 && ver !== 1)) {
+    if (!parsed || (ver !== 5 && ver !== 4 && ver !== 3 && ver !== 2 && ver !== 1)) {
       return null;
     }
     if (!parsed.cities || !parsed.cities['vespera-bay'] || !parsed.cities['aurelia-crossing']) {
@@ -70,9 +70,21 @@ export function parseGameState(raw: string): GameState | null {
       if (!c.analytics) c.analytics = createEmptyAnalytics();
       if (!Array.isArray(c.dispatchers)) c.dispatchers = [];
       for (const dd of DISPATCHERS) {
-        if (!c.dispatchers.some((rt) => rt.id === dd.id)) {
-          c.dispatchers.push({ id: dd.id, activeRemainingSec: 0, cooldownRemainingSec: 0 });
+        const existing = c.dispatchers.find((rt) => rt.id === dd.id);
+        if (!existing) {
+          c.dispatchers.push({
+            id: dd.id,
+            activeRemainingSec: 0,
+            cooldownRemainingSec: 0,
+            assignedTargetId: null,
+          });
+        } else if (existing.assignedTargetId === undefined) {
+          existing.assignedTargetId = null;
         }
+      }
+      // Gently clamp runaway legacy unbounded hubQueue back to soft cap (2.5x hubCapacity)
+      if (typeof c.hubCapacity === 'number' && c.hubCapacity > 0 && typeof c.hubQueue === 'number') {
+        c.hubQueue = Math.min(c.hubCapacity * 2.5, Math.max(0, c.hubQueue));
       }
       for (const s of c.stations) {
         if (typeof s.buildCostPaid !== 'number') s.buildCostPaid = 220;
@@ -83,6 +95,7 @@ export function parseGameState(raw: string): GameState | null {
         if (typeof l.loadFactor !== 'number') l.loadFactor = 0.4;
         if (!l.segmentWaypoints) l.segmentWaypoints = {};
         if (!Array.isArray(l.edgeKeys)) l.edgeKeys = [];
+        if (!l.upgrades) l.upgrades = { speed: 0, capacity: 0, dwell: 0 };
         const stops = l.stopIds
           .map((id) => c.stations.find((s) => s.id === id)?.pos)
           .filter((p): p is Vec2 => Boolean(p));
@@ -102,7 +115,7 @@ export function parseGameState(raw: string): GameState | null {
       recomputeCityTelemetry(c, parsed.company ?? null);
     }
 
-    parsed.schemaVersion = 4;
+    parsed.schemaVersion = 5;
     return parsed as GameState;
   } catch {
     return null;

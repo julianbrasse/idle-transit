@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { sfx } from '../audio/sfx';
 import { WorldStage } from '../render/WorldStage';
-import { getVariantById } from '../sim/catalog';
+import { DISPATCHERS, getVariantById } from '../sim/catalog';
 import { getCityDef } from '../sim/cities';
 import {
   addStationToLine,
   advanceOnboarding,
+  assignDispatcher,
   boostStationPlatform,
   buyMasterplanUpgrade,
   buyVehicle,
@@ -39,6 +40,7 @@ import {
   triggerCharterPrestige,
   triggerDispatcher,
   unlockMode,
+  upgradeLine,
   upgradeStage,
   type SimEvent,
 } from '../sim/engine';
@@ -61,6 +63,7 @@ import { GazetteModal } from './GazetteModal';
 import {
   IconChevronRight,
   IconClose,
+  IconHeatmap,
   IconMiniMap,
   IconMinus,
   IconPlus,
@@ -105,6 +108,7 @@ export function GameShell({
   const [placementEval, setPlacementEval] = useState<PlacementEvaluation | null>(null);
   const [routeEditLineId, setRouteEditLineId] = useState<string | null>(null);
   const [showMiniMap, setShowMiniMap] = useState(false);
+  const [showHeatmap, setShowHeatmap] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const placementLineIdRef = useRef<string | undefined>(undefined);
@@ -607,6 +611,30 @@ export function GameShell({
                 2x Fares {Math.ceil(city.goldenBoostRemainingSec)}s
               </div>
             )}
+            {city.dispatchers
+              .filter((d) => d.activeRemainingSec > 0 || d.assignedTargetId)
+              .map((dr) => {
+                const def = DISPATCHERS.find((x) => x.id === dr.id);
+                if (!def) return null;
+                const active = dr.activeRemainingSec > 0;
+                const targetLabel =
+                  dr.assignedTargetId === 'hub'
+                    ? 'HUB'
+                    : city.lines.find((l) => l.id === dr.assignedTargetId)?.code ?? '';
+                return (
+                  <button
+                    key={dr.id}
+                    type="button"
+                    className={`crew-hud-chip mono ${active ? 'active' : ''}`}
+                    onClick={() => setActiveModal('dispatchers')}
+                    title={`${def.name} — tap to manage Crew`}
+                  >
+                    {def.name.split(' ')[0]}
+                    {targetLabel ? ` @${targetLabel}` : ''}
+                    {active ? ` ${Math.ceil(dr.activeRemainingSec)}s` : ''}
+                  </button>
+                );
+              })}
             {city.telemetry.crisisStationCount > 0 && (
               <button
                 type="button"
@@ -649,6 +677,23 @@ export function GameShell({
               aria-label="Recenter map"
             >
               <IconRecenter size={16} />
+            </button>
+            <button
+              id="heatmap-toggle-btn"
+              type="button"
+              className={`map-ctrl-btn ${showHeatmap ? 'active-heat' : ''}`}
+              onClick={() => {
+                sfx.playClick();
+                setShowHeatmap((prev) => {
+                  const next = !prev;
+                  stageRef.current?.setHeatmapEnabled(next);
+                  return next;
+                });
+              }}
+              aria-label={showHeatmap ? 'Hide crowd heatmap' : 'Show crowd heatmap'}
+              title="Toggle live crowd & demand heatmap"
+            >
+              <IconHeatmap size={16} />
             </button>
             <button
               id="minimap-toggle-btn"
@@ -883,6 +928,13 @@ export function GameShell({
             saveGameToStorage(stateRef.current);
             forceUiSync();
           }}
+          onUpgradeLine={(lineId, kind) => {
+            const res = upgradeLine(stateRef.current, lineId, kind);
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
           onSelectVariant={(lineId, variantId) => {
             const res = setLineVariant(stateRef.current, lineId, variantId);
             handleSimEvents(res.events);
@@ -966,6 +1018,13 @@ export function GameShell({
           onClose={() => setActiveModal(null)}
           onTrigger={(id) => {
             const res = triggerDispatcher(stateRef.current, id);
+            handleSimEvents(res.events);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onAssign={(id, targetId) => {
+            const res = assignDispatcher(stateRef.current, id, targetId);
+            sfx.playClick();
             handleSimEvents(res.events);
             saveGameToStorage(stateRef.current);
             forceUiSync();

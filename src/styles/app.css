@@ -290,15 +290,24 @@ button:disabled {
 .map-badges-floating {
   position: absolute;
   left: 8px;
+  right: 8px;
   top: 8px;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
   gap: 5px;
-  max-width: calc(100% - 58px);
+  padding-bottom: 4px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
   z-index: 9;
 }
 
+.map-badges-floating::-webkit-scrollbar {
+  display: none;
+}
+
 .route-hud-pill {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -372,6 +381,8 @@ button:disabled {
 }
 
 .crisis-banner-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -387,6 +398,8 @@ button:disabled {
 }
 
 .boost-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1842,4 +1855,122 @@ button:disabled {
     max-width: none;
     border-radius: 14px;
   }
+}
+
+/* =========================================================
+   V5 ADDITIONS: LINE UPGRADES, CREW MANAGERS, HEATMAP, BOOST
+   ========================================================= */
+.surge-bar {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.map-ctrl-btn.active-heat {
+  background: var(--signal-amber-soft);
+  border-color: var(--signal-amber);
+  color: var(--signal-amber);
+}
+
+.crew-hud-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--surface-console);
+  border: 1.5px solid var(--signal-emerald);
+  color: var(--signal-emerald);
+  font-size: 11px;
+  font-weight: 800;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+@media (min-width: 900px) {
+  .map-badges-floating {
+    right: auto;
+    max-width: calc(100% - 62px);
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+}
+
+.crew-hud-chip.active {
+  border-color: var(--signal-cyan);
+  background: var(--signal-cyan-soft);
+  color: var(--signal-cyan);
+}
+
+.crew-assign-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.line-upgrade-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.line-upg-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 7px;
+  background: var(--surface-well);
+  border: 1.5px solid var(--border-steel);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  text-align: left;
+  box-shadow: 0 2px 0 var(--bevel-card);
+  transition: transform 80ms var(--ease-ui), border-color 120ms;
+}
+
+.line-upg-btn.ready {
+  border-color: var(--signal-emerald);
+  background: rgba(16, 185, 129, 0.12);
+  color: var(--text-primary);
+}
+
+.line-upg-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.line-upg-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.line-upg-perk {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.line-upg-cost {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--signal-emerald);
+}
+
+.line-upg-btn:disabled .line-upg-cost {
+  color: var(--text-muted);
+}
+
+.orphan-warning-box {
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--signal-amber-soft);
+  border: 1px solid var(--signal-amber);
+  color: var(--signal-amber);
+  font-size: 12px;
+  font-weight: 800;
 }

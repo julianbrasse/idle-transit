@@ -280,6 +280,8 @@ export class WorldStage {
   private cartoLayer: Container;
   private waterShimmerLayer: Graphics;
   private ambientLayer: Graphics;
+  private boundsLayer: Graphics;
+  private heatmapLayer: Graphics;
   private linesLayer: Graphics;
   private routeEditLayer: Graphics;
   private placementLayer: Graphics;
@@ -289,7 +291,7 @@ export class WorldStage {
   private dronesLayer: Graphics;
   private timeTintLayer: Graphics;
   private popupLayer: Container;
-  private stationBadges = new Map<string, { count: Text; label: Text }>();
+  private stationBadges = new Map<string, { count: Text; label: Text; orphanTag?: Text }>();
   private districtLabels: Array<{ text: Text; pos: Vec2 }> = [];
   private lastVehicleBoardTick = new Map<string, number>();
 
@@ -318,6 +320,7 @@ export class WorldStage {
   private viewHeight = 480;
 
   private placementMode = false;
+  private heatmapEnabled = false;
   private placementEval: PlacementEvaluation | null = null;
   private routeEditLineId: string | null = null;
   private activePointers = new Map<number, { x: number; y: number }>();
@@ -340,6 +343,8 @@ export class WorldStage {
     this.cartoLayer = new Container();
     this.waterShimmerLayer = new Graphics();
     this.ambientLayer = new Graphics();
+    this.boundsLayer = new Graphics();
+    this.heatmapLayer = new Graphics();
     this.linesLayer = new Graphics();
     this.routeEditLayer = new Graphics();
     this.placementLayer = new Graphics();
@@ -387,6 +392,8 @@ export class WorldStage {
       this.cartoLayer,
       this.waterShimmerLayer,
       this.ambientLayer,
+      this.boundsLayer,
+      this.heatmapLayer,
       this.linesLayer,
       this.routeEditLayer,
       this.effectsLayer,
@@ -480,6 +487,10 @@ export class WorldStage {
       // Gently pull back slightly so user can explore more districts while placing
       this.targetZoom = Math.max(0.26, Math.min(this.targetZoom, 0.48));
     }
+  }
+
+  public setHeatmapEnabled(active: boolean): void {
+    this.heatmapEnabled = active;
   }
 
   public spawnPopup(worldPos: Vec2, label: string, colorHex: string): void {
@@ -1141,6 +1152,8 @@ export class WorldStage {
 
     this.renderWaterShimmer();
     this.renderAmbientWorld(dtSec);
+    this.renderPlayBoundsFrame(city);
+    this.renderHeatmap(city);
     this.renderCorridors(city);
     this.renderRouteEditHandles(city);
     this.renderEffects(dtSec);
@@ -1150,6 +1163,88 @@ export class WorldStage {
     this.renderDrones(city);
     this.renderPopups(dtSec);
     this.renderTimeTint(city);
+  }
+
+  private renderPlayBoundsFrame(city: CityState): void {
+    const g = this.boundsLayer;
+    g.clear();
+    const def = getCityDef(city.cityId);
+    const b = def.playBounds;
+    const outer = 1600;
+    const vigColor = this.theme === 'dark' ? 0x02060c : 0x64748b;
+    const vigAlpha = this.placementMode ? (this.theme === 'dark' ? 0.56 : 0.3) : this.theme === 'dark' ? 0.34 : 0.16;
+
+    // Subtle shaded border frame outside buildable playBounds so the endless map stays scenic
+    // while players instantly see the playable city boundary.
+    g.rect(b.minX - outer, b.minY - outer, b.maxX - b.minX + outer * 2, outer).fill({ color: vigColor, alpha: vigAlpha });
+    g.rect(b.minX - outer, b.maxY, b.maxX - b.minX + outer * 2, outer).fill({ color: vigColor, alpha: vigAlpha });
+    g.rect(b.minX - outer, b.minY, outer, b.maxY - b.minY).fill({ color: vigColor, alpha: vigAlpha });
+    g.rect(b.maxX, b.minY, outer, b.maxY - b.minY).fill({ color: vigColor, alpha: vigAlpha });
+
+    const borderColor = this.placementMode ? 0x22d3ee : this.theme === 'dark' ? 0x38bdf8 : 0x1e40af;
+    const borderAlpha = this.placementMode ? 0.72 : 0.34;
+    const dashLen = 28;
+    const gapLen = 20;
+    const drawDashedEdge = (x0: number, y0: number, x1: number, y1: number) => {
+      const len = Math.hypot(x1 - x0, y1 - y0);
+      const steps = Math.max(1, Math.floor(len / (dashLen + gapLen)));
+      g.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const s0 = (i * (dashLen + gapLen)) / len;
+        const s1 = Math.min(1, s0 + dashLen / len);
+        if (s0 >= 1) break;
+        g.moveTo(x0 + (x1 - x0) * s0, y0 + (y1 - y0) * s0);
+        g.lineTo(x0 + (x1 - x0) * s1, y0 + (y1 - y0) * s1);
+      }
+      g.stroke({ width: this.placementMode ? 3.5 : 2.2, color: borderColor, alpha: borderAlpha, cap: 'round' });
+    };
+    drawDashedEdge(b.minX, b.minY, b.maxX, b.minY);
+    drawDashedEdge(b.maxX, b.minY, b.maxX, b.maxY);
+    drawDashedEdge(b.maxX, b.maxY, b.minX, b.maxY);
+    drawDashedEdge(b.minX, b.maxY, b.minX, b.minY);
+  }
+
+  private renderHeatmap(city: CityState): void {
+    const g = this.heatmapLayer;
+    g.clear();
+    if (!this.heatmapEnabled && !this.placementMode) return;
+
+    const def = getCityDef(city.cityId);
+    const pulse = 1 + Math.sin(this.animTime * 2.8) * 0.05;
+    const vivid = this.heatmapEnabled ? 1.0 : 0.72;
+    const ignoringId = this.placementEval?.relocateStationId;
+
+    // 1. District base demand halos (stronger when uncovered!)
+    for (const d of def.districts) {
+      const covered = city.stations.some((s) => s.id !== ignoringId && dist(s.pos, d.labelPos) < 245);
+      const intensity = Math.max(0.35, Math.min(1, (d.demandDensity - 0.75) / 0.95));
+      const color = covered ? 0x0ea5e9 : intensity > 0.65 ? 0xf59e0b : 0x22d3ee;
+      const baseR = (covered ? 150 : 215) * pulse;
+      g.beginPath();
+      g.circle(d.labelPos.x, d.labelPos.y, baseR);
+      g.fill({ color, alpha: (covered ? 0.08 : 0.16) * intensity * vivid });
+      g.beginPath();
+      g.circle(d.labelPos.x, d.labelPos.y, baseR * 0.56);
+      g.fill({ color, alpha: (covered ? 0.11 : 0.22) * intensity * vivid });
+    }
+
+    // 2. Live crowd hotspots directly around waiting stations (where the people actually are!)
+    for (const st of city.stations) {
+      if (st.isHub) continue;
+      const fill = Math.min(1, st.queue / Math.max(1, st.capacity));
+      const isOrphan = !city.lines.some((l) => l.stopIds.includes(st.id));
+      const heat = isOrphan ? Math.max(0.55, fill) : fill;
+      if (heat < 0.08 && !this.heatmapEnabled) continue;
+
+      const hotColor = heat >= 0.7 ? 0xef4444 : heat >= 0.38 ? 0xf59e0b : 0x10b981;
+      const rad = (85 + heat * 135) * pulse;
+      g.beginPath();
+      g.circle(st.pos.x, st.pos.y, rad);
+      g.fill({ color: hotColor, alpha: (0.1 + heat * 0.18) * vivid });
+      g.beginPath();
+      g.circle(st.pos.x, st.pos.y, rad * 0.55);
+      g.fill({ color: hotColor, alpha: (0.14 + heat * 0.24) * vivid });
+    }
   }
 
   private renderTimeTint(city: CityState): void {
@@ -1321,6 +1416,58 @@ export class WorldStage {
         continue;
       }
 
+      if (line.mode === 'maglev') {
+        // Elevated Maglev viaduct: drop shadow + concrete piers + dual levitation guideway rails
+        g.beginPath();
+        g.moveTo(poly[0].x + 5, poly[0].y + 8);
+        for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x + 5, poly[i].y + 8);
+        g.stroke({ width: 15, color: 0x02060c, alpha: (this.theme === 'dark' ? 0.55 : 0.24) * alphaScale, cap: 'round', join: 'round' });
+
+        g.beginPath();
+        g.moveTo(poly[0].x, poly[0].y);
+        for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x, poly[i].y);
+        g.stroke({ width: 13.5, color: this.theme === 'dark' ? 0x1e293b : 0xcbd5e1, alpha: 0.96 * alphaScale, cap: 'round', join: 'round' });
+
+        // Twin glowing levitation coils along deck edges
+        for (const side of [-4.2, 4.2]) {
+          g.beginPath();
+          for (let i = 0; i < poly.length - 1; i++) {
+            const a = poly[i];
+            const b = poly[i + 1];
+            const len = Math.max(1, dist(a, b));
+            const nx = (-(b.y - a.y) / len) * side;
+            const ny = ((b.x - a.x) / len) * side;
+            g.moveTo(a.x + nx, a.y + ny);
+            g.lineTo(b.x + nx, b.y + ny);
+          }
+          g.stroke({ width: 2.5, color: col, alpha: 0.98 * alphaScale, cap: 'round' });
+        }
+
+        // Crisp center magnetic power rail
+        g.beginPath();
+        g.moveTo(poly[0].x, poly[0].y);
+        for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x, poly[i].y);
+        g.stroke({ width: 1.6, color: 0xffffff, alpha: 0.85 * alphaScale, cap: 'round', join: 'round' });
+
+        // Viaduct support piers
+        for (let i = 0; i < poly.length - 1; i++) {
+          const a = poly[i];
+          const b = poly[i + 1];
+          const len = dist(a, b);
+          const piers = Math.floor(len / 95);
+          for (let k = 1; k < piers; k++) {
+            const t = k / piers;
+            const px = a.x + (b.x - a.x) * t;
+            const py = a.y + (b.y - a.y) * t;
+            g.beginPath();
+            g.circle(px, py, 3.8);
+            g.fill({ color: pal.stationPlate, alpha: 0.92 * alphaScale });
+            g.stroke({ width: 1.6, color: col, alpha: 0.88 * alphaScale });
+          }
+        }
+        continue;
+      }
+
       // Crisp dark/white outer casing for side-by-side readability!
       g.beginPath();
       g.moveTo(poly[0].x, poly[0].y);
@@ -1462,21 +1609,6 @@ export class WorldStage {
 
     const ev = this.placementEval;
     const ignoringId = ev?.relocateStationId;
-    const def = getCityDef(city.cityId);
-
-    // Live demand heatmap halos across districts so players see high-demand uncovered zones immediately
-    for (const d of def.districts) {
-      const covered = city.stations.some((s) => s.id !== ignoringId && dist(s.pos, d.labelPos) < 230);
-      const intensity = Math.max(0.25, Math.min(1, (d.demandDensity - 0.85) / 0.85));
-      const heatColor = covered ? 0x22d3ee : intensity > 0.65 ? 0xf59e0b : 0x38bdf8;
-      const heatRadius = covered ? 140 : 185;
-      g.beginPath();
-      g.circle(d.labelPos.x, d.labelPos.y, heatRadius);
-      g.fill({ color: heatColor, alpha: (covered ? 0.045 : 0.095) * intensity });
-      g.beginPath();
-      g.circle(d.labelPos.x, d.labelPos.y, heatRadius * 0.56);
-      g.fill({ color: heatColor, alpha: (covered ? 0.055 : 0.115) * intensity });
-    }
 
     for (const st of city.stations) {
       if (st.id === ignoringId) continue;
@@ -1540,6 +1672,7 @@ export class WorldStage {
       if (!activeIds.has(id)) {
         pair.count.destroy();
         pair.label.destroy();
+        pair.orphanTag?.destroy();
         this.stationBadges.delete(id);
       }
     }
@@ -1682,6 +1815,30 @@ export class WorldStage {
 
     pair.label.text = st.name;
     pair.label.position.set(st.pos.x, st.pos.y + r + 14);
+
+    const isOrphan = !st.isHub && servingLines.length === 0;
+    if (isOrphan) {
+      if (!pair.orphanTag) {
+        const tag = new Text({
+          text: 'NO LINE',
+          style: new TextStyle({
+            fontFamily: "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace",
+            fontSize: 13,
+            fontWeight: '900',
+            fill: '#F59E0B',
+            stroke: { color: pal.oceanHex, width: 4 },
+          }),
+        });
+        tag.anchor.set(0.5, 1);
+        this.stationsLayer.addChild(tag);
+        pair.orphanTag = tag;
+      }
+      pair.orphanTag.visible = true;
+      pair.orphanTag.alpha = 0.62 + pulse * 0.38;
+      pair.orphanTag.position.set(st.pos.x, st.pos.y - r - 9);
+    } else if (pair.orphanTag) {
+      pair.orphanTag.visible = false;
+    }
   }
 
   private renderVehicles(city: CityState): void {
@@ -1737,6 +1894,27 @@ export class WorldStage {
       g.beginPath();
       g.poly([...xf(12, -3.5), ...xf(26, -3.5), ...xf(26, 3.5), ...xf(12, 3.5)], true);
       g.fill(col);
+    } else if (v.mode === 'maglev') {
+      // Elevated Maglev skytrain: soft levitation glow + sleek twin-ended bullet fuselage
+      if (!v.brokenDown) {
+        g.beginPath();
+        g.poly([...xf(-30, -10), ...xf(32, -10), ...xf(38, 0), ...xf(32, 10), ...xf(-30, 10)], true);
+        g.fill({ color: col, alpha: 0.24 });
+        g.beginPath();
+        g.poly([...xf(28, 0), ...xf(64, -14), ...xf(64, 14)], true);
+        g.fill({ color: 0xf5d0fe, alpha: 0.22 });
+      }
+      g.beginPath();
+      g.poly([...xf(-26, -7.5), ...xf(18, -7.5), ...xf(33, 0), ...xf(18, 7.5), ...xf(-26, 7.5)], true);
+      g.fill(v.brokenDown ? 0x3b151a : 0xfaf5ff);
+      g.stroke({ width: 3, color: v.brokenDown ? 0xef4444 : col });
+      g.beginPath();
+      g.moveTo(...xf(-22, 0));
+      g.lineTo(...xf(23, 0));
+      g.stroke({ width: 3.6, color: col });
+      g.beginPath();
+      g.poly([...xf(12, -4.5), ...xf(24, -2.5), ...xf(24, 2.5), ...xf(12, 4.5)], true);
+      g.fill(0x0f172a);
     } else if (v.mode === 'hsr') {
       if (!v.brokenDown) {
         g.beginPath();

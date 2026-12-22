@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  DISPATCHERS,
   FARE_CLASSES,
   LINE_COLOR_PALETTE,
   MODE_META,
@@ -9,7 +10,7 @@ import {
   getVariantById,
   getVariantsForMode,
 } from '../sim/catalog';
-import { formatMoney } from '../sim/engine';
+import { formatMoney, getLineUpgradeCost } from '../sim/engine';
 import type { CityState, FareClass, TransitMode } from '../sim/types';
 import {
   IconCheck,
@@ -30,6 +31,7 @@ interface LinesModalProps {
   onClose: () => void;
   onBuyVehicle: (lineId: string) => void;
   onSellVehicle: (lineId: string) => void;
+  onUpgradeLine: (lineId: string, kind: 'speed' | 'capacity' | 'dwell') => void;
   onSelectVariant: (lineId: string, variantId: string) => void;
   onSetFareClass: (lineId: string, fc: FareClass) => void;
   onCreateLine: (mode: TransitMode) => void;
@@ -48,6 +50,7 @@ export function LinesModal({
   onClose,
   onBuyVehicle,
   onSellVehicle,
+  onUpgradeLine,
   onSelectVariant,
   onSetFareClass,
   onCreateLine,
@@ -289,6 +292,55 @@ export function LinesModal({
                   </div>
                 </div>
 
+                {/* Per-Line Upgrades */}
+                <div>
+                  <div className="panel-row" style={{ marginBottom: 5 }}>
+                    <span className="section-label">Line Upgrades</span>
+                    {(() => {
+                      const mgrRt = city.dispatchers.find((d) => d.assignedTargetId === line.id);
+                      const mgrDef = mgrRt ? DISPATCHERS.find((d) => d.id === mgrRt.id) : null;
+                      return mgrDef ? (
+                        <span className="mono" style={{ fontSize: 11, color: 'var(--signal-emerald)', fontWeight: 800 }}>
+                          Mgr: {mgrDef.name.split(' ')[0]}
+                        </span>
+                      ) : null;
+                    })()}
+                  </div>
+                  <div className="line-upgrade-grid">
+                    {(
+                      [
+                        { key: 'speed', label: 'Signals', perk: '+12% Spd' },
+                        { key: 'capacity', label: 'Cabin', perk: '+15% Cap' },
+                        { key: 'dwell', label: 'Boarding', perk: '-10% Dwell' },
+                      ] as const
+                    ).map((upg) => {
+                      const lvl = line.upgrades?.[upg.key] ?? 0;
+                      const maxed = lvl >= 10;
+                      const cost = getLineUpgradeCost(line, upg.key);
+                      const canAfford = !maxed && city.cash >= cost;
+                      return (
+                        <button
+                          key={upg.key}
+                          id={`line-upg-${line.code}-${upg.key}`}
+                          type="button"
+                          className={`line-upg-btn ${canAfford ? 'ready' : ''}`}
+                          disabled={!canAfford}
+                          onClick={() => onUpgradeLine(line.id, upg.key)}
+                        >
+                          <div className="line-upg-head">
+                            <span>{upg.label}</span>
+                            <span className="mono">L{lvl}</span>
+                          </div>
+                          <div className="line-upg-perk">{upg.perk}</div>
+                          <div className="mono line-upg-cost">
+                            {maxed ? 'MAX' : formatMoney(cost)}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* Fare Classes */}
                 <div>
                   <div className="section-label" style={{ marginBottom: 5 }}>
@@ -302,7 +354,14 @@ export function LinesModal({
                         className={`fare-btn ${line.fareClass === fc ? 'active' : ''}`}
                         onClick={() => onSetFareClass(line.id, fc)}
                       >
-                        {FARE_CLASSES[fc].label}
+                        <div>{FARE_CLASSES[fc].label}</div>
+                        <div style={{ fontSize: 10, opacity: 0.78, fontWeight: 700, marginTop: 1 }}>
+                          {fc === 'economy'
+                            ? '-18% · +28% vol'
+                            : fc === 'executive'
+                              ? '+55% · -22% vol'
+                              : '1.0x balanced'}
+                        </div>
                       </button>
                     ))}
                   </div>

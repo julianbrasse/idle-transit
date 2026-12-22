@@ -407,6 +407,7 @@ export const VESPERA_BAY: CityDef = {
   ],
   railStarterStop: { name: 'Eastgate Regional', districtId: 'vb-east-docks', pos: { x: 1960, y: 690 } },
   hsrStarterStop: { name: 'Botanic Express', districtId: 'vb-botanic', pos: { x: 290, y: 860 } },
+  maglevStarterStop: { name: 'Harbor Skyway Terminal', districtId: 'vb-south-pier', pos: { x: 1940, y: 1320 } },
 };
 
 // =====================================================================
@@ -771,6 +772,7 @@ export const AURELIA_CROSSING: CityDef = {
   ],
   railStarterStop: { name: 'Harbor Arch Rail', districtId: 'ac-eastharbor', pos: { x: 2080, y: 460 } },
   hsrStarterStop: { name: 'West Mill Express', districtId: 'ac-oldmill', pos: { x: 220, y: 1340 } },
+  maglevStarterStop: { name: 'Southgate Skyway', districtId: 'ac-southgate', pos: { x: 2080, y: 1340 } },
 };
 
 // =====================================================================
@@ -1148,6 +1150,7 @@ export const MONTCLAIR_BASIN: CityDef = {
   ],
   railStarterStop: { name: 'Pinecrest Rail', districtId: 'mc-pinecrest', pos: { x: 420, y: 380 } },
   hsrStarterStop: { name: 'East Shore Express', districtId: 'mc-eastshore', pos: { x: 2040, y: 1410 } },
+  maglevStarterStop: { name: 'Glacier Skyway Terminal', districtId: 'mc-glacier', pos: { x: 1740, y: 1410 } },
 };
 
 export const CITIES: Record<CityId, CityDef> = {

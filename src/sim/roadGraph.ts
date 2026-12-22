@@ -143,32 +143,86 @@ export function getCityRoadGraph(cityDef: CityDef): RoadGraph {
   return graph;
 }
 
-function closestNode(graph: RoadGraph, p: Vec2): { id: number; dist: number } {
-  let bestId = 0;
-  let bestD = Infinity;
-  for (let i = 0; i < graph.nodes.length; i++) {
-    const d = Math.hypot(graph.nodes[i].x - p.x, graph.nodes[i].y - p.y);
-    if (d < bestD) {
-      bestD = d;
-      bestId = i;
-    }
-  }
-  return { id: bestId, dist: bestD };
+interface ProjectedPoint {
+  edgeIdx: number;
+  a: number;
+  b: number;
+  t: number;
+  proj: Vec2;
+  dist: number;
+  edgeKey: string;
 }
 
-function dijkstra(
+function closestSegmentPoint(graph: RoadGraph, p: Vec2): ProjectedPoint {
+  let best: ProjectedPoint = {
+    edgeIdx: -1,
+    a: 0,
+    b: 0,
+    t: 0,
+    proj: { x: graph.nodes[0].x, y: graph.nodes[0].y },
+    dist: Infinity,
+    edgeKey: '',
+  };
+
+  for (let i = 0; i < graph.rawEdges.length; i++) {
+    const e = graph.rawEdges[i];
+    const na = graph.nodes[e.a];
+    const nb = graph.nodes[e.b];
+    const dx = nb.x - na.x;
+    const dy = nb.y - na.y;
+    const lenSq = dx * dx + dy * dy;
+    const t =
+      lenSq < 1e-4 ? 0 : Math.max(0, Math.min(1, ((p.x - na.x) * dx + (p.y - na.y) * dy) / lenSq));
+    const px = na.x + dx * t;
+    const py = na.y + dy * t;
+    const d = Math.hypot(p.x - px, p.y - py);
+    if (d < best.dist) {
+      best = {
+        edgeIdx: i,
+        a: e.a,
+        b: e.b,
+        t,
+        proj: { x: Math.round(px), y: Math.round(py) },
+        dist: d,
+        edgeKey: e.edgeKey,
+      };
+    }
+  }
+  return best;
+}
+
+function dijkstraMulti(
   graph: RoadGraph,
-  startId: number,
-  endId: number
-): { nodeIds: number[]; edgeKeys: string[] } | null {
-  if (startId === endId) return { nodeIds: [startId], edgeKeys: [] };
+  startEdge: ProjectedPoint,
+  endEdge: ProjectedPoint
+): { points: Vec2[]; edgeKeys: string[] } | null {
+  // Fast path: both points sit on the exact same road segment — go straight with zero U-turn!
+  if (startEdge.edgeIdx !== -1 && startEdge.edgeIdx === endEdge.edgeIdx) {
+    return {
+      points: [startEdge.proj, endEdge.proj],
+      edgeKeys: [startEdge.edgeKey],
+    };
+  }
+
   const n = graph.nodes.length;
   const dists = new Float64Array(n).fill(Infinity);
   const prev = new Int32Array(n).fill(-1);
   const prevKey: string[] = new Array(n).fill('');
   const visited = new Uint8Array(n);
-  dists[startId] = 0;
 
+  const seedStart = (nodeId: number) => {
+    const node = graph.nodes[nodeId];
+    const d = Math.hypot(node.x - startEdge.proj.x, node.y - startEdge.proj.y);
+    if (d < dists[nodeId]) {
+      dists[nodeId] = d;
+      prev[nodeId] = -1;
+      prevKey[nodeId] = startEdge.edgeKey;
+    }
+  };
+  seedStart(startEdge.a);
+  if (startEdge.b !== startEdge.a) seedStart(startEdge.b);
+
+  const targets = new Set<number>([endEdge.a, endEdge.b]);
   for (let step = 0; step < n; step++) {
     let u = -1;
     let best = Infinity;
@@ -178,8 +232,13 @@ function dijkstra(
         u = i;
       }
     }
-    if (u === -1 || u === endId) break;
+    if (u === -1) break;
     visited[u] = 1;
+    // Early exit once all endpoints of endEdge are settled
+    if (targets.has(u)) {
+      targets.delete(u);
+      if (targets.size === 0) break;
+    }
     for (const e of graph.adj[u]) {
       if (visited[e.to]) continue;
       const alt = dists[u] + e.weight;
@@ -191,10 +250,18 @@ function dijkstra(
     }
   }
 
-  if (prev[endId] === -1) return null;
+  const dToA =
+    dists[endEdge.a] +
+    Math.hypot(graph.nodes[endEdge.a].x - endEdge.proj.x, graph.nodes[endEdge.a].y - endEdge.proj.y);
+  const dToB =
+    dists[endEdge.b] +
+    Math.hypot(graph.nodes[endEdge.b].x - endEdge.proj.x, graph.nodes[endEdge.b].y - endEdge.proj.y);
+  const chosenEnd = dToA <= dToB ? endEdge.a : endEdge.b;
+  if (!Number.isFinite(dists[chosenEnd])) return null;
+
   const nodeIds: number[] = [];
-  const edgeKeys: string[] = [];
-  let cur = endId;
+  const edgeKeys: string[] = [startEdge.edgeKey];
+  let cur = chosenEnd;
   while (cur !== -1) {
     nodeIds.push(cur);
     if (prev[cur] !== -1) edgeKeys.push(prevKey[cur]);
@@ -202,7 +269,15 @@ function dijkstra(
   }
   nodeIds.reverse();
   edgeKeys.reverse();
-  return { nodeIds, edgeKeys };
+  if (endEdge.edgeKey) edgeKeys.push(endEdge.edgeKey);
+
+  const points: Vec2[] = [startEdge.proj];
+  for (const nid of nodeIds) {
+    const pt = { x: graph.nodes[nid].x, y: graph.nodes[nid].y };
+    if (ptDist(points[points.length - 1], pt) > 3) points.push(pt);
+  }
+  if (ptDist(points[points.length - 1], endEdge.proj) > 3) points.push(endEdge.proj);
+  return { points, edgeKeys };
 }
 
 export function findRoadPath(
@@ -212,34 +287,34 @@ export function findRoadPath(
   viaWaypoint?: Vec2
 ): { points: Vec2[]; edgeKeys: string[] } {
   const graph = getCityRoadGraph(cityDef);
-  if (graph.nodes.length === 0) {
+  if (graph.nodes.length === 0 || graph.rawEdges.length === 0) {
     return { points: [{ ...startPos }, { ...endPos }], edgeKeys: [] };
   }
 
   const runLeg = (a: Vec2, b: Vec2): { points: Vec2[]; edgeKeys: string[] } => {
-    const nA = closestNode(graph, a);
-    const nB = closestNode(graph, b);
-    const res = dijkstra(graph, nA.id, nB.id);
+    const projA = closestSegmentPoint(graph, a);
+    const projB = closestSegmentPoint(graph, b);
+    const res = dijkstraMulti(graph, projA, projB);
     if (!res) {
       return { points: [{ ...a }, { ...b }], edgeKeys: [] };
     }
     const pts: Vec2[] = [];
-    if (ptDist(a, graph.nodes[res.nodeIds[0]]) > 4) pts.push({ ...a });
-    for (const nid of res.nodeIds) {
-      pts.push({ x: graph.nodes[nid].x, y: graph.nodes[nid].y });
+    if (ptDist(a, res.points[0]) > 3) pts.push({ ...a });
+    for (const p of res.points) {
+      if (pts.length === 0 || ptDist(pts[pts.length - 1], p) > 2) pts.push({ ...p });
     }
-    if (ptDist(b, graph.nodes[res.nodeIds[res.nodeIds.length - 1]]) > 4) pts.push({ ...b });
-    return { points: pts, edgeKeys: res.edgeKeys };
+    if (ptDist(pts[pts.length - 1], b) > 3) pts.push({ ...b });
+    return { points: pts, edgeKeys: Array.from(new Set(res.edgeKeys.filter(Boolean))) };
   };
 
   if (!viaWaypoint) {
     return runLeg(startPos, endPos);
   }
 
-  const viaNode = closestNode(graph, viaWaypoint);
-  // If user dragged handle near a road, snap route neatly along that alternate road!
+  const viaProj = closestSegmentPoint(graph, viaWaypoint);
+  // If user dragged handle near a road segment, snap cleanly onto that exact point on the road!
   // If dragged far into open space/park, honor the exact custom bend point.
-  const viaTarget = viaNode.dist < 110 ? { x: graph.nodes[viaNode.id].x, y: graph.nodes[viaNode.id].y } : viaWaypoint;
+  const viaTarget = viaProj.dist < 110 ? viaProj.proj : viaWaypoint;
   const leg1 = runLeg(startPos, viaTarget);
   const leg2 = runLeg(viaTarget, endPos);
   const mergedPoints = [...leg1.points];

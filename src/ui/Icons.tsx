@@ -15,6 +15,7 @@ import {
   Crosshair,
   Crown,
   Download,
+  FastForward,
   Flame,
   FlaskConical,
   Gauge,
@@ -65,6 +66,8 @@ export {
   Clock as IconClock,
   Crosshair as IconRecenter,
   Download as IconDownload,
+  FastForward as IconMaglev,
+  Flame as IconHeatmap,
   FlaskConical as IconResearch,
   Gauge as IconHsr,
   GitBranch as IconConcourse,
@@ -105,6 +108,7 @@ export function ModeIcon({ mode, size = 16 }: { mode: TransitMode; size?: number
   if (mode === 'metro') return <TrainFront size={size} strokeWidth={2.2} />;
   if (mode === 'rail') return <TrainTrack size={size} strokeWidth={2.2} />;
   if (mode === 'hsr') return <Gauge size={size} strokeWidth={2.2} />;
+  if (mode === 'maglev') return <FastForward size={size} strokeWidth={2.2} />;
   return <BusFront size={size} strokeWidth={2.2} />;
 }
 

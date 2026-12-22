@@ -102,12 +102,87 @@ export function createEmptyAnalytics(): CityAnalytics {
   };
 }
 
-function isRapidMode(mode: TransitMode): boolean {
-  return mode === 'metro' || mode === 'rail' || mode === 'hsr';
+export function createEmptyLineUpgrades(): { speed: number; capacity: number; dwell: number } {
+  return { speed: 0, capacity: 0, dwell: 0 };
+}
+
+export function getLineUpgradeCost(
+  line: TransitLineState,
+  kind: 'speed' | 'capacity' | 'dwell'
+): number {
+  const lvl = line.upgrades?.[kind] ?? 0;
+  const base = kind === 'capacity' ? 200 : kind === 'speed' ? 180 : 160;
+  const modeMult = Math.max(1, MODE_META[line.mode].fareBonus * 0.85);
+  return Math.round(base * modeMult * Math.pow(1.48, lvl));
+}
+
+export function getLineEffectiveCapacity(line: TransitLineState, variantCap: number): number {
+  const capLvl = line.upgrades?.capacity ?? 0;
+  return Math.round(variantCap * (1 + capLvl * 0.15));
+}
+
+export function getLineManagerPassive(
+  city: CityState,
+  lineId: string
+): {
+  speedMult: number;
+  dwellMult: number;
+  fareMult: number;
+  transferBonusMult: number;
+  wearMult: number;
+  autoRepairRate: number;
+} {
+  let speedMult = 1;
+  let dwellMult = 1;
+  let fareMult = 1;
+  let transferBonusMult = 1;
+  let wearMult = 1;
+  let autoRepairRate = 0;
+  for (const dr of city.dispatchers) {
+    if (dr.assignedTargetId !== lineId) continue;
+    if (dr.id === 'marta-vance') {
+      speedMult *= 1.2;
+      dwellMult *= 0.85;
+    } else if (dr.id === 'kenji-sato') {
+      transferBonusMult *= 1.25;
+    } else if (dr.id === 'elena-rostova') {
+      wearMult *= 0.5;
+      autoRepairRate += 1.6;
+    } else if (dr.id === 'devon-brooks') {
+      fareMult *= 1.25;
+    }
+  }
+  return { speedMult, dwellMult, fareMult, transferBonusMult, wearMult, autoRepairRate };
+}
+
+export function getHubManagerPassive(city: CityState): {
+  clearMult: number;
+  capMult: number;
+  cityTransferMult: number;
+} {
+  let clearMult = 1;
+  let capMult = 1;
+  let cityTransferMult = 1;
+  for (const dr of city.dispatchers) {
+    if (dr.assignedTargetId !== 'hub') continue;
+    if (dr.id === 'kenji-sato') {
+      clearMult *= 1.3;
+      capMult *= 1.25;
+    } else if (dr.id === 'devon-brooks') {
+      cityTransferMult *= 1.2;
+    }
+  }
+  return { clearMult, capMult, cityTransferMult };
+}
+
+export function isRapidMode(mode: TransitMode): boolean {
+  return mode === 'metro' || mode === 'rail' || mode === 'hsr' || mode === 'maglev';
 }
 
 export function getModeSpeedMult(mode: TransitMode): number {
   switch (mode) {
+    case 'maglev':
+      return 2.45;
     case 'hsr':
       return 2.05;
     case 'rail':
@@ -237,10 +312,18 @@ function getContractMetric(city: CityState, kind: ContractState['kind']): number
   }
 }
 
-function spawnNextContract(city: CityState): ContractState {
-  const idx = city.contractSeq % CONTRACT_TEMPLATES.length;
+function spawnNextContract(city: CityState, avoidKinds: Set<ContractState['kind']>): ContractState {
+  let chosenIdx = city.contractSeq % CONTRACT_TEMPLATES.length;
+  for (let offset = 0; offset < CONTRACT_TEMPLATES.length; offset++) {
+    const candidateIdx = (city.contractSeq + offset) % CONTRACT_TEMPLATES.length;
+    if (!avoidKinds.has(CONTRACT_TEMPLATES[candidateIdx].kind)) {
+      chosenIdx = candidateIdx;
+      city.contractSeq += offset;
+      break;
+    }
+  }
   const cycle = Math.floor(city.contractSeq / CONTRACT_TEMPLATES.length);
-  const tpl = CONTRACT_TEMPLATES[idx];
+  const tpl = CONTRACT_TEMPLATES[chosenIdx];
   city.contractSeq += 1;
   const scale = Math.pow(1.45, cycle);
   const isMorale = tpl.kind === 'morale';
@@ -265,8 +348,11 @@ function spawnNextContract(city: CityState): ContractState {
 }
 
 export function ensureContracts(city: CityState): void {
+  const activeKinds = new Set<ContractState['kind']>(city.contracts.map((c) => c.kind));
   while (city.contracts.length < 3) {
-    city.contracts.push(spawnNextContract(city));
+    const ct = spawnNextContract(city, activeKinds);
+    activeKinds.add(ct.kind);
+    city.contracts.push(ct);
   }
 }
 
@@ -412,6 +498,7 @@ export function createInitialCityState(
       id: d.id,
       activeRemainingSec: 0,
       cooldownRemainingSec: 0,
+      assignedTargetId: null,
     })),
     droneSpawnTimer: 14,
     surgeHolding: false,
@@ -496,6 +583,7 @@ export function createInitialCityState(
     offsetSegmentLengths: [],
     offsetTotalLength: 1,
     congested: false,
+    upgrades: createEmptyLineUpgrades(),
   };
 
   // Starter line runs Stop 0 -> Hub -> Stop 1 (classic through-line!)
@@ -595,7 +683,7 @@ export function createNewGame(config: FoundingConfig, nowMs: number = Date.now()
   }
 
   const state: GameState = {
-    schemaVersion: 4,
+    schemaVersion: 5,
     company,
     activeCityId: config.startingCityId,
     cities,
@@ -667,6 +755,8 @@ export function recomputeCityTelemetry(city: CityState, company: CompanyState | 
     concourseMult;
 
   const surgeSpeedBoost = city.surgeMultiplier > 1.01 ? 1 + (city.surgeMultiplier - 1) * 0.65 : 1;
+  const expressMpMult = getMasterplanBonus(company, 'express-routing', 0.12);
+  const hubMgr = getHubManagerPassive(city);
   let fleetRate = 0;
   let loadSum = 0;
   let capSum = 0;
@@ -677,6 +767,11 @@ export function recomputeCityTelemetry(city: CityState, company: CompanyState | 
     let lCap = 0;
     const lVehs = city.vehicles.filter((v) => v.lineId === line.id);
     const variant = getVariantById(line.variantId);
+    const lineMgr = getLineManagerPassive(city, line.id);
+    const effCap = getLineEffectiveCapacity(line, variant.capacity);
+    const speedUpg = 1 + (line.upgrades?.speed ?? 0) * 0.12;
+    const dwellUpg = Math.max(0.35, 1 - (line.upgrades?.dwell ?? 0) * 0.1);
+    const rapidBonus = isRapidMode(line.mode) ? expressMpMult : 1;
     for (const v of lVehs) {
       if (v.brokenDown) {
         brokenVehicleCount += 1;
@@ -685,16 +780,26 @@ export function recomputeCityTelemetry(city: CityState, company: CompanyState | 
       const congestionMult = line.congested ? 0.7 : 1.0;
       const modeSpeed = getModeSpeedMult(line.mode);
       const speedPxPerSec =
-        130 * modeSpeed * variant.speedMult * fleetLevelMult * surgeSpeedBoost * (martaActive ? 1.8 : 1.0) * congestionMult;
+        130 *
+        modeSpeed *
+        variant.speedMult *
+        speedUpg *
+        rapidBonus *
+        lineMgr.speedMult *
+        fleetLevelMult *
+        surgeSpeedBoost *
+        (martaActive ? 1.8 : 1.0) *
+        congestionMult;
       const loopFactor = line.isLoop && line.stopIds.length >= 3 ? 1.0 : 2.0;
       const tripSec = Math.max(
-        14,
-        (line.totalLength * loopFactor) / Math.max(32, speedPxPerSec) + (martaActive ? 3.2 : 6.0) * Math.max(2, line.stopIds.length)
+        10,
+        (line.totalLength * loopFactor) / Math.max(32, speedPxPerSec) +
+          (martaActive ? 3.2 : 6.0) * dwellUpg * lineMgr.dwellMult * Math.max(2, line.stopIds.length)
       );
       const tripsPerMin = 60 / tripSec;
-      fleetRate += variant.capacity * tripsPerMin * 0.66;
+      fleetRate += effCap * tripsPerMin * 0.66;
       lLoad += v.passengers;
-      lCap += variant.capacity;
+      lCap += effCap;
     }
     line.loadFactor = lCap > 0 ? Math.max(0, Math.min(1, lLoad / lCap)) : 0;
     loadSum += lLoad;
@@ -704,6 +809,7 @@ export function recomputeCityTelemetry(city: CityState, company: CompanyState | 
   const hubRate =
     48 *
     hubLevelMult *
+    hubMgr.clearMult *
     (kenjiActive ? 2.1 : 1.0) *
     (city.surgeMultiplier > 1.01 ? 1 + (city.surgeMultiplier - 1) * 0.55 : 1);
 
@@ -874,12 +980,17 @@ function tickCityActive(
     if (dr.cooldownRemainingSec > 0) dr.cooldownRemainingSec = Math.max(0, dr.cooldownRemainingSec - dt);
   }
 
-  if (city.surgeHolding && city.surgeEnergy > 1) {
-    city.surgeEnergy = Math.max(0, city.surgeEnergy - dt * 22);
-    city.surgeMultiplier = Math.min(2.6, city.surgeMultiplier + dt * 2.4);
+  if (city.surgeHolding) {
+    if (city.surgeEnergy > 1) {
+      city.surgeEnergy = Math.max(0, city.surgeEnergy - dt * 18);
+      city.surgeMultiplier = Math.min(2.6, city.surgeMultiplier + dt * 2.4);
+    } else {
+      // Sustained trickle boost while user keeps holding instead of forcibly cancelling!
+      city.surgeEnergy = Math.max(0, city.surgeEnergy - dt * 18);
+      city.surgeMultiplier = Math.max(1.35, city.surgeMultiplier - dt * 1.4);
+    }
   } else {
-    if (city.surgeHolding && city.surgeEnergy <= 1) city.surgeHolding = false;
-    city.surgeEnergy = Math.min(100, city.surgeEnergy + dt * 15);
+    city.surgeEnergy = Math.min(100, city.surgeEnergy + dt * 16);
     city.surgeMultiplier = Math.max(1.0, city.surgeMultiplier - dt * 1.1);
   }
 
@@ -970,12 +1081,14 @@ function tickCityActive(
       city.activeCivicEvent?.status === 'active' && city.activeCivicEvent.districtId === st.districtId
         ? city.activeCivicEvent.demandMult
         : 1.0;
+    const isOrphan = !city.lines.some((l) => l.stopIds.includes(st.id));
     const arrivals =
       (st.effectiveDemandPerMin / 60) *
       demandScale *
       phaseDistrictMult *
       eventDistrictMult *
       dt *
+      (isOrphan ? 0.25 : 1.0) *
       (kenjiActive ? 0.35 : 1.0);
     st.queue = Math.min(st.capacity, st.queue + arrivals);
 
@@ -1051,10 +1164,19 @@ function tickCityActive(
     const stopProgresses = findStopProgresses(line, city.stations);
     const lineVehicles = city.vehicles.filter((v) => v.lineId === line.id);
 
+    const expressMpMult = getMasterplanBonus(company, 'express-routing', 0.12);
+    const transferMpMult = getMasterplanBonus(company, 'interchange-flow', 0.15);
+    const hubMgr = getHubManagerPassive(city);
+    const lineMgr = getLineManagerPassive(city, line.id);
+    const speedUpg = 1 + (line.upgrades?.speed ?? 0) * 0.12;
+    const dwellUpg = Math.max(0.35, 1 - (line.upgrades?.dwell ?? 0) * 0.1);
+    const rapidBonus = isRapidMode(line.mode) ? expressMpMult : 1;
+
     for (const v of lineVehicles) {
       if (v.brokenDown) continue;
       const variant = getVariantById(v.variantId);
-      const loadRatio = v.passengers / Math.max(1, variant.capacity);
+      const effCap = getLineEffectiveCapacity(line, variant.capacity);
+      const loadRatio = v.passengers / Math.max(1, effCap);
 
       if (v.dwellTimer > 0) {
         v.dwellTimer = Math.max(0, v.dwellTimer - dt);
@@ -1068,6 +1190,9 @@ function tickCityActive(
         130 *
         modeSpeed *
         variant.speedMult *
+        speedUpg *
+        rapidBonus *
+        lineMgr.speedMult *
         fleetLevelMult *
         surgeSpeedBoost *
         (martaActive ? 1.8 : 1.0) *
@@ -1116,7 +1241,7 @@ function tickCityActive(
       v.segmentIndex = sampled.segmentIndex;
 
       if (!repairShieldActive && line.congested && loadRatio >= 0.9) {
-        const wearRate = (100 - variant.reliability) * 0.12 + 0.55;
+        const wearRate = ((100 - variant.reliability) * 0.12 + 0.55) * lineMgr.wearMult;
         v.reliability = Math.max(0, v.reliability - wearRate * dt);
         if (v.reliability <= 0) {
           v.brokenDown = true;
@@ -1124,7 +1249,10 @@ function tickCityActive(
           continue;
         }
       } else {
-        v.reliability = Math.min(variant.reliability, v.reliability + dt * 0.65);
+        v.reliability = Math.min(
+          variant.reliability,
+          v.reliability + dt * (0.65 + lineMgr.autoRepairRate)
+        );
       }
 
       if (hitStop) {
@@ -1135,20 +1263,27 @@ function tickCityActive(
           if (st.alertLevel === 'congested' || st.alertLevel === 'critical') dwellBase = 1.35;
           if (st.alertLevel === 'crisis') dwellBase = 2.05;
           if (martaActive) dwellBase *= 0.5;
-          v.dwellTimer = dwellBase;
+          v.dwellTimer = dwellBase * dwellUpg * lineMgr.dwellMult;
 
           const icMult = getStationInterchangeMult(city, st.id);
-          const icBoost = 1 + (icMult - 1) * (fareAuditActive ? 2.0 : 1.0);
+          const icBoost =
+            1 +
+            (icMult - 1) *
+              (fareAuditActive ? 2.0 : 1.0) *
+              transferMpMult *
+              lineMgr.transferBonusMult *
+              hubMgr.cityTransferMult;
+          const lineFareBoost = lineMgr.fareMult * rapidBonus;
 
           if (st.isHub || (line.mode === 'ferry' && hitStop.stationId === line.stopIds[0])) {
             const unloaded = v.passengers;
             if (unloaded > 0) {
               v.passengers = 0;
-              city.hubQueue += unloaded;
+              city.hubQueue = Math.min(city.hubCapacity * 2.5, city.hubQueue + unloaded);
               v.lastBoardedCount = unloaded;
               v.lastBoardedTick = state.simTimeSec;
               const instantBonus = Math.round(
-                unloaded * getAverageFarePerRider(city, company) * 0.28 * icBoost
+                unloaded * getAverageFarePerRider(city, company) * 0.28 * icBoost * lineFareBoost
               );
               if (instantBonus > 0) {
                 city.cash += instantBonus;
@@ -1159,21 +1294,26 @@ function tickCityActive(
               }
             }
           } else {
-            // Transfer bonus trickle at shared multi-line Interchange stations!
+            // Real rider unloading/transfers at shared Interchange stations (fixes trapped non-hub feeder lines like B3!)
             if (icMult > 1.0 && v.passengers > 0) {
-              const transfers = Math.min(v.passengers, Math.ceil(v.passengers * 0.35));
+              const unloadFrac = 0.48;
+              const transfers = Math.min(v.passengers, Math.ceil(v.passengers * unloadFrac));
+              v.passengers = Math.max(0, v.passengers - transfers);
               const transferEarn = Math.round(
-                transfers * getAverageFarePerRider(city, company) * 0.22 * icBoost
+                transfers * getAverageFarePerRider(city, company) * 0.34 * icBoost * lineFareBoost
               );
               if (transferEarn > 0) {
                 city.cash += transferEarn;
                 city.lifetimeCashEarned += transferEarn;
+                city.lifetimeRiders += transfers * 0.5;
                 city.analytics.lineEarnings[line.id] =
                   (city.analytics.lineEarnings[line.id] ?? 0) + transferEarn;
+                // Feed a portion of transferring riders gently into hubQueue (capped) or clear directly
+                city.hubQueue = Math.min(city.hubCapacity * 2.5, city.hubQueue + transfers * 0.35);
                 st.queue = Math.max(0, st.queue - transfers * 0.25);
               }
             }
-            const freeSeats = Math.max(0, variant.capacity - v.passengers);
+            const freeSeats = Math.max(0, effCap - v.passengers);
             const boarded = Math.min(freeSeats, Math.floor(st.queue));
             if (boarded > 0) {
               st.queue -= boarded;
@@ -1187,10 +1327,13 @@ function tickCityActive(
     }
   }
 
-  city.hubCapacity = Math.round((115 + (city.hubLevel - 1) * 35) * capMpMult);
+  const hubMgrFinal = getHubManagerPassive(city);
+  city.hubCapacity = Math.round((115 + (city.hubLevel - 1) * 35) * capMpMult * hubMgrFinal.capMult);
+  city.hubQueue = Math.min(city.hubCapacity * 2.5, city.hubQueue);
   const hubRatePerSec =
     (48 / 60) *
     hubLevelMult *
+    hubMgrFinal.clearMult *
     (kenjiActive ? 2.1 : 1.0) *
     (city.surgeMultiplier > 1.01 ? 1 + (city.surgeMultiplier - 1) * 0.55 : 1);
   const cleared = Math.min(city.hubQueue, hubRatePerSec * dt);
@@ -1567,18 +1710,25 @@ export function moveStation(
   );
   if (!evalRes.valid) return { ok: false, reason: evalRes.reason ?? 'Invalid relocation spot', events };
 
+  const prevDistrictId = st.districtId;
+  const prevName = st.name;
   city.cash -= evalRes.cost;
   st.pos = evalRes.snappedPos;
   st.districtId = evalRes.districtId ?? st.districtId;
   st.districtName = evalRes.districtName;
   st.baseDemandPerMin = evalRes.baseDemandPerMin;
+  if (!st.customNamed && evalRes.districtId && evalRes.districtId !== prevDistrictId) {
+    const existing = new Set(city.stations.filter((s) => s.id !== st.id).map((s) => s.name));
+    st.name = generateStationName(evalRes.districtName, existing, serving?.mode ?? 'bus');
+  }
 
   recomputeStationDemands(city);
   rebuildAllLines(cityDef, city);
   recomputeCityTelemetry(city, state.company);
+  const renamedNote = st.name !== prevName ? ` -> ${st.name}` : '';
   events.push({
     kind: 'station-moved',
-    message: `Relocated ${st.name}${evalRes.cost > 0 ? ` (-$${evalRes.cost})` : ''}`,
+    message: `Relocated ${prevName}${renamedNote}${evalRes.cost > 0 ? ` (-$${evalRes.cost})` : ''}`,
     pos: st.pos,
   });
   return { ok: true, events };
@@ -1730,6 +1880,7 @@ export function createLine(
     offsetSegmentLengths: [],
     offsetTotalLength: 1,
     congested: false,
+    upgrades: createEmptyLineUpgrades(),
   };
 
   city.stations.push(st);
@@ -1950,6 +2101,7 @@ export function unlockMode(
     offsetSegmentLengths: [],
     offsetTotalLength: 1,
     congested: false,
+    upgrades: createEmptyLineUpgrades(),
   };
 
   const capMpMult = getMasterplanBonus(state.company, 'platform-cap', 0.18);
@@ -2016,13 +2168,15 @@ export function unlockMode(
       city.stations.push(st);
       line.stopIds.push(st.id);
     }
-  } else if (mode === 'metro' || mode === 'rail' || mode === 'hsr') {
+  } else if (mode === 'metro' || mode === 'rail' || mode === 'hsr' || mode === 'maglev') {
     const ms =
-      mode === 'rail' && cityDef.railStarterStop
-        ? cityDef.railStarterStop
-        : mode === 'hsr' && cityDef.hsrStarterStop
-          ? cityDef.hsrStarterStop
-          : cityDef.metroStarterStop;
+      mode === 'maglev' && cityDef.maglevStarterStop
+        ? cityDef.maglevStarterStop
+        : mode === 'rail' && cityDef.railStarterStop
+          ? cityDef.railStarterStop
+          : mode === 'hsr' && cityDef.hsrStarterStop
+            ? cityDef.hsrStarterStop
+            : cityDef.metroStarterStop;
     const district = cityDef.districts.find((d) => d.id === ms.districtId);
     const uniqueName = existingNames.has(ms.name)
       ? generateStationName(district?.name ?? 'Central', existingNames, mode)
@@ -2036,16 +2190,22 @@ export function unlockMode(
       isHub: false,
       lineId,
       queue: 6,
-      capacity: Math.round((mode === 'hsr' ? 110 : mode === 'rail' ? 92 : 72) * (1 + (city.concourseLevel - 1) * 0.25) * capMpMult),
-      baseDemandPerMin: Math.round((district?.demandDensity ?? 1.45) * (mode === 'hsr' ? 22 : 18) * 10) / 10,
-      effectiveDemandPerMin: mode === 'hsr' ? 22 : 18,
+      capacity: Math.round(
+        (mode === 'maglev' ? 132 : mode === 'hsr' ? 110 : mode === 'rail' ? 92 : 72) *
+          (1 + (city.concourseLevel - 1) * 0.25) *
+          capMpMult
+      ),
+      baseDemandPerMin: Math.round(
+        (district?.demandDensity ?? 1.45) * (mode === 'maglev' ? 25 : mode === 'hsr' ? 22 : 18) * 10
+      ) / 10,
+      effectiveDemandPerMin: mode === 'maglev' ? 25 : mode === 'hsr' ? 22 : 18,
       catchmentRadius: CATCHMENT_RADIUS,
       alertLevel: 'nominal',
       crisisTimer: 0,
       crisisActive: false,
       finePerSec: 0,
       localBoostLevel: 0,
-      buildCostPaid: mode === 'hsr' ? 640 : mode === 'rail' ? 500 : 420,
+      buildCostPaid: mode === 'maglev' ? 780 : mode === 'hsr' ? 640 : mode === 'rail' ? 500 : 420,
       isMetroPortal: mode === 'metro',
     };
     city.stations.push(st);
@@ -2145,7 +2305,10 @@ export function claimContract(state: GameState, contractId: string): { ok: boole
   company.blueprints += ct.rewardBlueprints;
   company.totalBlueprintsEarned += ct.rewardBlueprints;
 
-  city.contracts.splice(idx, 1, spawnNextContract(city));
+  const otherKinds = new Set<ContractState['kind']>(
+    city.contracts.filter((_, i) => i !== idx).map((c) => c.kind)
+  );
+  city.contracts.splice(idx, 1, spawnNextContract(city, otherKinds));
   recomputeCityTelemetry(city, company);
   return {
     ok: true,
@@ -2208,8 +2371,7 @@ export function setSurgeHolding(state: GameState, holding: boolean): SimEvent[] 
   const city = state.cities[state.activeCityId];
   const wasHolding = city.surgeHolding;
   city.surgeHolding = holding;
-  if (holding && !wasHolding && city.surgeEnergy > 10) {
-    city.hubQueue = Math.max(0, city.hubQueue - 4);
+  if (holding && !wasHolding) {
     return [{ kind: 'surge-start' }];
   }
   return [];
@@ -2232,10 +2394,22 @@ export function collectDrone(
   if (drone.kind === 'golden') {
     city.goldenBoostRemainingSec = Math.max(city.goldenBoostRemainingSec, drone.goldenBoostSec);
   }
-  pushGazette(
-    city,
-    buildDroneArticle(city.cityId, city.gazetteEdition + 1, state.company?.name ?? 'Transit Authority', drone.kind, drone.rewardCash, nowMs)
-  );
+  // Always publish Golden Drones; rate-limit routine courier drops to prevent Gazette spam!
+  const lastDroneSec = city.lastDroneGazetteAtSec ?? -999;
+  if (drone.kind === 'golden' || state.simTimeSec - lastDroneSec >= 60) {
+    city.lastDroneGazetteAtSec = state.simTimeSec;
+    pushGazette(
+      city,
+      buildDroneArticle(
+        city.cityId,
+        city.gazetteEdition + 1,
+        state.company?.name ?? 'Transit Authority',
+        drone.kind,
+        drone.rewardCash,
+        nowMs
+      )
+    );
+  }
   recomputeCityTelemetry(city, state.company);
   events.push({
     kind: drone.kind === 'golden' ? 'golden-drone' : 'drone-collected',
@@ -2410,7 +2584,75 @@ export function renameStation(
   const st = city.stations.find((s) => s.id === stationId);
   if (!st) return { ok: false, events: [] };
   st.name = clean;
+  st.customNamed = true;
   return { ok: true, events: [{ kind: 'upgrade', message: `Renamed to ${clean}` }] };
+}
+
+export function upgradeLine(
+  state: GameState,
+  lineId: string,
+  kind: 'speed' | 'capacity' | 'dwell'
+): { ok: boolean; reason?: string; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const line = city.lines.find((l) => l.id === lineId);
+  if (!line) return { ok: false, reason: 'Line not found', events: [] };
+  if (!line.upgrades) line.upgrades = createEmptyLineUpgrades();
+  if (line.upgrades[kind] >= 10) {
+    return { ok: false, reason: `${line.code} ${kind} already maxed`, events: [] };
+  }
+  const cost = getLineUpgradeCost(line, kind);
+  if (city.cash < cost) {
+    return { ok: false, reason: `Need $${cost.toLocaleString()}`, events: [] };
+  }
+  city.cash -= cost;
+  line.upgrades[kind] += 1;
+  city.totalUpgradesPurchased += 1;
+  recomputeCityTelemetry(city, state.company);
+  const label = kind === 'speed' ? 'Signal Priority' : kind === 'capacity' ? 'Cabin Retrofit' : 'Express Boarding';
+  return {
+    ok: true,
+    events: [{ kind: 'upgrade', message: `${line.code} ${label} L${line.upgrades[kind]}` }],
+  };
+}
+
+export function assignDispatcher(
+  state: GameState,
+  dispatcherId: DispatcherDef['id'],
+  targetId: string | null
+): { ok: boolean; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const rt = city.dispatchers.find((d) => d.id === dispatcherId);
+  const def = DISPATCHERS.find((d) => d.id === dispatcherId);
+  if (!rt || !def) return { ok: false, events: [] };
+  // Clear previous holder of the same target if replacing? Allow multiple or swap cleanly:
+  // If assigning to a line or hub, keep one manager per target for clear strategy.
+  if (targetId) {
+    for (const other of city.dispatchers) {
+      if (other.id !== dispatcherId && other.assignedTargetId === targetId) {
+        other.assignedTargetId = null;
+      }
+    }
+  }
+  rt.assignedTargetId = targetId;
+  recomputeCityTelemetry(city, state.company);
+  const targetLabel =
+    targetId === null
+      ? 'Unassigned'
+      : targetId === 'hub'
+        ? 'Central Hub'
+        : city.lines.find((l) => l.id === targetId)?.code ?? 'Line';
+  return {
+    ok: true,
+    events: [
+      {
+        kind: 'dispatcher',
+        message:
+          targetId === null
+            ? `${def.name} recalled from duty`
+            : `${def.name} assigned to ${targetLabel}`,
+      },
+    ],
+  };
 }
 
 export function renameLine(

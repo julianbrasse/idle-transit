@@ -166,6 +166,12 @@ export function StationInspector({
         )}
       </div>
 
+      {!station.isHub && servingLines.length === 0 && (
+        <div className="orphan-warning-box" id="orphan-station-warning">
+          Unserved station — tap a line chip below to connect it.
+        </div>
+      )}
+
       {/* Multi-line membership toggles: add or remove this station from ANY line */}
       <div className="inspector-lines-row" aria-label="Lines serving this station">
         <span className="section-label" style={{ fontSize: 11, marginRight: 2 }}>

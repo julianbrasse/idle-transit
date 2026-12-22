@@ -8,6 +8,7 @@ import {
 import { getCityDef } from './cities';
 import {
   addStationToLine,
+  assignDispatcher,
   buyMasterplanUpgrade,
   buyVehicle,
   claimContract,
@@ -31,6 +32,7 @@ import {
   setLineFareClass,
   setLineSegmentWaypoint,
   setLineVariant,
+  setSurgeHolding,
   simulateOffline,
   switchCity,
   tickSimulation,
@@ -38,6 +40,7 @@ import {
   triggerCharterPrestige,
   triggerDispatcher,
   unlockMode,
+  upgradeLine,
 } from './engine';
 import { buildCorridorPath, dist, evaluateStationPlacement } from './placement';
 import { parseGameState, serializeGameState } from './storage';
@@ -202,7 +205,7 @@ describe('Idle Transit v4 simulation core', () => {
     }
 
     const restored = parseGameState(serializeGameState(state));
-    expect(restored?.schemaVersion).toBe(4);
+    expect(restored?.schemaVersion).toBe(5);
     expect(restored?.cities['vespera-bay'].lines[0].offsetPolyline.length).toBeGreaterThan(1);
     expect(restored?.cities['montclair-basin']).toBeDefined();
   });
@@ -338,14 +341,95 @@ describe('Idle Transit v4 simulation core', () => {
     expect(state.cities['aurelia-crossing'].cash).toBe(4444);
     expect(state.company!.blueprints).toBeGreaterThan(bpPre);
 
-    // Simulate a legacy v3 save missing montclair-basin and verify clean v4 migration
+    // Simulate a legacy v3 save missing montclair-basin and extreme unbounded hubQueue -> verify v5 migration
     const rawV3 = JSON.parse(serializeGameState(state));
     rawV3.schemaVersion = 3;
+    rawV3.cities['vespera-bay'].hubQueue = 58000;
     delete rawV3.cities['montclair-basin'];
     delete rawV3.company.onboardingStep;
     const migrated = parseGameState(JSON.stringify(rawV3));
-    expect(migrated?.schemaVersion).toBe(4);
+    expect(migrated?.schemaVersion).toBe(5);
     expect(migrated?.cities['montclair-basin']).toBeDefined();
     expect(migrated?.company?.onboardingStep).toBe(3);
+    expect(migrated?.cities['vespera-bay'].hubQueue).toBeLessThanOrEqual(
+      migrated!.cities['vespera-bay'].hubCapacity * 2.5
+    );
+    expect(migrated?.cities['vespera-bay'].lines[0].upgrades).toEqual({ speed: 0, capacity: 0, dwell: 0 });
+  });
+
+  it('supports per-line upgrades, Option B crew manager assignment, and Elevated Maglev unlock', () => {
+    const state = createNewGame({
+      companyName: 'Skyway Transit',
+      emblem: 'navigation',
+      liveryColor: '#E879F9',
+      startingCityId: 'vespera-bay',
+      startingMode: 'bus',
+      startingVariantId: 'metrolink-artic',
+    });
+    const city = state.cities['vespera-bay'];
+    city.cash = 50000;
+    const b1 = city.lines[0];
+    const baseFleet = city.telemetry.fleetRate;
+
+    expect(upgradeLine(state, b1.id, 'speed').ok).toBe(true);
+    expect(upgradeLine(state, b1.id, 'capacity').ok).toBe(true);
+    expect(upgradeLine(state, b1.id, 'dwell').ok).toBe(true);
+    expect(city.telemetry.fleetRate).toBeGreaterThan(baseFleet);
+
+    const baseHubRate = city.telemetry.hubRate;
+    expect(assignDispatcher(state, 'kenji-sato', 'hub').ok).toBe(true);
+    expect(city.telemetry.hubRate).toBeGreaterThan(baseHubRate);
+
+    expect(assignDispatcher(state, 'marta-vance', b1.id).ok).toBe(true);
+    expect(city.dispatchers.find((d) => d.id === 'marta-vance')?.assignedTargetId).toBe(b1.id);
+
+    expect(unlockMode(state, 'maglev').ok).toBe(true);
+    const magLine = city.lines.find((l) => l.mode === 'maglev');
+    expect(magLine).toBeDefined();
+    expect(magLine!.code).toBe('X1');
+  });
+
+  it('keeps Hold to Boost active at empty energy, auto-renames moved stops, and avoids mid-block hairpins', () => {
+    const state = createNewGame({
+      companyName: 'Boost & Route Co',
+      emblem: 'flame',
+      liveryColor: '#22D3EE',
+      startingCityId: 'vespera-bay',
+      startingMode: 'bus',
+      startingVariantId: 'metrolink-artic',
+    });
+    const city = state.cities['vespera-bay'];
+    // Hold to Boost should remain active with sustained >= 1.35x multiplier even after energy drains!
+    setSurgeHolding(state, true);
+    for (let i = 0; i < 40; i++) tickSimulation(state, 0.25, 1000 + i * 250);
+    expect(city.surgeHolding).toBe(true);
+    expect(city.surgeMultiplier).toBeGreaterThanOrEqual(1.34);
+
+    // Moving a non-custom-named station into another district auto-updates its name
+    const stop = city.stations.find((s) => !s.isHub)!;
+    const origName = stop.name;
+    const moved = moveStation(state, stop.id, 1940, 540);
+    expect(moved.ok).toBe(true);
+    expect(stop.name).not.toBe(origName);
+
+    // Custom-renamed station preserves its name when moved
+    renameStation(state, stop.id, 'My Custom Stop');
+    moveStation(state, stop.id, 560, 1100);
+    expect(stop.name).toBe('My Custom Stop');
+
+    // No 180-degree backtracking hairpins in surface road polylines
+    const poly = city.lines[0].polyline;
+    for (let i = 1; i < poly.length - 1; i++) {
+      const ax = poly[i].x - poly[i - 1].x;
+      const ay = poly[i].y - poly[i - 1].y;
+      const bx = poly[i + 1].x - poly[i].x;
+      const by = poly[i + 1].y - poly[i].y;
+      const la = Math.hypot(ax, ay);
+      const lb = Math.hypot(bx, by);
+      if (la > 4 && lb > 4) {
+        const dot = (ax * bx + ay * by) / (la * lb);
+        expect(dot).toBeGreaterThan(-0.92);
+      }
+    }
   });
 });

@@ -166,3 +166,18 @@ Based on first hands-on playtesting, v2 adds and upgrades:
   - **Interactive Gazette Civic Charter Events:** Accept/decline time-limited municipal charters for district surges, cash, and Blueprint rewards.
   - **Network Analytics & Optional Per-City Prestige:** Company HQ adds a custom SVG cash-flow sparkline and key network stats, plus **Charter Expansion** (resets only the active city for `+25%` permanent fare tier multiplier and Blueprints while preserving all other cities, research, and achievements).
 - **Save Schema v4:** `idle-transit.save.v4` migrates automatically from `v3` saves, backfilling `montclair-basin`, all 4 crew, `isLoop`, `clockHour`, `charterTier`, and analytics cleanly.
+
+---
+
+## 11. v5 Per-Line Upgrades, Crew Managers, Elevated Maglev & Real-Save Fixes
+
+- **Per-Line Upgrades:** Every line now has 3 dedicated upgrade tracks (`Signals` speed `+12%`, `Cabin` capacity `+15%`, `Boarding` dwell `-10%`, up to `L10`), plus clear Fare Class trade-off subtitles inside `LinesModal`.
+- **Assignable Crew Managers (Option B):** All 4 Crew members (**Marta Vance**, **Kenji Sato**, **Elena Rostova**, **Devon Brooks**) can be assigned to the **Central Hub** or any **Line** for permanent passive bonuses alongside their active cooldown boosts, surfaced as live HUD chips on the map.
+- **Elevated Maglev (`X1`):** Aboveground high-speed magnetic viaduct (`$14,500`) with 3 grounded variants (*Urban Skytrain*, *Guideway Express*, *SC-Series Maglev*), rendered with viaduct drop shadows, concrete piers, twin glowing levitation rails, and sleek bullet skytrains.
+- **Real-Save Telemetry & Routing Fixes:**
+  - **Mid-Segment Road Projection Dijkstra:** Projects stops and drag-waypoints onto exact road segments instead of intersections, plus strips `A -> B -> A` backtracking spurs — eliminating all 180-degree hairpins found in live saves.
+  - **Interchange Rider Transfers:** Vehicles now unload `48%` of passengers at shared Interchange stops so non-hub feeder lines no longer stall at `100%` load.
+  - **Soft-Capped Hub Queue:** Clamps `hubQueue` at `2.5x hubCapacity` (migrating legacy unbounded backlogs safely).
+  - **Orphan Station Alert & Auto-Rename:** Unserved non-hub stations throttle gently (`25%` accrual) and display a pulsing **`NO LINE`** badge; moving a non-custom-named station into a new district auto-updates its name (preserving manually renamed stops).
+  - **Hold to Boost, Heatmap & Playable Border:** Renamed `"Hold to Boost"` with `setPointerCapture` + sustained `1.35x` trickle hold; added toggleable live crowd/demand heatmap button and subtle dashed `playBounds` vignette frame; expanded Masterplan ranks + added `Seamless Transfers` & `Express Viaduct Charter`; rate-limited routine drone Gazette articles and deduplicated active contracts; file-based `.json` export/import in Company HQ.
+  - **Save Schema v5:** `idle-transit.save.v5` migrates safely from `v4`/`v3`.

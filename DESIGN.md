@@ -1,0 +1,127 @@
+# Idle Transit — Game Design Document
+
+## 1. Vision & Non-Negotiables
+
+**Idle Transit** is an offline-first, zero-dark-patterns idle public transit tycoon rendered as a nocturnal living metropolis. Players found a transit company, place stations directly onto cartographic city maps with real coastlines, river estuaries, districts, parks, and bridges, balance a 3-stage throughput pipeline, and keep overcrowding from spiraling into a municipal transit crisis.
+
+### Strict Zero-Dark-Patterns Charter
+- **100% offline-capable:** Runs locally with zero network dependency after initial load.
+- **Zero ads:** No interstitials, no rewarded video boosts, no ad SDKs.
+- **Zero IAP / payments / premium currencies:** One transparent operating currency per city plus earned Masterplan Blueprints.
+- **Zero artificial wait timers:** Every upgrade, repair, station placement, and route edit takes effect immediately; Dispatcher cooldowns are short active tactical abilities (not pay-to-skip timers).
+- **Zero dark-pattern offline traps:** Offline catch-up never inflicts fines, overdraft debt, morale loss, or vehicle breakdowns.
+
+---
+
+## 2. Grounded & Plausible Near-Future Transit Ladder
+
+All modes are grounded in real urban transit engineering, culminating in plausible near-future high-speed rail rather than sci-fi fantasy.
+
+| Tier | Mode | Status | Placement & Map Role |
+| --- | --- | --- | --- |
+| 1 | **City Bus** | v1 | Any arterial street; cheapest expansion, flexible high-stop urban coverage |
+| 2 | **Tram / Light Rail** | v1 | Dedicated surface rail corridors; higher capacity & smoother boarding |
+| 3 | **Harbor Ferry** | M2 | Waterfront-only docks slicing straight across bays and canals with water wakes |
+| 4 | **Underground Metro** | M2 | Subterranean tunnels bypassing surface streets and bridges completely |
+| 5 | **Urban Cable Car** | M2/M3 | Direct 2–3 stop aerial link spanning hills or rivers with bunching-proof flow |
+| 6 | **Commuter Rail (S-Bahn)** | M3 | Long, low-stop heavy multi-car corridors linking outer suburbs to the Hub |
+| 7 | **Automated Skytrain** | M3 | Driverless elevated guideways running above dense blocks with rapid headways |
+| 8 | **High-Speed Intercity Rail** | M3 | Flagship regional/airport spine moving massive volumes between landmarks |
+| 9 | **Express Maglev** | M3 | Dedicated magnetic levitation airport/corridor express (2–3 high-fare stops) |
+| 10 | **Low-Pressure Vacuum Rail** | M3 Capstone | Subterranean evacuated-tube maglev express connecting major terminals |
+
+---
+
+## 3. Core Gameplay Loop
+
+### 3.1 Company Founding
+Before entering the live map, the player creates their transit authority:
+- Company Name (custom or randomized)
+- Custom geometric Emblem & Livery accent color
+- Starting City: **Vespera Bay** or **Aurelia Crossing**
+- Starting Transit Mode: **City Bus (`B1`)** or **Tram / Light Rail (`T1`)**
+- Starting **Vehicle Variant** (real Capacity vs. Speed vs. Max Stops vs. Reliability trade-offs)
+
+### 3.2 Vehicle Variants (v1)
+
+| Mode | Variant | Capacity | Speed | Max Stops | Reliability | Role |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| Bus | **CityHopper Micro** | 18 | 1.10x | 8 | 96% | Dense local neighborhood chains |
+| Bus | **MetroLink Artic** | 42 | 0.85x | 6 | 90% | High-volume arterial workhorse |
+| Bus | **SwiftCoach Express** | 28 | 1.45x | 3 | 82% | Fast cross-bridge express shuttle |
+| Tram | **Heritage Streetcar** | 56 | 0.88x | 6 | 97% | Dependable high-capacity urban loop |
+| Tram | **Vektor LRT-2** | 48 | 1.18x | 4 | 90% | Balanced rapid surface corridor |
+| Tram | **Rapid Glider** | 62 | 1.42x | 3 | 80% | Express peak-hour spine runner |
+
+*Swapping variants requires the line's stop count to fit within the new variant's `Max Stops` limit, turning spatial placement into a genuine tactical choice.*
+
+### 3.3 Free Station Placement & Auto-Routed Corridors
+- Entering **Place Station** mode smoothly expands the map to **~85% viewport height** so players can survey districts comfortably.
+- Pointer/touch drags snap magnetically to valid street intersections/arterials (rejecting water polygons and locations inside another station's minimum spacing halo of `78` logical units).
+- Live ghost preview displays the **catchment radius ring**, highlights nearby overlapping stations, and calculates **fair demand splitting** (overlapping stations divide local district demand rather than duplicating it, rewarding geographic spread).
+- Added stations automatically route sleek curved corridors to the line and route water crossings cleanly over physical **bridges**.
+
+### 3.4 Three-Stage Bottleneck Balancing
+Every city balances three coupled throughput rates (live telemetry in `riders/min`):
+1. **Station Concourses:** Boarding capacity and platform queue limits across all stops (plus local demand).
+2. **Fleet Haulage:** Active vehicles x effective capacity x speed factor x dwell efficiency x surge/dispatcher multipliers.
+3. **Hub Clearing:** Central Interchange fare-gate and transfer processing rate.
+
+The console automatically flags the tightest stage with a crisp **BOTTLENECK** indicator so players immediately know where their next dollar earns the highest return.
+
+### 3.5 Active Tools & Feedback
+- **Hold-to-Dispatch Surge:** Press and hold the tactile dispatch bar to pulse burst speed & clearing waves from the Central Hub (`$0` cost — also serves as an emergency jam-breaker).
+- **Aerial & Golden Drones:** Occasional courier drones drift across the skyline with grounded cast shadows; tapping collects instant operating cash or a Golden burst multiplier + Gazette headline.
+- **Active Dispatchers (v1):**
+  - **Marta Vance** (Corridor Chief): `+80%` fleet speed & `-50%` dwell for `25s` (`70s` cooldown).
+  - **Kenji Sato** (Hub Director): `+110%` hub clearing & freezes overcrowding buildup for `20s` (`75s` cooldown).
+- **Transit Gazette:** Live scrolling city ticker anchored beneath the top bar. Tapping opens the full dark editorial broadsheet covering local ridership milestones, fleet changes, drone sightings, Morale reports, and crisis callouts.
+
+---
+
+## 4. Ruthless Transit Crisis (Hard to Trigger, Safe Offline)
+
+Overcrowding is deliberately forgiving during normal play, punishing only sustained neglect while actively playing:
+
+| State | Station Fill | Visual & Gameplay Effect |
+| --- | --- | --- |
+| **Nominal** | `0% – 74%` | Crisp Cyan capacity ring; full fare efficiency & slow Morale recovery |
+| **Congested** | `75% – 94%` | Amber ring; `+35%` dwell slowdown; `crisisTimer` drains rapidly if dropping below 90% |
+| **Critical Grace** | `95% – 100%` | Pulsing Coral/Amber countdown arc filling a **`12s` grace timer** before penalties engage |
+| **Crisis Active** | `100%` (`>= 12s`) | Crimson pulsing beacon spilling light onto nearby blocks; **Delay Refund Fines** drain live cash down to a `-$5,000` **Municipal Overdraft Debt** floor; **`-30%` corridor speed & `2x` dwell** bunching; **Local Civic Morale erosion**; accelerated reliability drain risking **vehicle breakdowns** |
+
+### Anti-Soft-Lock Guarantees
+- **Hold-to-Dispatch Surge** is always `$0` and immediately boosts clearing & speed.
+- **Field Repair** restores a stalled vehicle for a small operating fee — or **`$0` Emergency Tow** when `city.cash <= 0`.
+- **`$0` Emergency Relief** on any crisis station clears a surge of stranded riders to stop the bleed immediately.
+- **Strict Zero Offline Losses:** Both closed-app offline catch-up and background simulation of non-active cities run on balanced steady-state throughput (`min(concourseRate, fleetRate, hubRate)`). They **never** deduct fines, push cash negative, lower Civic Morale, or stall vehicles.
+
+---
+
+## 5. Multi-City Economy
+
+- **Strictly Per-City (persists continuously on switch):**
+  - Operating Cash (including local overdraft debt if live crisis occurred)
+  - **Local Civic Morale** (`0..100`, strictly isolated — a crisis in *Vespera Bay* never hurts *Aurelia Crossing*)
+  - Placed Stations, Transit Lines, Vehicles, Active Variants, and Upgrade Levels
+  - City-scoped Transit Gazette issue archive
+- **Global Company Layer:**
+  - Company Name, Emblem, Livery Color
+  - **Achievements** (permanent corporate fare efficiency bonus `+5%` each + Masterplan Blueprints)
+  - **Masterplan Blueprints** (persistent progression currency for M3 Epic Research tree)
+  - **Corporate Seed Grant:** Optional capped one-time transfer (`$1,200`) from an established city with surplus cash to jump-start a newly opened city.
+
+---
+
+## 6. City Dossiers (v1)
+
+1. **Vespera Bay** — Coastal twin-peninsula harbor divided by a deep river estuary, spanned by **two suspension bridges** (North Arch & Harbor Span). Districts: *Financial Core*, *Waterfront Market*, *Harbor Island*, *Botanic Commons*, *Hillside Terrace*, *East Docks*.
+2. **Aurelia Crossing** — Winding twin-channel river metropolis anchored around historic *Canal Island*, connected by **three crossings** (Civic Viaduct, Foundry Bridge, Eastgate Span). Districts: *Civic Plaza*, *Canal Quarter*, *University Greenbelt*, *West Foundry*, *Northridge Heights*, *Rivergate Exchange*.
+
+---
+
+## 7. Roadmap
+
+- **Milestone 1 (Playable Styled v1):** Founding screen, Midnight Metro Control design system, PixiJS v8 nocturnal world for Vespera Bay & Aurelia Crossing, free magnetic station placement + catchment overlap splitting, Bus & Tram (3 variants each), 3-stage bottleneck console, Hold-to-Dispatch, Drones, 2 Dispatchers, Ruthless Transit Crisis + Zero Offline Losses, Persistent Multi-City Switching + Seed Grant, Openable Gazette, Achievements, Sparse Web Audio SFX, PWA offline bundle, GitHub Pages live playtest link.
+- **Milestone 2 (Feel Tuning + Android APK + Mode Expansion):** Playtest tuning, Capacitor Android APK build, Harbor Ferry (waterfront docks & wakes), Underground Metro (tunnels), Fare Classes & Load-Factor gauges, Charter Contracts, Light Theme toggle.
+- **Milestone 3 (Full Tycoon Depth):** Additional cities, Cable Car / Commuter Rail / Skytrain / High-Speed Rail / Express Maglev / Low-Pressure Vacuum Rail, full Masterplan Blueprint research tree, expanded Achievement wall.

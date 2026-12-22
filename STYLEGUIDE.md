@@ -1,0 +1,123 @@
+# Idle Transit — Style Guide (`Midnight Metro Control`)
+
+## 1. Design Direction
+
+**Midnight Metro Control** combines a **nocturnal living city operations table** with crisp Swiss transit signage. It deliberately rejects default Material You / M3 app chrome, emojis, pastel bento boxes, purple-on-dark typography, and headline biscuit pills.
+
+Every visual element serves immediate gameplay readability:
+- Water stays deep, calm, and receding so land, bridges, and corridors pop instantaneously.
+- Illuminated districts communicate demand density organically through city-block warmth and height.
+- Round stations use unambiguous concentric color telemetry (Cyan -> Amber -> Coral -> Crimson Crisis).
+- Controls look like brushed dark-slate dispatch hardware with razor-sharp `1px` steel highlights and tabular numeric counters.
+
+---
+
+## 2. Color Tokens
+
+### 2.1 Dark Theme (Default — v1)
+
+| Token | Hex | Usage |
+| --- | --- | --- |
+| `--bg-ocean` | `#070E18` | Primary water & viewport canvas floor |
+| `--bg-ocean-shallow` | `#0C1A2B` | Coastal shelf & estuary bathymetry |
+| `--map-land` | `#121D2D` | Base landmass polygon fill |
+| `--map-land-elev` | `#18263A` | Elevated district terrain & hillside pads |
+| `--map-park` | `#122A25` | Park greenbelts & botanic commons |
+| `--map-road` | `#1D2D44` | Secondary local street grid |
+| `--map-arterial` | `#273D5B` | Primary avenues & magnetic snap targets |
+| `--map-bridge` | `#364F72` | Physical bridge decks & pylon highlights |
+| `--surface-console` | `#0B131F` | Bottom command console & modal base |
+| `--surface-card` | `#111C2D` | Bottleneck upgrade cards & row surfaces |
+| `--surface-card-hi` | `#17253B` | Active/pressed card & header bar fill |
+| `--border-steel` | `#24364F` | Primary `1px` specular hardware edge |
+| `--border-steel-hi` | `#355075` | Hover/focused edge & modal divider |
+| `--text-primary` | `#E6EEF7` | Primary labels & key numerals |
+| `--text-secondary` | `#8EA4C0` | Supporting telemetry & descriptions |
+| `--text-muted` | `#5F7592` | Captions, inactive tags, units |
+
+### 2.2 Signal Pigments
+
+| Token | Hex | Usage |
+| --- | --- | --- |
+| `--signal-cyan` | `#22D3EE` | Line B1 (Bus), Nominal station state, Surge wave |
+| `--signal-amber` | `#F59E0B` | Line T1/T2 (Tram), Congested warning (`75–94%`), Bottleneck focus |
+| `--signal-emerald` | `#10B981` | Positive cash flow, healthy Civic Morale, valid upgrade confirm |
+| `--signal-sky` | `#38BDF8` | Hub clearing telemetry & informational badges |
+| `--signal-coral` | `#FB7185` | Critical grace window (`95–100%`, `<12s`) |
+| `--signal-crimson` | `#EF4444` | Active Ruthless Crisis, delay fines, overdraft debt, breakdown beacon |
+| `--signal-gold` | `#FBBF24` | Golden Drone bonus & Achievement trophies |
+
+*(No purple/violet fonts on dark surfaces.)*
+
+### 2.3 Planned Light Theme Token Mapping (Milestone 2 Toggle)
+
+| Token | Planned Light Hex | Notes |
+| --- | --- | --- |
+| `--bg-ocean` | `#D7E3EE` | Architectural blueprint water |
+| `--map-land` | `#EEF2F6` | Warm alabaster paper terrain |
+| `--map-park` | `#CFE3D8` | Muted botanical green |
+| `--surface-console` | `#F6F8FB` | Frosted drafting console |
+| `--surface-card` | `#FFFFFF` | Crisp flat sheet with `#C8D5E3` border |
+| `--text-primary` | `#101B29` | High-contrast ink |
+
+---
+
+## 3. Typography
+
+- **Zero external font CDN dependency** (100% offline guaranteed).
+- **UI Headings & Labels:** `'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif` — clean neo-grotesk with tight tracking (`-0.015em`) on titles and crisp uppercase micro-tracking (`0.08em`) on panel labels.
+- **Numeric Telemetry:** `'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace` with `font-variant-numeric: tabular-nums` enforced on **every** live counter (cash, `$/s`, `riders/min`, station fill, cooldown timers) so digits never jitter horizontally.
+- **Minimum font size:** `12px` across all UI components and map labels.
+
+---
+
+## 4. Layout System
+
+### 4.1 Mobile Portrait (Primary Target — `390x844`)
+- **Top Bar (~48px):** City switcher pill, Cash / Net `$/s` (plus crimson fine readout if active), Local Civic Morale mini-gauge, Mute, Menu/Company icon.
+- **Gazette Ticker Strip (~28px):** Single-line tappable news bar opening the full dark editorial modal.
+- **Interactive Living World (~55–60%):** Full-bleed PixiJS v8 canvas with subtle floating zoom/recenter cluster & station inspector toast.
+- **Command Console (~40%):**
+  1. Three side-by-side bottleneck cards (`Concourses` | `Fleet` | `Hub`) with live `riders/min`, automatic `BOTTLENECK` badge, and 1-tap upgrade button.
+  2. Full-width tactile **Hold-to-Dispatch Surge** bar.
+  3. Five-button compact action dock (`Place`, `Lines`, `Dispatch`, `Cities`, `Company`).
+
+### 4.2 Auto-Expand Placement Mode
+When placing a station, the bottom Command Console gracefully compresses into a compact confirmation/cancel tray (`~15%`), expanding the live map to **`~85%`** for effortless magnetic street snapping and catchment inspection.
+
+### 4.3 Desktop / Tablet Landscape (`>= 900px`)
+- Two-column command deck: interactive living world fills **`~68–72%`** left viewport; docked Midnight Metro Control console occupies a sleek **`360px`** right rail with identical components.
+
+---
+
+## 5. Custom Iconography & App Icon
+
+- **Zero emojis anywhere** in UI chrome, Gazette, notifications, or code strings.
+- All UI icons are crisp `24x24` technical vector SVGs (`stroke-width: 1.75`, `stroke-linecap: round`, `stroke-linejoin: round`, `fill="none"`) inheriting `currentColor`.
+- **Route Badges:** Swiss rounded-square badges (`B1`, `T1`, `T2`) pairing high-contrast dark ink on solid signal fills (`#22D3EE` / `#F59E0B`).
+- **App Icon (`public/icon.svg`, `192px`, `512px`):** Midnight slate rounded tile depicting a glowing cyan & amber transit interchange crossing a subtle river estuary with concentric central hub rings.
+
+---
+
+## 6. Map Visual Language (PixiJS v8 WebGL2)
+
+1. **Bathymetric Water:** Deep `#070E18` ocean transitioning into `#0C1A2B` coastal contours, delicate shoreline rim highlight, and soft animated water shimmer.
+2. **District Architecture:** Deterministic lit city-block footprints denser in urban cores, softer in suburbs, accented with micro warm-white/pale-cyan window flecks.
+3. **Physical Bridges:** Distinct decked spans with steel side rails and warm beacon pylons marking every water crossing.
+4. **Transit Corridors:** Soft additive outer glow pass + crisp solid corridor core (+ subtle cross-tie sleepers on Tram lines).
+5. **Round Stations:** Concentric fill arc (`0–100%`), crisp dark inner plate, live rider count (`14/40`), subtle orbiting commuter dots, and radial light spill onto city blocks during active Crisis.
+6. **Vehicles:** Distinct miniature top-down silhouettes (articulated/express/micro Bus vs. twin-car Tram) with forward headlight cones, smooth spline-tangent rotation, and flashing hazard beacon if broken down.
+
+---
+
+## 7. Audio Specification (Sparse & Event-Only)
+
+- **Strictly zero** continuous hums, engine loops, ambient beds, or tick-spam.
+- Pure Web Audio API oscillator/envelope cues fired only on discrete events:
+  - `placeStation`: muted mechanical clack + subtle ascending cyan two-note chime
+  - `upgrade`: crisp short hardware click-thock
+  - `surgeStart`: soft filtered swell accent (silent while holding)
+  - `droneCollect`: crisp harmonic ping (warmer double-chime for Golden Drone)
+  - `crisisAlert`: restrained two-pulse warning tone, **rate-limited to >= 20s**
+  - `openModal` / `switchCity`: minimal light UI click
+- Instant 1-tap Mute toggle persisted locally.

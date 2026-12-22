@@ -1,11 +1,11 @@
 import { DISPATCHERS } from '../sim/catalog';
-import type { CityState } from '../sim/types';
+import type { CityState, DispatcherDef } from '../sim/types';
 import { IconBolt, IconClose, IconUsers } from './Icons';
 
 interface DispatchersModalProps {
   city: CityState;
   onClose: () => void;
-  onTrigger: (id: 'marta-vance' | 'kenji-sato') => void;
+  onTrigger: (id: DispatcherDef['id']) => void;
 }
 
 export function DispatchersModal({ city, onClose, onTrigger }: DispatchersModalProps) {

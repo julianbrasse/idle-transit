@@ -15,26 +15,34 @@ import {
   createNewGame,
   deleteStation,
   emergencyRelief,
+  getStationInterchangeMult,
   moveStation,
   placeStation,
   removeStationFromLine,
+  renameLine,
+  renameStation,
   reorderLineStop,
   repairVehicle,
   resetLineWaypoints,
+  respondToCivicEvent,
   sellVehicle,
   sendSeedGrant,
+  setLineColor,
   setLineFareClass,
   setLineSegmentWaypoint,
   setLineVariant,
   simulateOffline,
   switchCity,
   tickSimulation,
+  toggleLineLoop,
+  triggerCharterPrestige,
+  triggerDispatcher,
   unlockMode,
 } from './engine';
 import { buildCorridorPath, dist, evaluateStationPlacement } from './placement';
 import { parseGameState, serializeGameState } from './storage';
 
-describe('Idle Transit v3 simulation core', () => {
+describe('Idle Transit v4 simulation core', () => {
   it('routes buses and trams strictly along roads & bridges instead of diagonals', () => {
     const def = getCityDef('vespera-bay');
     const path = buildCorridorPath(
@@ -194,8 +202,9 @@ describe('Idle Transit v3 simulation core', () => {
     }
 
     const restored = parseGameState(serializeGameState(state));
-    expect(restored?.schemaVersion).toBe(3);
+    expect(restored?.schemaVersion).toBe(4);
     expect(restored?.cities['vespera-bay'].lines[0].offsetPolyline.length).toBeGreaterThan(1);
+    expect(restored?.cities['montclair-basin']).toBeDefined();
   });
 
   it('keeps Ruthless Transit Crisis hard to trigger, zero-loss offline, and isolates multi-city morale', () => {
@@ -236,5 +245,107 @@ describe('Idle Transit v3 simulation core', () => {
     expect(state.cities['aurelia-crossing'].founded).toBe(true);
     switchCity(state, 'vespera-bay');
     expect(setLineVariant(state, city.lines[0].id, 'metrolink-artic').ok).toBe(true);
+  });
+
+  it('supports closed Loop lines wrapping vehicles continuously without reversing', () => {
+    const state = createNewGame({
+      companyName: 'Circle Loop Co',
+      emblem: 'compass',
+      liveryColor: '#22D3EE',
+      startingCityId: 'montclair-basin',
+      startingMode: 'bus',
+      startingVariantId: 'metrolink-artic',
+    });
+    const city = state.cities['montclair-basin'];
+    const b1 = city.lines[0];
+    expect(b1.stopIds.length).toBeGreaterThanOrEqual(3);
+    const openLen = b1.totalLength;
+    expect(toggleLineLoop(state, b1.id).ok).toBe(true);
+    expect(b1.isLoop).toBe(true);
+    expect(b1.totalLength).toBeGreaterThan(openLen);
+
+    const veh = city.vehicles[0];
+    veh.direction = 1;
+    veh.segmentProgress = 0.99;
+    veh.dwellTimer = 0;
+    for (let i = 0; i < 6; i++) tickSimulation(state, 0.25, 2000 + i * 250);
+    expect(veh.direction).toBe(1);
+    expect(veh.segmentProgress).toBeLessThan(0.5);
+  });
+
+  it('applies interchange transfer bonuses, unlocks cable/rail/hsr, and supports rename & color', () => {
+    const state = createNewGame({
+      companyName: 'Alpine Express',
+      emblem: 'tram',
+      liveryColor: '#A855F7',
+      startingCityId: 'montclair-basin',
+      startingMode: 'bus',
+      startingVariantId: 'metrolink-artic',
+    });
+    const city = state.cities['montclair-basin'];
+    city.cash = 30000;
+
+    expect(unlockMode(state, 'cable').ok).toBe(true);
+    expect(unlockMode(state, 'rail').ok).toBe(true);
+    expect(unlockMode(state, 'hsr').ok).toBe(true);
+
+    const hub = city.stations.find((s) => s.isHub)!;
+    // Hub is served by Bus (surface) + Rail + HSR (rapid) -> multi-mode interchange bonus!
+    const icMult = getStationInterchangeMult(city, hub.id);
+    expect(icMult).toBeGreaterThan(1.4);
+
+    // Rename station/line and set custom color
+    expect(renameStation(state, hub.id, 'Montclair Grand').ok).toBe(true);
+    expect(hub.name).toBe('Montclair Grand');
+    expect(renameLine(state, city.lines[0].id, 'Lakefront Express').ok).toBe(true);
+    expect(setLineColor(state, city.lines[0].id, '#10B981').ok).toBe(true);
+    expect(city.lines[0].color).toBe('#10B981');
+
+    // New dispatchers work cleanly
+    city.vehicles[0].brokenDown = true;
+    expect(triggerDispatcher(state, 'elena-rostova').ok).toBe(true);
+    expect(city.vehicles[0].brokenDown).toBe(false);
+    expect(triggerDispatcher(state, 'devon-brooks').ok).toBe(true);
+  });
+
+  it('handles Gazette civic events, Charter Prestige preserving other cities, and v3->v4 migration', () => {
+    const state = createNewGame({
+      companyName: 'Civic Charter Corp',
+      emblem: 'crown',
+      liveryColor: '#22D3EE',
+      startingCityId: 'vespera-bay',
+      startingMode: 'bus',
+      startingVariantId: 'metrolink-artic',
+    });
+    const vb = state.cities['vespera-bay'];
+    vb.nextCivicEventTimer = 0.1;
+    tickSimulation(state, 0.25, 1000);
+    expect(vb.activeCivicEvent?.status).toBe('offered');
+    expect(respondToCivicEvent(state, true).ok).toBe(true);
+    expect(vb.activeCivicEvent?.status).toBe('active');
+    const bpBefore = state.company!.blueprints;
+    // Fast-forward event completion (tickSimulation clamps dt <= 0.25s -> 220 * 0.25s = 55s)
+    for (let i = 0; i < 220; i++) tickSimulation(state, 0.25, 2000 + i * 250);
+    expect(state.company!.blueprints).toBeGreaterThan(bpBefore);
+
+    // Prestige preserves Aurelia Crossing and bumps Vespera charterTier
+    state.cities['aurelia-crossing'].founded = true;
+    state.cities['aurelia-crossing'].cash = 4444;
+    vb.lifetimeRiders = 2000;
+    const bpPre = state.company!.blueprints;
+    expect(triggerCharterPrestige(state).ok).toBe(true);
+    expect(state.cities['vespera-bay'].charterTier).toBe(1);
+    expect(state.cities['aurelia-crossing'].cash).toBe(4444);
+    expect(state.company!.blueprints).toBeGreaterThan(bpPre);
+
+    // Simulate a legacy v3 save missing montclair-basin and verify clean v4 migration
+    const rawV3 = JSON.parse(serializeGameState(state));
+    rawV3.schemaVersion = 3;
+    delete rawV3.cities['montclair-basin'];
+    delete rawV3.company.onboardingStep;
+    const migrated = parseGameState(JSON.stringify(rawV3));
+    expect(migrated?.schemaVersion).toBe(4);
+    expect(migrated?.cities['montclair-basin']).toBeDefined();
+    expect(migrated?.company?.onboardingStep).toBe(3);
   });
 });

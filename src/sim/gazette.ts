@@ -142,3 +142,40 @@ export function buildMilestoneArticle(
     timestampMs
   );
 }
+
+export function buildCivicEventArticle(
+  cityId: CityId,
+  edition: number,
+  eventTitle: string,
+  districtName: string,
+  description: string,
+  timestampMs: number
+): GazetteArticle {
+  return createGazetteArticle(
+    cityId,
+    edition,
+    'event',
+    `Special Charter: ${eventTitle} (${districtName})`,
+    `${description} Open the Gazette to accept or decline this municipal charter contract.`,
+    timestampMs
+  );
+}
+
+export function buildCharterPrestigeArticle(
+  cityId: CityId,
+  edition: number,
+  companyName: string,
+  cityName: string,
+  tier: number,
+  blueprintsAwarded: number,
+  timestampMs: number
+): GazetteArticle {
+  return createGazetteArticle(
+    cityId,
+    edition,
+    'milestone',
+    `${cityName} Advances to Charter Tier ${tier}`,
+    `${companyName} ratified a sweeping modernization charter, banking +${blueprintsAwarded} permanent Blueprints and raising fare prestige by +25% across ${cityName}.`,
+    timestampMs
+  );
+}

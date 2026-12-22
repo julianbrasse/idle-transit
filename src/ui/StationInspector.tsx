@@ -1,8 +1,22 @@
 import { useState } from 'react';
 import { CRISIS_GRACE_SEC, getVariantById } from '../sim/catalog';
-import { formatMoney, formatRate, getLinesServingStation } from '../sim/engine';
+import {
+  formatMoney,
+  formatRate,
+  getLinesServingStation,
+  getStationInterchangeMult,
+} from '../sim/engine';
 import type { CityState, StationState } from '../sim/types';
-import { IconCheck, IconClose, IconEditRoute, IconMove, IconPlus, IconTrash, IconWarning } from './Icons';
+import {
+  IconCheck,
+  IconClose,
+  IconEditRoute,
+  IconMove,
+  IconPlus,
+  IconRename,
+  IconTrash,
+  IconWarning,
+} from './Icons';
 
 interface StationInspectorProps {
   city: CityState;
@@ -12,6 +26,7 @@ interface StationInspectorProps {
   onEmergencyRelief: (stationId: string) => void;
   onMoveStation: (stationId: string) => void;
   onDeleteStation: (stationId: string) => void;
+  onRenameStation: (stationId: string, name: string) => void;
   onToggleLineMembership: (lineId: string, stationId: string, add: boolean) => void;
   onEditLine: (lineId: string) => void;
   onDeployVehicleOnLine: (lineId: string, stationId: string) => void;
@@ -25,17 +40,21 @@ export function StationInspector({
   onEmergencyRelief,
   onMoveStation,
   onDeleteStation,
+  onRenameStation,
   onToggleLineMembership,
   onEditLine,
   onDeployVehicleOnLine,
 }: StationInspectorProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [draftName, setDraftName] = useState(station.name);
 
   const fillPct = station.isHub
     ? Math.min(100, Math.round((city.hubQueue / Math.max(1, city.hubCapacity)) * 100))
     : Math.min(100, Math.round((station.queue / Math.max(1, station.capacity)) * 100));
   const boostCost = Math.round(145 * Math.pow(1.65, station.localBoostLevel));
   const servingLines = getLinesServingStation(city, station.id);
+  const icMult = getStationInterchangeMult(city, station.id);
   const primaryLine = servingLines[0] ?? city.lines.find((l) => l.id === station.lineId) ?? city.lines[0];
   const lineUnitCost = primaryLine ? getVariantById(primaryLine.variantId).vehicleCost : 250;
   const lineUnitsCount = primaryLine
@@ -45,11 +64,51 @@ export function StationInspector({
   const servingLabel =
     servingLines.length > 0 ? servingLines.map((l) => l.code).join(', ') : primaryLine?.code ?? '-';
 
+  const handleSaveName = () => {
+    const clean = draftName.trim();
+    if (clean) onRenameStation(station.id, clean);
+    setEditingName(false);
+  };
+
   return (
     <div className="inspector-card" id="station-inspector" role="dialog" aria-label={station.name}>
       <div className="inspector-head">
-        <div>
-          <div className="inspector-title">{station.name}</div>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          {editingName ? (
+            <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+              <input
+                id="station-rename-input"
+                type="text"
+                className="inline-rename-input"
+                value={draftName}
+                maxLength={28}
+                onChange={(e) => setDraftName(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleSaveName()}
+                autoFocus
+              />
+              <button id="station-rename-save" type="button" className="seq-btn" onClick={handleSaveName} aria-label="Save station name">
+                <IconCheck size={14} />
+              </button>
+            </div>
+          ) : (
+            <div className="inspector-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {station.name}
+              </span>
+              <button
+                id="station-rename-btn"
+                type="button"
+                className="inline-pencil-btn"
+                onClick={() => {
+                  setDraftName(station.name);
+                  setEditingName(true);
+                }}
+                aria-label="Rename station"
+              >
+                <IconRename size={12} />
+              </button>
+            </div>
+          )}
           <div className="inspector-sub">
             {station.isHub
               ? `Central Interchange Hub · Lines ${servingLabel}`
@@ -83,6 +142,11 @@ export function StationInspector({
         {!station.isHub && (
           <span>
             Demand: <strong>{station.effectiveDemandPerMin}/m</strong>
+          </span>
+        )}
+        {icMult > 1.0 && (
+          <span style={{ color: 'var(--signal-emerald)', fontWeight: 800 }}>
+            Interchange +{Math.round((icMult - 1) * 100)}%
           </span>
         )}
         {primaryLine && (

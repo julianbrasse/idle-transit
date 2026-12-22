@@ -139,3 +139,10 @@ When placing a station, the bottom Command Console gracefully compresses into a 
 - **Interchange Dots & Label Legibility:** Multi-line stations render crisp color-coded interchange dots on the top-left rim; district labels fade near stations (`< 105px`); floating `+$` popups spawn at `y - 52`; top-bar Morale dial is widened to `40x40` so `100` sits cleanly inside the ring.
 - **Android WebGL Arc Rule:** Never use PixiJS v8 `Graphics.arc()` in `WorldStage`; always use `drawArcPolyline` (`beginPath` + `moveTo`/`lineTo`) to avoid stray lines to `(0, 0)` on mobile GPU drivers.
 
+---
+
+## 10. v4 Visual Language, Mini-Map & Onboarding
+
+- **Rounded-Corner Parallel Lines & New Mode Silhouettes:** `roundPolylineCorners` fillets every parallel lane bend smoothly. Cable Cars render twin aerial steel cables, pylons, and hanging cabins; Commuter Rail draws emerald dual rails with ballast ties and 3-car consists; High-Speed Rail renders an electric-sky speed stripe and tapered bullet express.
+- **Live Feedback & Wayfinding:** Place Mode displays radial district demand heatmap halos and line selector chips; boarding stations emit micro commuter particles into arriving vehicles; subtle ambient Rush/Night tinting stays `<= 0.08` alpha to keep map readability sharp.
+- **HUD Additions:** Toggleable interactive SVG overview **Mini-Map** with viewport rectangle and click-to-pan; camera-jump crisis and breakdown alert actions; compact Rush Hour clock pill in the TopBar; interactive Civic Event cards in Gazette; SVG sparkline in HQ Analytics; skippable 3-step onboarding hint pill.

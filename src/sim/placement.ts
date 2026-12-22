@@ -185,13 +185,13 @@ export function orderStopsForRoute(hubPos: Vec2, stops: Array<{ id: string; pos:
   return ordered.map((s) => s.id);
 }
 
-function buildCurvedWaterArc(a: Vec2, b: Vec2, via?: Vec2): Vec2[] {
+function buildCurvedWaterArc(a: Vec2, b: Vec2, via?: Vec2, bendRatio = 0.12, maxOffset = 34): Vec2[] {
   const mx = (a.x + b.x) * 0.5;
   const my = (a.y + b.y) * 0.5;
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const len = Math.max(1, Math.hypot(dx, dy));
-  const offset = Math.min(34, len * 0.12);
+  const offset = Math.min(maxOffset, len * bendRatio);
   const ctrl = via ?? { x: mx - (dy / len) * offset, y: my + (dx / len) * offset };
   const out: Vec2[] = [];
   const steps = 10;
@@ -203,6 +203,46 @@ function buildCurvedWaterArc(a: Vec2, b: Vec2, via?: Vec2): Vec2[] {
       y: inv * inv * a.y + 2 * inv * t * ctrl.y + t * t * b.y,
     });
   }
+  return out;
+}
+
+export function roundPolylineCorners(pts: Vec2[], radius = 16): Vec2[] {
+  if (pts.length < 3 || radius <= 1) return pts;
+  const out: Vec2[] = [{ ...pts[0] }];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const prev = pts[i - 1];
+    const curr = pts[i];
+    const next = pts[i + 1];
+    const v1x = prev.x - curr.x;
+    const v1y = prev.y - curr.y;
+    const v2x = next.x - curr.x;
+    const v2y = next.y - curr.y;
+    const l1 = Math.hypot(v1x, v1y);
+    const l2 = Math.hypot(v2x, v2y);
+    if (l1 < 8 || l2 < 8) {
+      out.push({ ...curr });
+      continue;
+    }
+    const u1x = v1x / l1;
+    const u1y = v1y / l1;
+    const u2x = v2x / l2;
+    const u2y = v2y / l2;
+    const dot = u1x * u2x + u1y * u2y;
+    // Skip nearly straight segments or sharp 180-degree reversals
+    if (dot < -0.96 || dot > 0.92) {
+      out.push({ ...curr });
+      continue;
+    }
+    const r = Math.min(radius, l1 * 0.36, l2 * 0.36);
+    const pStart = { x: curr.x + u1x * r, y: curr.y + u1y * r };
+    const pEnd = { x: curr.x + u2x * r, y: curr.y + u2y * r };
+    const pMid = {
+      x: 0.25 * pStart.x + 0.5 * curr.x + 0.25 * pEnd.x,
+      y: 0.25 * pStart.y + 0.5 * curr.y + 0.25 * pEnd.y,
+    };
+    out.push(pStart, pMid, pEnd);
+  }
+  out.push({ ...pts[pts.length - 1] });
   return out;
 }
 
@@ -236,33 +276,63 @@ export function buildCorridorPath(
   cityDef: CityDef,
   stops: Vec2[],
   mode: TransitMode = 'bus',
-  segmentWaypoints: Record<number, Vec2> = {}
+  segmentWaypoints: Record<number, Vec2> = {},
+  isLoop = false
 ): { polyline: Vec2[]; segmentLengths: number[]; totalLength: number; edgeKeys: string[] } {
   if (stops.length === 0) return { polyline: [], segmentLengths: [], totalLength: 0, edgeKeys: [] };
   if (stops.length === 1) {
     return { polyline: [{ ...stops[0] }], segmentLengths: [0], totalLength: 0, edgeKeys: [] };
   }
 
+  const loopActive = isLoop && stops.length >= 3;
+  const legCount = loopActive ? stops.length : stops.length - 1;
   let rawPoints: Vec2[] = [];
   const edgeKeys: string[] = [];
 
   if (mode === 'ferry') {
     rawPoints.push({ ...stops[0] });
-    for (let i = 0; i < stops.length - 1; i++) {
-      rawPoints.push(...buildCurvedWaterArc(stops[i], stops[i + 1], segmentWaypoints[i]));
-      rawPoints.push({ ...stops[i + 1] });
+    for (let i = 0; i < legCount; i++) {
+      const b = stops[(i + 1) % stops.length];
+      rawPoints.push(...buildCurvedWaterArc(stops[i], b, segmentWaypoints[i], 0.12, 34));
+      rawPoints.push({ ...b });
+    }
+  } else if (mode === 'cable') {
+    // Direct aerial cable span across ridges and lakes
+    rawPoints.push({ ...stops[0] });
+    for (let i = 0; i < legCount; i++) {
+      const b = stops[(i + 1) % stops.length];
+      const wp = segmentWaypoints[i];
+      if (wp) rawPoints.push({ ...wp });
+      rawPoints.push({ ...b });
+    }
+  } else if (mode === 'rail' || mode === 'hsr') {
+    rawPoints.push({ ...stops[0] });
+    for (let i = 0; i < legCount; i++) {
+      const b = stops[(i + 1) % stops.length];
+      rawPoints.push(
+        ...buildCurvedWaterArc(
+          stops[i],
+          b,
+          segmentWaypoints[i],
+          mode === 'hsr' ? 0.08 : 0.05,
+          mode === 'hsr' ? 48 : 26
+        )
+      );
+      rawPoints.push({ ...b });
     }
   } else if (mode === 'metro') {
     rawPoints.push({ ...stops[0] });
-    for (let i = 0; i < stops.length - 1; i++) {
+    for (let i = 0; i < legCount; i++) {
+      const b = stops[(i + 1) % stops.length];
       const wp = segmentWaypoints[i];
       if (wp) rawPoints.push({ ...wp });
-      rawPoints.push({ ...stops[i + 1] });
+      rawPoints.push({ ...b });
     }
   } else {
     // True road-and-bridge Dijkstra shortest path for Bus & Tram!
-    for (let i = 0; i < stops.length - 1; i++) {
-      const leg = findRoadPath(cityDef, stops[i], stops[i + 1], segmentWaypoints[i]);
+    for (let i = 0; i < legCount; i++) {
+      const b = stops[(i + 1) % stops.length];
+      const leg = findRoadPath(cityDef, stops[i], b, segmentWaypoints[i]);
       if (i === 0) {
         rawPoints.push(...leg.points);
       } else {
@@ -385,15 +455,16 @@ export function computeParallelLineOffsets(lines: TransitLineState[]): void {
       });
     }
 
-    // Light smoothing pass to prevent sharp normal flips at intersections
-    const smoothed: Vec2[] = [rawOffset[0]];
-    for (let i = 1; i < rawOffset.length - 1; i++) {
+    // Smooth rounded corner fillets so parallel lines turn cleanly like a transit diagram!
+    const rounded = roundPolylineCorners(rawOffset, 18);
+    const smoothed: Vec2[] = [rounded[0]];
+    for (let i = 1; i < rounded.length - 1; i++) {
       smoothed.push({
-        x: rawOffset[i - 1].x * 0.2 + rawOffset[i].x * 0.6 + rawOffset[i + 1].x * 0.2,
-        y: rawOffset[i - 1].y * 0.2 + rawOffset[i].y * 0.6 + rawOffset[i + 1].y * 0.2,
+        x: rounded[i - 1].x * 0.14 + rounded[i].x * 0.72 + rounded[i + 1].x * 0.14,
+        y: rounded[i - 1].y * 0.14 + rounded[i].y * 0.72 + rounded[i + 1].y * 0.14,
       });
     }
-    smoothed.push(rawOffset[rawOffset.length - 1]);
+    smoothed.push(rounded[rounded.length - 1]);
 
     line.offsetPolyline = smoothed;
     const m = measurePolyline(smoothed);
@@ -488,9 +559,13 @@ export function evaluateStationPlacement(
     const sh = snapToShoreline(cityDef, { x: worldX, y: worldY });
     snappedPos = sh.pos;
     onValidSurface = sh.snapDist < 170;
-  } else if (mode === 'metro') {
+  } else if (mode === 'metro' || mode === 'hsr') {
     const clamped = clampToPlayBounds(cityDef, { x: worldX, y: worldY });
     snappedPos = { x: Math.round(clamped.x), y: Math.round(clamped.y) };
+    onValidSurface = findLandPolygonIndex(cityDef, snappedPos) !== -1;
+  } else if (mode === 'cable' || mode === 'rail') {
+    const sn = snapToRoadNetwork(cityDef, { x: worldX, y: worldY }, 38);
+    snappedPos = sn.pos;
     onValidSurface = findLandPolygonIndex(cityDef, snappedPos) !== -1;
   } else {
     // Allow building ANYWHERE on solid land across the huge map; snap magnetically when near a road!
@@ -514,7 +589,13 @@ export function evaluateStationPlacement(
     .map((id) => cityState.stations.find((s) => s.id === id)?.pos)
     .filter((p): p is Vec2 => Boolean(p));
   previewStops.push(snappedPos);
-  const { polyline } = buildCorridorPath(cityDef, previewStops, mode, targetLine.segmentWaypoints);
+  const { polyline } = buildCorridorPath(
+    cityDef,
+    previewStops,
+    mode,
+    targetLine.segmentWaypoints,
+    targetLine.isLoop
+  );
 
   let valid = true;
   let reason: string | null = null;
@@ -567,24 +648,30 @@ export function generateStationName(
   const suffixes =
     mode === 'ferry'
       ? ['Pier', 'Wharf', 'Landing', 'Jetty', 'Quay', 'Slip', 'Marina', 'Ferry Dock']
-      : mode === 'metro'
-        ? ['Underground', 'Tube', 'Subway', 'Concourse', 'Tunnel Gate', 'Terminal', 'Deep']
-        : [
-            'Square',
-            'Plaza',
-            'Crossing',
-            'Commons',
-            'Terrace',
-            'Gate',
-            'Arcade',
-            'Corner',
-            'Point',
-            'Park',
-            'Loop',
-            'Station',
-            'Yard',
-            'Row',
-          ];
+      : mode === 'cable'
+        ? ['Gondola', 'Peak', 'Ridge', 'Vista', 'Lift', 'Overlook', 'Station']
+        : mode === 'metro'
+          ? ['Underground', 'Tube', 'Subway', 'Concourse', 'Tunnel Gate', 'Terminal', 'Deep']
+          : mode === 'rail'
+            ? ['Regional', 'Junction', 'Central', 'Station', 'Yard', 'Parkway', 'Depot']
+            : mode === 'hsr'
+              ? ['Express', 'Grand Terminal', 'Concourse', 'Central', 'Hub', 'Gateway']
+              : [
+                  'Square',
+                  'Plaza',
+                  'Crossing',
+                  'Commons',
+                  'Terrace',
+                  'Gate',
+                  'Arcade',
+                  'Corner',
+                  'Point',
+                  'Park',
+                  'Loop',
+                  'Station',
+                  'Yard',
+                  'Row',
+                ];
   const base = districtName.split(' ')[0];
   for (const s of suffixes) {
     const candidate = `${base} ${s}`;

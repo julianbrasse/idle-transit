@@ -1,4 +1,4 @@
-export type TransitMode = 'bus' | 'tram' | 'ferry' | 'metro';
+export type TransitMode = 'bus' | 'tram' | 'cable' | 'ferry' | 'metro' | 'rail' | 'hsr';
 
 export type FareClass = 'economy' | 'standard' | 'executive';
 
@@ -8,9 +8,11 @@ export type BottleneckStage = 'concourse' | 'fleet' | 'hub';
 
 export type AlertLevel = 'nominal' | 'congested' | 'critical' | 'crisis';
 
-export type CityId = 'vespera-bay' | 'aurelia-crossing';
+export type CityId = 'vespera-bay' | 'aurelia-crossing' | 'montclair-basin';
 
 export type EmblemId = 'compass' | 'tram' | 'anchor' | 'crown' | 'flame' | 'navigation';
+
+export type RushPhase = 'dawn' | 'morning-rush' | 'midday' | 'evening-rush' | 'night';
 
 export type MasterplanUpgradeId =
   | 'platform-cap'
@@ -77,14 +79,48 @@ export interface ContractState {
   claimed: boolean;
 }
 
+export interface CivicEventTemplate {
+  id: string;
+  title: string;
+  description: string;
+  demandMult: number;
+  fareMult: number;
+  durationSec: number;
+  rewardCashBase: number;
+  rewardBlueprints: number;
+}
+
+export interface CivicEventState {
+  id: string;
+  title: string;
+  description: string;
+  districtId: string;
+  districtName: string;
+  demandMult: number;
+  fareMult: number;
+  durationSec: number;
+  remainingSec: number;
+  status: 'offered' | 'active' | 'completed' | 'declined';
+  rewardCash: number;
+  rewardBlueprints: number;
+}
+
+export interface CityAnalytics {
+  sampleTimerSec: number;
+  netCashHistory: number[];
+  ridersPerMinHistory: number[];
+  moraleHistory: number[];
+  lineEarnings: Record<string, number>;
+}
+
 export interface DispatcherDef {
-  id: 'marta-vance' | 'kenji-sato';
+  id: 'marta-vance' | 'kenji-sato' | 'elena-rostova' | 'devon-brooks';
   name: string;
   title: string;
   description: string;
   durationSec: number;
   cooldownSec: number;
-  effectKind: 'fleet-surge' | 'hub-lockdown';
+  effectKind: 'fleet-surge' | 'hub-lockdown' | 'fleet-repair-shield' | 'fare-audit';
 }
 
 export interface AchievementDef {
@@ -99,7 +135,8 @@ export interface AchievementDef {
     | { kind: 'drones-collected'; target: number }
     | { kind: 'cities-active'; target: number }
     | { kind: 'unlock-both-modes'; target: number }
-    | { kind: 'morale-peak'; target: number };
+    | { kind: 'morale-peak'; target: number }
+    | { kind: 'interchange-count'; target: number };
 }
 
 export interface DistrictDef {
@@ -163,6 +200,12 @@ export interface CityDef {
     { name: string; districtId: string; pos: Vec2 },
   ];
   metroStarterStop: { name: string; districtId: string; pos: Vec2 };
+  cableStarterStops?: [
+    { name: string; districtId: string; pos: Vec2 },
+    { name: string; districtId: string; pos: Vec2 },
+  ];
+  railStarterStop?: { name: string; districtId: string; pos: Vec2 };
+  hsrStarterStop?: { name: string; districtId: string; pos: Vec2 };
   waterDecorPaths: Vec2[][];
   pierRects?: Array<{ x: number; y: number; w: number; h: number; angle: number }>;
   seed: number;
@@ -218,6 +261,7 @@ export interface TransitLineState {
   color: string;
   variantId: string;
   fareClass: FareClass;
+  isLoop: boolean;
   loadFactor: number;
   stopIds: string[];
   segmentWaypoints: Record<number, Vec2>;
@@ -254,7 +298,7 @@ export interface GazetteArticle {
   cityId: CityId;
   headline: string;
   body: string;
-  category: 'milestone' | 'crisis' | 'expansion' | 'drone' | 'morale' | 'founding';
+  category: 'milestone' | 'crisis' | 'expansion' | 'drone' | 'morale' | 'founding' | 'event';
   timestampMs: number;
   editionNumber: number;
 }
@@ -276,6 +320,9 @@ export interface CityTelemetry {
   totalCapacity: number;
   moraleMultiplier: number;
   totalVehicles: number;
+  interchangeBonusPct: number;
+  rushPhase: RushPhase;
+  rushDemandMult: number;
 }
 
 export interface CityState {
@@ -309,6 +356,11 @@ export interface CityState {
   surgeEnergy: number;
   surgeMultiplier: number;
   goldenBoostRemainingSec: number;
+  clockHour: number;
+  charterTier: number;
+  activeCivicEvent: CivicEventState | null;
+  nextCivicEventTimer: number;
+  analytics: CityAnalytics;
   gazette: GazetteArticle[];
   gazetteEdition: number;
   lastCrisisHeadlineAtMs: number;
@@ -330,10 +382,11 @@ export interface CompanyState {
   theme: ThemeMode;
   muted: boolean;
   corporateGrantSentCount: number;
+  onboardingStep: number;
 }
 
 export interface GameState {
-  schemaVersion: 3;
+  schemaVersion: 4;
   company: CompanyState | null;
   activeCityId: CityId;
   cities: Record<CityId, CityState>;

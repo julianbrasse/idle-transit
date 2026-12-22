@@ -21,12 +21,26 @@ export const CORPORATE_SEED_GRANT_MIN_BALANCE = 2200;
 
 export const MODE_UNLOCK_COST: Record<TransitMode, number> = {
   bus: 0,
-  tram: 850,
+  tram: 750,
+  cable: 1300,
   ferry: 1650,
-  metro: 3200,
+  metro: 3000,
+  rail: 4800,
+  hsr: 9500,
 };
 
-export const MODE_ORDER: TransitMode[] = ['bus', 'tram', 'ferry', 'metro'];
+export const MODE_ORDER: TransitMode[] = ['bus', 'tram', 'cable', 'ferry', 'metro', 'rail', 'hsr'];
+
+export const LINE_COLOR_PALETTE: string[] = [
+  '#22D3EE',
+  '#F59E0B',
+  '#A855F7',
+  '#14B8A6',
+  '#F43F5E',
+  '#10B981',
+  '#38BDF8',
+  '#FB923C',
+];
 
 export const MODE_META: Record<
   TransitMode,
@@ -34,6 +48,7 @@ export const MODE_META: Record<
     label: string;
     shortLabel: string;
     unitPlural: string;
+    unitSingular: string;
     codePrefix: string;
     lineCode: string;
     lineName: string;
@@ -47,9 +62,10 @@ export const MODE_META: Record<
     label: 'City Bus',
     shortLabel: 'Bus',
     unitPlural: 'buses',
+    unitSingular: 'bus',
     codePrefix: 'B',
     lineCode: 'B1',
-    lineName: 'Harbor Surface Bus',
+    lineName: 'Crosstown Surface Bus',
     color: '#22D3EE',
     altColors: ['#22D3EE', '#38BDF8', '#06B6D4'],
     fareBonus: 1.0,
@@ -59,6 +75,7 @@ export const MODE_META: Record<
     label: 'Tram / Light Rail',
     shortLabel: 'Tram',
     unitPlural: 'trams',
+    unitSingular: 'tram',
     codePrefix: 'T',
     lineCode: 'T1',
     lineName: 'Civic Light Rail',
@@ -67,10 +84,24 @@ export const MODE_META: Record<
     fareBonus: 1.24,
     tagline: 'High-capacity street rail with cross-bridge priority.',
   },
+  cable: {
+    label: 'Alpine Cable Car',
+    shortLabel: 'Cable',
+    unitPlural: 'cabins',
+    unitSingular: 'cabin',
+    codePrefix: 'C',
+    lineCode: 'C1',
+    lineName: 'Ridge Aerial Gondola',
+    color: '#A855F7',
+    altColors: ['#A855F7', '#C084FC', '#9333EA'],
+    fareBonus: 1.32,
+    tagline: 'Direct aerial cables glide straight over hills and lakes.',
+  },
   ferry: {
     label: 'Harbor Ferry',
     shortLabel: 'Ferry',
     unitPlural: 'ferries',
+    unitSingular: 'ferry',
     codePrefix: 'F',
     lineCode: 'F1',
     lineName: 'Harbor Water Shuttle',
@@ -83,6 +114,7 @@ export const MODE_META: Record<
     label: 'Underground Metro',
     shortLabel: 'Metro',
     unitPlural: 'trains',
+    unitSingular: 'train',
     codePrefix: 'M',
     lineCode: 'M1',
     lineName: 'Subterranean Rapid Line',
@@ -90,6 +122,32 @@ export const MODE_META: Record<
     altColors: ['#F43F5E', '#FB7185', '#EC4899'],
     fareBonus: 1.68,
     tagline: 'Deep tunnels bypassing surface streets & bridges entirely.',
+  },
+  rail: {
+    label: 'Commuter Rail',
+    shortLabel: 'Rail',
+    unitPlural: 'trains',
+    unitSingular: 'train',
+    codePrefix: 'R',
+    lineCode: 'R1',
+    lineName: 'Regional Trunk Line',
+    color: '#10B981',
+    altColors: ['#10B981', '#34D399', '#059669'],
+    fareBonus: 1.92,
+    tagline: 'Long-haul heavy rail linking distant suburbs at high capacity.',
+  },
+  hsr: {
+    label: 'High-Speed Rail',
+    shortLabel: 'HSR',
+    unitPlural: 'expresses',
+    unitSingular: 'express',
+    codePrefix: 'H',
+    lineCode: 'H1',
+    lineName: 'Intercity Express Spine',
+    color: '#38BDF8',
+    altColors: ['#38BDF8', '#60A5FA', '#0284C7'],
+    fareBonus: 2.38,
+    tagline: 'Dedicated sweeping express corridors at blazing speed.',
   },
 };
 
@@ -297,6 +355,108 @@ export const VEHICLE_VARIANTS: VariantDef[] = [
     reliability: 86,
     vehicleCost: 920,
   },
+  // Cable Car
+  {
+    id: 'gondola-8',
+    mode: 'cable',
+    name: 'Alpine Gondola 8',
+    tagline: 'Steady continuous aerial ridge cabins',
+    capacity: 34,
+    speedMult: 1.05,
+    maxStops: 5,
+    reliability: 98,
+    vehicleCost: 390,
+  },
+  {
+    id: 'panoramic-tram',
+    mode: 'cable',
+    name: 'Panoramic Aerial',
+    tagline: 'High-capacity scenic glass cableway',
+    capacity: 62,
+    speedMult: 0.92,
+    maxStops: 3,
+    reliability: 95,
+    vehicleCost: 480,
+  },
+  {
+    id: 'bicable-express',
+    mode: 'cable',
+    name: '3S Tri-Cable',
+    tagline: 'All-weather high-speed ridge shuttle',
+    capacity: 48,
+    speedMult: 1.44,
+    maxStops: 3,
+    reliability: 91,
+    vehicleCost: 540,
+  },
+  // Commuter Rail
+  {
+    id: 'regional-emu4',
+    mode: 'rail',
+    name: 'Regional EMU-4',
+    tagline: 'Reliable suburban electric consist',
+    capacity: 140,
+    speedMult: 1.18,
+    maxStops: 6,
+    reliability: 95,
+    vehicleCost: 980,
+  },
+  {
+    id: 'bilevel-commuter',
+    mode: 'rail',
+    name: 'Bi-Level Trunk',
+    tagline: 'Double-deck rush hour passenger hauler',
+    capacity: 215,
+    speedMult: 0.96,
+    maxStops: 5,
+    reliability: 92,
+    vehicleCost: 1180,
+  },
+  {
+    id: 'suburban-express',
+    mode: 'rail',
+    name: 'Suburban Sprinter',
+    tagline: 'Fast cross-basin corridor railcar',
+    capacity: 162,
+    speedMult: 1.46,
+    maxStops: 3,
+    reliability: 88,
+    vehicleCost: 1290,
+  },
+  // High-Speed Rail
+  {
+    id: 'aero-250',
+    mode: 'hsr',
+    name: 'Aero-250',
+    tagline: 'Streamlined intercity express flagship',
+    capacity: 240,
+    speedMult: 1.42,
+    maxStops: 4,
+    reliability: 94,
+    vehicleCost: 1750,
+  },
+  {
+    id: 'alpine-tilter',
+    mode: 'hsr',
+    name: 'Alpine Tilter',
+    tagline: 'Active-tilt curved-track express',
+    capacity: 196,
+    speedMult: 1.65,
+    maxStops: 4,
+    reliability: 91,
+    vehicleCost: 1980,
+  },
+  {
+    id: 'mag-glide',
+    mode: 'hsr',
+    name: 'Grand Trunk 320',
+    tagline: 'Flagship nonstop high-capacity bullet',
+    capacity: 320,
+    speedMult: 1.72,
+    maxStops: 3,
+    reliability: 87,
+    vehicleCost: 2350,
+  },
 ];
 
 export function getVariantById(id: string): VariantDef {
@@ -325,6 +485,76 @@ export const DISPATCHERS: DispatcherDef[] = [
     durationSec: 20,
     cooldownSec: 75,
     effectKind: 'hub-lockdown',
+  },
+  {
+    id: 'elena-rostova',
+    name: 'Elena Rostova',
+    title: 'Fleet Engineer',
+    description: 'Instantly repairs all stalled units + zero breakdowns for 35s.',
+    durationSec: 35,
+    cooldownSec: 80,
+    effectKind: 'fleet-repair-shield',
+  },
+  {
+    id: 'devon-brooks',
+    name: 'Devon Brooks',
+    title: 'Revenue Director',
+    description: '+65% fare yield and 2x Interchange transfer bonus for 25s.',
+    durationSec: 25,
+    cooldownSec: 85,
+    effectKind: 'fare-audit',
+  },
+];
+
+export const CIVIC_EVENT_TEMPLATES: Array<{
+  id: string;
+  title: string;
+  description: string;
+  demandMult: number;
+  fareMult: number;
+  durationSec: number;
+  rewardCashBase: number;
+  rewardBlueprints: number;
+}> = [
+  {
+    id: 'ev-waterfront-fest',
+    title: 'Waterfront Night Market',
+    description: 'Late-evening festival crowds surge across the district. +45% local demand, +35% city fares.',
+    demandMult: 1.45,
+    fareMult: 1.35,
+    durationSec: 45,
+    rewardCashBase: 480,
+    rewardBlueprints: 1,
+  },
+  {
+    id: 'ev-tech-summit',
+    title: 'Civic Tech Summit',
+    description: 'Visiting delegates pack transit corridors. +35% local demand, +55% executive fare yield.',
+    demandMult: 1.35,
+    fareMult: 1.55,
+    durationSec: 40,
+    rewardCashBase: 620,
+    rewardBlueprints: 1,
+  },
+  {
+    id: 'ev-city-marathon',
+    title: 'Metro Half-Marathon',
+    description: 'Road runners fill morning trains. +50% local demand, +40% city fares during the race.',
+    demandMult: 1.5,
+    fareMult: 1.4,
+    durationSec: 50,
+    rewardCashBase: 550,
+    rewardBlueprints: 2,
+  },
+  {
+    id: 'ev-heritage-parade',
+    title: 'Heritage Transit Parade',
+    description: 'Citizens celebrate public rail history. +25% local demand, +45% bonus fares city-wide.',
+    demandMult: 1.25,
+    fareMult: 1.45,
+    durationSec: 45,
+    rewardCashBase: 510,
+    rewardBlueprints: 1,
   },
 ];
 
@@ -509,12 +739,28 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     condition: { kind: 'unlock-both-modes', target: 1 },
   },
   {
+    id: 'interchange-hub',
+    name: 'Transfer Architect',
+    description: 'Connect 2 different lines at any shared interchange station.',
+    bonusFarePct: 5,
+    blueprintReward: 2,
+    condition: { kind: 'interchange-count', target: 2 },
+  },
+  {
     id: 'multi-city',
     name: 'Regional Charter',
-    description: 'Operate active networks in both Vespera Bay and Aurelia Crossing.',
+    description: 'Operate active networks in at least 2 cities.',
     bonusFarePct: 5,
     blueprintReward: 2,
     condition: { kind: 'cities-active', target: 2 },
+  },
+  {
+    id: 'continental-authority',
+    name: 'Continental Authority',
+    description: 'Operate active networks in all 3 cities.',
+    bonusFarePct: 8,
+    blueprintReward: 3,
+    condition: { kind: 'cities-active', target: 3 },
   },
   {
     id: 'civic-darling',
@@ -528,11 +774,11 @@ export const ACHIEVEMENTS: AchievementDef[] = [
 
 export const UPGRADE_COSTS = {
   concourseBase: 110,
-  concourseScale: 1.54,
+  concourseScale: 1.52,
   fleetBase: 135,
-  fleetScale: 1.56,
+  fleetScale: 1.54,
   hubBase: 120,
-  hubScale: 1.52,
+  hubScale: 1.5,
   stationBase: 220,
-  stationScale: 1.44,
+  stationScale: 1.38,
 };

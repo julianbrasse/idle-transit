@@ -9,6 +9,7 @@ import {
   IconConcourse,
   IconContracts,
   IconLines,
+  IconLoop,
   IconMove,
   IconPlus,
   IconRecenter,
@@ -22,19 +23,23 @@ import {
 interface CommandConsoleProps {
   city: CityState;
   placementMode: boolean;
+  placementLineId?: string;
   relocatingStationName: string | null;
   placementEval: PlacementEvaluation | null;
   routeEditLine: TransitLineState | null;
   readyContractsCount: number;
   onUpgrade: (stage: BottleneckStage) => void;
   onRepairAll: () => void;
+  onFocusBrokenVehicle: () => void;
   onSurgeDown: () => void;
   onSurgeUp: () => void;
   onEnterPlacement: () => void;
+  onSelectPlacementLine: (lineId: string) => void;
   onCancelPlacement: () => void;
   onConfirmPlacement: () => void;
   onExitRouteEdit: () => void;
   onResetRouteWaypoints: () => void;
+  onToggleLoop: () => void;
   onAddStopOnEditedLine: () => void;
   onOpenLines: () => void;
   onOpenContracts: () => void;
@@ -45,19 +50,23 @@ interface CommandConsoleProps {
 export function CommandConsole({
   city,
   placementMode,
+  placementLineId,
   relocatingStationName,
   placementEval,
   routeEditLine,
   readyContractsCount,
   onUpgrade,
   onRepairAll,
+  onFocusBrokenVehicle,
   onSurgeDown,
   onSurgeUp,
   onEnterPlacement,
+  onSelectPlacementLine,
   onCancelPlacement,
   onConfirmPlacement,
   onExitRouteEdit,
   onResetRouteWaypoints,
+  onToggleLoop,
   onAddStopOnEditedLine,
   onOpenLines,
   onOpenContracts,
@@ -78,6 +87,7 @@ export function CommandConsole({
 
   if (routeEditLine && !placementMode) {
     const customBendCount = Object.keys(routeEditLine.segmentWaypoints ?? {}).length;
+    const canLoop = routeEditLine.stopIds.length >= 3;
     return (
       <section className="console-pane" aria-label="Route Edit Controls">
         <div className="route-edit-tray" id="route-edit-tray">
@@ -91,52 +101,63 @@ export function CommandConsole({
                   Editing {routeEditLine.name}
                 </div>
                 <div className="placement-meta">
-                  Tap stations to add/remove · Drag bend handles to reshape path
+                  Tap stations to toggle · Drag from a stop to connect · Drag handles to bend
                 </div>
               </div>
             </div>
             <div className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
               {routeEditLine.stopIds.length} stops
-              {customBendCount > 0 ? ` · ${customBendCount} bend${customBendCount > 1 ? 's' : ''}` : ''}
+              {routeEditLine.isLoop ? ' · LOOP' : ''}
             </div>
           </div>
 
           <div className="placement-actions">
             <button
+              id="route-edit-loop-btn"
+              type="button"
+              className={routeEditLine.isLoop ? 'btn-amber btn-sm' : 'btn-secondary btn-sm'}
+              disabled={!routeEditLine.isLoop && !canLoop}
+              onClick={onToggleLoop}
+              title={canLoop ? 'Toggle closed circle loop' : 'Need 3+ stops to loop'}
+            >
+              <IconLoop size={14} />
+              {routeEditLine.isLoop ? 'Loop On' : 'Loop'}
+            </button>
+            <button
               id="route-edit-reset-btn"
               type="button"
-              className="btn-secondary"
+              className="btn-secondary btn-sm"
               disabled={customBendCount === 0}
               onClick={onResetRouteWaypoints}
             >
-              <IconReset size={15} />
-              Reset Path
+              <IconReset size={14} />
+              Reset
             </button>
             <button
               id="route-edit-add-stop-btn"
               type="button"
-              className="btn-secondary"
+              className="btn-secondary btn-sm"
               onClick={onAddStopOnEditedLine}
             >
-              <IconPlus size={15} />
-              + Stop
+              <IconPlus size={14} />
+              Stop
             </button>
             <button
               id="route-edit-done-btn"
               type="button"
-              className="btn-primary"
+              className="btn-primary btn-sm"
               onClick={onExitRouteEdit}
             >
-              <IconCheck size={16} />
+              <IconCheck size={15} />
               Done
             </button>
           </div>
 
           <div className="placement-desktop-guide">
             <span className="section-label">Route Editing Guide</span>
-            <div>Tap any station on the map to add or remove it from {routeEditLine.code} (shared stations become Interchanges).</div>
-            <div>Drag the glowing circular handle between two stops to pull the line onto a different street or curve.</div>
-            <div>Overlapping lines sharing roads or bridges automatically run parallel side by side.</div>
+            <div>Drag directly from any station on {routeEditLine.code} to another station to extend or close a loop.</div>
+            <div>Tap any station on the map to add or remove it from {routeEditLine.code}.</div>
+            <div>Drag the glowing circular handle between stops to pull the path onto a different street or curve.</div>
           </div>
         </div>
       </section>
@@ -146,9 +167,35 @@ export function CommandConsole({
   if (placementMode) {
     const ev = placementEval;
     const isMoving = Boolean(relocatingStationName);
+    const activeLineId = placementLineId ?? ev?.targetLineId ?? city.lines[0]?.id;
     return (
       <section className="console-pane" aria-label="Station Placement Controls">
         <div className="placement-tray">
+          {!isMoving && city.lines.length > 0 && (
+            <div className="placement-line-picker" aria-label="Select line for new station">
+              {city.lines.map((ln) => {
+                const selected = ln.id === activeLineId;
+                return (
+                  <button
+                    key={ln.id}
+                    id={`place-line-chip-${ln.code}`}
+                    type="button"
+                    className={`line-toggle-chip ${selected ? 'active' : ''}`}
+                    style={
+                      selected
+                        ? { borderColor: ln.color, background: `${ln.color}28`, color: 'var(--text-primary)' }
+                        : undefined
+                    }
+                    onClick={() => onSelectPlacementLine(ln.id)}
+                  >
+                    <span className="line-toggle-dot" style={{ background: ln.color }} />
+                    {ln.code}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="placement-info-row">
             <div style={{ minWidth: 0 }}>
               <div className="placement-district">
@@ -205,9 +252,9 @@ export function CommandConsole({
 
           <div className="placement-desktop-guide">
             <span className="section-label">How Placement Works</span>
-            <div>Single tap or click anywhere on solid land to lock the pin — moving your mouse to click Build will never shift it.</div>
-            <div>Bus/Tram magnetically snap near roads and build freely on open land; Ferry snaps to harbor shorelines.</div>
-            <div>Drag directly on the pin to reposition smoothly, or drag elsewhere to pan the map.</div>
+            <div>Warm glowing heat zones highlight uncovered high-demand districts.</div>
+            <div>Pick a target line chip above, then click anywhere on solid land to lock the pin.</div>
+            <div>Bus/Tram magnetically snap near roads; Ferry snaps to harbor shorelines; Cable/Rail/HSR span directly.</div>
           </div>
         </div>
       </section>
@@ -257,10 +304,15 @@ export function CommandConsole({
     <section className="console-pane" aria-label="Transit Command Console">
       {brokenVehicleCount > 0 && (
         <div className="breakdown-bar">
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          <button
+            type="button"
+            className="breakdown-jump-btn"
+            onClick={onFocusBrokenVehicle}
+            title="Pan camera to stalled unit"
+          >
             <IconWarning size={14} />
-            {brokenVehicleCount} stalled unit{brokenVehicleCount > 1 ? 's' : ''}
-          </span>
+            {brokenVehicleCount} stalled unit{brokenVehicleCount > 1 ? 's' : ''} (Jump)
+          </button>
           <button type="button" className="btn-danger btn-sm" onClick={onRepairAll}>
             <IconWrench size={13} />
             {brokenCost === 0 ? 'Free Tow' : `Fix ${formatMoney(brokenCost)}`}

@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import {
   FARE_CLASSES,
+  LINE_COLOR_PALETTE,
   MODE_META,
   MODE_ORDER,
   MODE_UNLOCK_COST,
@@ -10,12 +12,15 @@ import {
 import { formatMoney } from '../sim/engine';
 import type { CityState, FareClass, TransitMode } from '../sim/types';
 import {
+  IconCheck,
   IconClose,
   IconDown,
   IconEditRoute,
   IconLines,
+  IconLoop,
   IconMinus,
   IconPlus,
+  IconRename,
   IconUp,
   ModeIcon,
 } from './Icons';
@@ -31,6 +36,9 @@ interface LinesModalProps {
   onUnlockMode: (mode: TransitMode) => void;
   onPlaceOnLine: (lineId: string) => void;
   onEditRoute: (lineId: string) => void;
+  onToggleLoop: (lineId: string) => void;
+  onRenameLine: (lineId: string, name: string) => void;
+  onSetLineColor: (lineId: string, hex: string) => void;
   onReorderStop: (lineId: string, fromIdx: number, toIdx: number) => void;
   onRemoveStop: (lineId: string, stationId: string) => void;
 }
@@ -46,10 +54,21 @@ export function LinesModal({
   onUnlockMode,
   onPlaceOnLine,
   onEditRoute,
+  onToggleLoop,
+  onRenameLine,
+  onSetLineColor,
   onReorderStop,
   onRemoveStop,
 }: LinesModalProps) {
   const lockedModes = MODE_ORDER.filter((m) => !city.unlockedModes.includes(m));
+  const [renamingLineId, setRenamingLineId] = useState<string | null>(null);
+  const [draftLineName, setDraftLineName] = useState('');
+
+  const saveRename = (lineId: string) => {
+    const clean = draftLineName.trim();
+    if (clean) onRenameLine(lineId, clean);
+    setRenamingLineId(null);
+  };
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -80,31 +99,69 @@ export function LinesModal({
             const variants = getVariantsForMode(line.mode);
             const loadPct = Math.round(line.loadFactor * 100);
             const sellRefund = Math.round(activeVar.vehicleCost * 0.5);
+            const unitWord =
+              vehicles.length === 1 ? MODE_META[line.mode].unitSingular : MODE_META[line.mode].unitPlural;
+            const canLoop = line.stopIds.length >= 3;
 
             return (
               <div key={line.id} className="panel-block">
                 <div className="panel-row" style={{ flexWrap: 'wrap', gap: 8 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
                     <span className="route-code" style={{ background: line.color }}>
                       {line.code}
                     </span>
-                    <div>
-                      <div style={{ fontWeight: 900, fontSize: 14, display: 'flex', alignItems: 'center', gap: 5 }}>
-                        <ModeIcon mode={line.mode} size={14} />
-                        {line.name}
-                      </div>
+                    <div style={{ minWidth: 0 }}>
+                      {renamingLineId === line.id ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <input
+                            type="text"
+                            className="inline-rename-input"
+                            value={draftLineName}
+                            maxLength={30}
+                            onChange={(e) => setDraftLineName(e.target.value)}
+                            onKeyDown={(e) => e.key === 'Enter' && saveRename(line.id)}
+                            autoFocus
+                          />
+                          <button type="button" className="seq-btn" onClick={() => saveRename(line.id)} aria-label="Save line name">
+                            <IconCheck size={13} />
+                          </button>
+                        </div>
+                      ) : (
+                        <div style={{ fontWeight: 900, fontSize: 14, display: 'flex', alignItems: 'center', gap: 5 }}>
+                          <ModeIcon mode={line.mode} size={14} />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {line.name}
+                          </span>
+                          <button
+                            type="button"
+                            className="inline-pencil-btn"
+                            onClick={() => {
+                              setDraftLineName(line.name);
+                              setRenamingLineId(line.id);
+                            }}
+                            aria-label={`Rename ${line.code}`}
+                          >
+                            <IconRename size={11} />
+                          </button>
+                        </div>
+                      )}
                       <div className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                        <strong>{vehicles.length}</strong>{' '}
-                        {vehicles.length === 1
-                          ? line.mode === 'metro'
-                            ? 'train'
-                            : MODE_META[line.mode].shortLabel.toLowerCase()
-                          : MODE_META[line.mode].unitPlural}{' '}
-                        · {nonHubStops}/{activeVar.maxStops} stops · {loadPct}% load
+                        <strong>{vehicles.length}</strong> {unitWord} · {nonHubStops}/{activeVar.maxStops} stops · {loadPct}% load
+                        {line.isLoop ? ' · LOOP' : ''}
                       </div>
                     </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className={line.isLoop ? 'btn-amber btn-sm' : 'btn-secondary btn-sm'}
+                      disabled={!line.isLoop && !canLoop}
+                      onClick={() => onToggleLoop(line.id)}
+                      title={canLoop ? 'Toggle Circle Loop' : 'Need 3+ stops'}
+                    >
+                      <IconLoop size={13} />
+                      {line.isLoop ? 'Loop On' : 'Loop'}
+                    </button>
                     <button
                       id={`lines-edit-route-${line.code}`}
                       type="button"
@@ -112,7 +169,7 @@ export function LinesModal({
                       onClick={() => onEditRoute(line.id)}
                     >
                       <IconEditRoute size={13} />
-                      Edit Route
+                      Edit
                     </button>
                     <button
                       type="button"
@@ -123,6 +180,21 @@ export function LinesModal({
                       Stop
                     </button>
                   </div>
+                </div>
+
+                {/* Line Color Picker */}
+                <div className="line-color-row" aria-label={`Line ${line.code} color`}>
+                  {LINE_COLOR_PALETTE.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      className={`line-color-dot-btn ${line.color.toLowerCase() === hex.toLowerCase() ? 'selected' : ''}`}
+                      onClick={() => onSetLineColor(line.id, hex)}
+                      aria-label={`Set ${line.code} color ${hex}`}
+                    >
+                      <span style={{ background: hex }} />
+                    </button>
+                  ))}
                 </div>
 
                 {/* Live Load Factor bar */}

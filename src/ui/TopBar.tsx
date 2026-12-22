@@ -1,8 +1,9 @@
 import { getCityDef } from '../sim/cities';
-import { formatMoney, formatRate } from '../sim/engine';
+import { formatMoney, formatRate, getRushPhaseInfo } from '../sim/engine';
 import type { CityState, CompanyState } from '../sim/types';
 import {
   IconCity,
+  IconClock,
   IconCompany,
   IconGazette,
   IconMoon,
@@ -19,6 +20,12 @@ interface TopBarProps {
   onToggleTheme: () => void;
   onToggleMute: () => void;
   onOpenCompany: () => void;
+}
+
+function formatClock(hour: number): string {
+  const h = Math.floor(((hour % 24) + 24) % 24);
+  const m = Math.floor((((hour % 1) + 1) % 1) * 60);
+  return `${String(h).padStart(2, '0')}:${String(m - (m % 5)).padStart(2, '0')}`;
 }
 
 export function TopBar({
@@ -40,6 +47,10 @@ export function TopBar({
   const r = 16.5;
   const circ = 2 * Math.PI * r;
   const dash = circ * (Math.max(0, Math.min(100, morale)) / 100);
+  const rush = getRushPhaseInfo(city.clockHour ?? 7.5);
+  const ev = city.activeCivicEvent;
+  const hasOfferedEvent = ev?.status === 'offered';
+  const hasActiveEvent = ev?.status === 'active';
 
   return (
     <header className="top-chrome">
@@ -128,14 +139,42 @@ export function TopBar({
         className="gazette-strip"
         onClick={onOpenGazette}
       >
-        <span className={`gazette-kicker ${crisisStationCount > 0 ? 'crisis' : ''}`}>
+        <span
+          className={`gazette-kicker ${
+            crisisStationCount > 0 ? 'crisis' : hasOfferedEvent || hasActiveEvent ? 'event' : ''
+          }`}
+        >
           <IconGazette size={12} strokeWidth={2.4} />
-          {crisisStationCount > 0 ? 'Alert' : 'Gazette'}
+          {crisisStationCount > 0
+            ? 'Alert'
+            : hasOfferedEvent
+              ? 'Charter'
+              : hasActiveEvent
+                ? `${Math.ceil(ev.remainingSec)}s`
+                : 'Gazette'}
         </span>
         <span className="gazette-headline">
-          {latestArticle ? latestArticle.headline : `${cityDef.name} operations nominal`}
+          {hasOfferedEvent
+            ? `${ev.title} (${ev.districtName}) — Tap to accept`
+            : hasActiveEvent
+              ? `${ev.title} active · +${Math.round((ev.fareMult - 1) * 100)}% fares`
+              : latestArticle
+                ? latestArticle.headline
+                : `${cityDef.name} operations nominal`}
         </span>
-        <span className="gazette-strip-cta">Read</span>
+        <span
+          id="clock-rush-pill"
+          className={`clock-rush-pill mono ${
+            rush.phase === 'morning-rush' || rush.phase === 'evening-rush'
+              ? 'rush'
+              : rush.phase === 'night'
+                ? 'night'
+                : ''
+          }`}
+        >
+          <IconClock size={11} strokeWidth={2.4} />
+          {formatClock(city.clockHour ?? 7.5)} {rush.phase === 'morning-rush' || rush.phase === 'evening-rush' ? 'RUSH' : rush.phase === 'night' ? 'NIGHT' : ''}
+        </span>
       </button>
     </header>
   );

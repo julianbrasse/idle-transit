@@ -1,13 +1,22 @@
 import { useState } from 'react';
 import { ACHIEVEMENTS, MASTERPLAN_UPGRADES, getMasterplanCost } from '../sim/catalog';
-import { getAchievementFareMultiplier } from '../sim/engine';
+import { getCityDef } from '../sim/cities';
+import {
+  canPrestigeCity,
+  formatMoney,
+  formatRate,
+  getAchievementFareMultiplier,
+  getPrestigeBlueprintReward,
+} from '../sim/engine';
 import { parseGameState, serializeGameState } from '../sim/storage';
 import type { GameState, MasterplanUpgradeId } from '../sim/types';
 import {
+  IconAnalytics,
   IconClose,
   IconCompany,
   IconEmblem,
   IconMoon,
+  IconPrestige,
   IconResearch,
   IconSun,
   IconTrophy,
@@ -17,24 +26,56 @@ interface CompanyModalProps {
   state: GameState;
   onClose: () => void;
   onBuyMasterplan: (id: MasterplanUpgradeId) => void;
+  onTriggerPrestige: () => void;
   onToggleTheme: () => void;
   onImportSave: (imported: GameState) => void;
   onResetGame: () => void;
+}
+
+function Sparkline({ values, color }: { values: number[]; color: string }) {
+  const pts = values.length >= 2 ? values : [0, values[0] ?? 0];
+  const min = Math.min(...pts);
+  const max = Math.max(...pts);
+  const span = Math.max(1, max - min);
+  const w = 260;
+  const h = 44;
+  const coords = pts.map((v, i) => {
+    const x = (i / Math.max(1, pts.length - 1)) * w;
+    const y = h - 4 - ((v - min) / span) * (h - 8);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="sparkline-svg" aria-label="Cash flow sparkline">
+      <polyline fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" points={coords.join(' ')} />
+    </svg>
+  );
 }
 
 export function CompanyModal({
   state,
   onClose,
   onBuyMasterplan,
+  onTriggerPrestige,
   onToggleTheme,
   onImportSave,
   onResetGame,
 }: CompanyModalProps) {
   const company = state.company!;
+  const city = state.cities[state.activeCityId];
+  const cityDef = getCityDef(city.cityId);
   const fareMult = getAchievementFareMultiplier(company);
   const [importText, setImportText] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmPrestige, setConfirmPrestige] = useState(false);
+
+  const busiestStation = city.stations
+    .filter((s) => !s.isHub)
+    .sort((a, b) => b.queue / Math.max(1, b.capacity) - a.queue / Math.max(1, a.capacity))[0];
+  const topLineEntry = Object.entries(city.analytics?.lineEarnings ?? {}).sort((a, b) => b[1] - a[1])[0];
+  const topLine = topLineEntry ? city.lines.find((l) => l.id === topLineEntry[0]) : city.lines[0];
+  const prestigeReady = canPrestigeCity(city);
+  const prestigeBp = getPrestigeBlueprintReward(city);
 
   const handleCopyExport = async () => {
     const json = serializeGameState(state);
@@ -69,7 +110,7 @@ export function CompanyModal({
         <div className="modal-header">
           <div className="modal-title">
             <IconCompany size={18} />
-            Company HQ &amp; Research
+            Company HQ &amp; Analytics
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close HQ">
             <IconClose size={16} />
@@ -123,6 +164,104 @@ export function CompanyModal({
                 {company.theme === 'dark' ? 'Switch to Light' : 'Switch to Dark'}
               </button>
             </div>
+          </div>
+
+          {/* Network Analytics Sparkline */}
+          <div className="panel-block" id="hq-analytics-panel">
+            <div className="panel-row">
+              <span className="section-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <IconAnalytics size={14} />
+                {cityDef.name} Analytics
+              </span>
+              <span className="mono" style={{ fontSize: 12, color: 'var(--signal-cyan)', fontWeight: 800 }}>
+                {formatRate(city.telemetry.netCashPerSec)}
+              </span>
+            </div>
+            <Sparkline
+              values={
+                city.analytics?.netCashHistory?.length
+                  ? city.analytics.netCashHistory
+                  : [city.telemetry.netCashPerSec * 0.85, city.telemetry.netCashPerSec]
+              }
+              color="var(--signal-cyan)"
+            />
+            <div className="analytics-grid">
+              <div className="analytics-cell">
+                <span className="stat-name">Interchange Bonus</span>
+                <span className="mono" style={{ fontWeight: 800, color: 'var(--signal-emerald)' }}>
+                  +{city.telemetry.interchangeBonusPct ?? 0}%
+                </span>
+              </div>
+              <div className="analytics-cell">
+                <span className="stat-name">Charter Tier</span>
+                <span className="mono" style={{ fontWeight: 800, color: 'var(--signal-gold)' }}>
+                  T{city.charterTier ?? 0} (+{(city.charterTier ?? 0) * 25}%)
+                </span>
+              </div>
+              <div className="analytics-cell">
+                <span className="stat-name">Busiest Stop</span>
+                <span style={{ fontWeight: 800, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {busiestStation?.name ?? 'Hub'}
+                </span>
+              </div>
+              <div className="analytics-cell">
+                <span className="stat-name">Top Line</span>
+                <span style={{ fontWeight: 800, fontSize: 12, color: topLine?.color }}>
+                  {topLine ? `${topLine.code} (${formatMoney(topLineEntry?.[1] ?? 0)})` : '-'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Optional Civic Charter Expansion (Prestige) */}
+          <div className="panel-block" id="hq-prestige-panel" style={{ borderColor: prestigeReady ? 'var(--signal-gold)' : 'var(--border-steel)' }}>
+            <div className="panel-row">
+              <span className="section-label" style={{ color: 'var(--signal-gold)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <IconPrestige size={14} />
+                Charter Expansion (Optional)
+              </span>
+              <span className="mono" style={{ fontSize: 12, color: 'var(--signal-emerald)', fontWeight: 800 }}>
+                +{prestigeBp} BP
+              </span>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              Reset only {cityDef.name} to advance to Tier {(city.charterTier ?? 0) + 1} (+25% permanent fares here). Keeps all other cities, Blueprints, Research, and Achievements.
+            </div>
+            {!confirmPrestige ? (
+              <button
+                id="prestige-start-btn"
+                type="button"
+                className={prestigeReady ? 'btn-amber btn-sm' : 'btn-secondary btn-sm'}
+                disabled={!prestigeReady}
+                onClick={() => setConfirmPrestige(true)}
+              >
+                {prestigeReady
+                  ? `Ratify Charter Tier ${(city.charterTier ?? 0) + 1} (+${prestigeBp} BP)`
+                  : `Need 1,500 riders or $12K earned (${Math.round(city.lifetimeRiders)} riders)`}
+              </button>
+            ) : (
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  id="prestige-confirm-btn"
+                  type="button"
+                  className="btn-amber btn-sm"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    setConfirmPrestige(false);
+                    onTriggerPrestige();
+                  }}
+                >
+                  Confirm Tier {(city.charterTier ?? 0) + 1}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => setConfirmPrestige(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Spendable Masterplan Research Tree */}

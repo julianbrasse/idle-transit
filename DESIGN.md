@@ -152,3 +152,17 @@ Based on first hands-on playtesting, v2 adds and upgrades:
 - **Unique Naming, Clutter & WebGL Fixes:** Unique station name generation; district labels fade near stations; raised `+$` popups clear rider counts; widened Morale dial; replaced PixiJS v8 `Graphics.arc()` with pure `moveTo`/`lineTo` `drawArcPolyline` to eliminate stray diagonal lines to `(0, 0)` on mobile WebGL.
 - **New App Logo & Crests:** Redesigned minimalist tram-hub app icon (`public/icon-512.png`, `public/icon-192.png`, `public/icon.svg`), `TramFront` icon for Tram mode, and `lucide-react` authority crests (`Compass`, `TramFront`, `Anchor`, `Crown`, `Flame`, `Navigation`).
 
+---
+
+## 10. v4 Expansion: Montclair Basin, 7 Modes, Loops, Rush Hour & Prestige
+
+- **3rd City & 3 New Modes (7 Total):** Added **Montclair Basin** (`2400x1800` alpine glacial lake with 4 bridges, 3 alpine parks, and 9 districts) plus **Alpine Cable Car (`C1`)**, **Commuter Rail (`R1`)**, and **High-Speed Rail (`H1`)** with 3 unique vehicle variants each. Economy costs softened slightly (`stationScale: 1.38`, `tram` `$750`, `metro` `$3,000`).
+- **Drag-to-Connect & Closed Circle Loops:** Dragging from a served station to an unserved station in Route Edit Mode extends the line live with a rubber-band preview; dragging between opposite termini closes a continuous wrap-around **Circle Loop** (`isLoop`) with alternating CW/CCW vehicle dispatch.
+- **Line & Station Customization:** Quick line selector chips inside Place Mode, inline station & line renaming, and an 8-color swatch palette per line.
+- **Live Systems:**
+  - **24h Rush Hour Clock:** Cycles smoothly through `dawn`, `morning-rush`, `midday`, `evening-rush`, and `night` with district-aware demand surges and subtle ambient tinting.
+  - **Interchange Transfer Bonus:** Multi-line and multi-mode stations earn compounding transfer fare multipliers plus trickle revenue.
+  - **4 Dispatchers/Crew:** Added **Elena Rostova** (instant fleet repair + zero-breakdown shield) and **Devon Brooks** (`+65%` fare yield + `2x` interchange bonus).
+  - **Interactive Gazette Civic Charter Events:** Accept/decline time-limited municipal charters for district surges, cash, and Blueprint rewards.
+  - **Network Analytics & Optional Per-City Prestige:** Company HQ adds a custom SVG cash-flow sparkline and key network stats, plus **Charter Expansion** (resets only the active city for `+25%` permanent fare tier multiplier and Blueprints while preserving all other cities, research, and achievements).
+- **Save Schema v4:** `idle-transit.save.v4` migrates automatically from `v3` saves, backfilling `montclair-basin`, all 4 crew, `isLoop`, `clockHour`, `charterTier`, and analytics cleanly.

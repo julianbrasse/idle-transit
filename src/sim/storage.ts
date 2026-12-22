@@ -1,11 +1,14 @@
-import { createEmptyMasterplanRanks } from './catalog';
-import { getCityDef } from './cities';
+import { DISPATCHERS, createEmptyMasterplanRanks } from './catalog';
+import { CITY_LIST, getCityDef } from './cities';
+import { createEmptyAnalytics, createInitialCityState, recomputeCityTelemetry } from './engine';
 import { buildCorridorPath, computeParallelLineOffsets } from './placement';
-import type { EmblemId, GameState, Vec2 } from './types';
+import type { CityId, EmblemId, GameState, Vec2 } from './types';
 
-export const SAVE_STORAGE_KEY = 'idle-transit.save.v3';
+export const SAVE_STORAGE_KEY = 'idle-transit.save.v4';
+const LEGACY_STORAGE_KEYS = ['idle-transit.save.v3'];
 
 const VALID_EMBLEMS: EmblemId[] = ['compass', 'tram', 'anchor', 'crown', 'flame', 'navigation'];
+const VALID_CITY_IDS: CityId[] = ['vespera-bay', 'aurelia-crossing', 'montclair-basin'];
 
 export function serializeGameState(state: GameState): string {
   return JSON.stringify(state);
@@ -15,16 +18,17 @@ export function parseGameState(raw: string): GameState | null {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown> & Partial<GameState>;
     const ver = Number(parsed?.schemaVersion);
-    if (!parsed || (ver !== 3 && ver !== 2 && ver !== 1)) {
+    if (!parsed || (ver !== 4 && ver !== 3 && ver !== 2 && ver !== 1)) {
       return null;
     }
     if (!parsed.cities || !parsed.cities['vespera-bay'] || !parsed.cities['aurelia-crossing']) {
       return null;
     }
-    if (parsed.activeCityId !== 'vespera-bay' && parsed.activeCityId !== 'aurelia-crossing') {
+    if (!parsed.activeCityId || !VALID_CITY_IDS.includes(parsed.activeCityId)) {
       return null;
     }
 
+    const nowMs = Date.now();
     if (parsed.company) {
       parsed.company.masterplanRanks = {
         ...createEmptyMasterplanRanks(),
@@ -34,38 +38,71 @@ export function parseGameState(raw: string): GameState | null {
       if (!VALID_EMBLEMS.includes(parsed.company.emblem)) {
         parsed.company.emblem = 'compass';
       }
+      if (typeof parsed.company.onboardingStep !== 'number') {
+        parsed.company.onboardingStep = 3;
+      }
     }
 
-    for (const c of Object.values(parsed.cities)) {
+    // Backfill newly introduced 3rd city (Montclair Basin) seamlessly for migrating saves
+    if (!parsed.cities['montclair-basin']) {
+      const def = getCityDef('montclair-basin');
+      parsed.cities['montclair-basin'] = createInitialCityState(
+        def,
+        'bus',
+        'cityhopper-micro',
+        parsed.company?.name ?? 'Transit Authority',
+        false,
+        nowMs
+      );
+    }
+
+    for (const def of CITY_LIST) {
+      const c = parsed.cities[def.id];
+      if (!c) continue;
       if (typeof c.totalUpgradesPurchased !== 'number') c.totalUpgradesPurchased = 0;
       if (typeof c.contractsCompletedCount !== 'number') c.contractsCompletedCount = 0;
       if (!Array.isArray(c.contracts)) c.contracts = [];
       if (typeof c.contractSeq !== 'number') c.contractSeq = 0;
+      if (typeof c.clockHour !== 'number') c.clockHour = 7.5;
+      if (typeof c.charterTier !== 'number') c.charterTier = 0;
+      if (c.activeCivicEvent === undefined) c.activeCivicEvent = null;
+      if (typeof c.nextCivicEventTimer !== 'number') c.nextCivicEventTimer = 28;
+      if (!c.analytics) c.analytics = createEmptyAnalytics();
+      if (!Array.isArray(c.dispatchers)) c.dispatchers = [];
+      for (const dd of DISPATCHERS) {
+        if (!c.dispatchers.some((rt) => rt.id === dd.id)) {
+          c.dispatchers.push({ id: dd.id, activeRemainingSec: 0, cooldownRemainingSec: 0 });
+        }
+      }
       for (const s of c.stations) {
         if (typeof s.buildCostPaid !== 'number') s.buildCostPaid = 220;
       }
-      const def = getCityDef(c.cityId);
       for (const l of c.lines) {
         if (!l.fareClass) l.fareClass = 'standard';
+        if (typeof l.isLoop !== 'boolean') l.isLoop = false;
         if (typeof l.loadFactor !== 'number') l.loadFactor = 0.4;
         if (!l.segmentWaypoints) l.segmentWaypoints = {};
         if (!Array.isArray(l.edgeKeys)) l.edgeKeys = [];
         const stops = l.stopIds
           .map((id) => c.stations.find((s) => s.id === id)?.pos)
           .filter((p): p is Vec2 => Boolean(p));
-        const built = buildCorridorPath(def, stops, l.mode, l.segmentWaypoints);
+        const built = buildCorridorPath(
+          def,
+          stops,
+          l.mode,
+          l.segmentWaypoints,
+          Boolean(l.isLoop && stops.length >= 3)
+        );
         l.polyline = built.polyline;
         l.segmentLengths = built.segmentLengths;
         l.totalLength = built.totalLength;
         l.edgeKeys = built.edgeKeys;
       }
       computeParallelLineOffsets(c.lines);
-      if (c.telemetry && typeof c.telemetry.totalVehicles !== 'number') {
-        c.telemetry.totalVehicles = c.vehicles.length;
-      }
+      recomputeCityTelemetry(c, parsed.company ?? null);
     }
 
-    parsed.schemaVersion = 3;
+    parsed.schemaVersion = 4;
     return parsed as GameState;
   } catch {
     return null;
@@ -85,8 +122,18 @@ export function loadGameFromStorage(): GameState | null {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return null;
     const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
-    if (!raw) return null;
-    return parseGameState(raw);
+    if (raw) return parseGameState(raw);
+    for (const legacyKey of LEGACY_STORAGE_KEYS) {
+      const legacy = window.localStorage.getItem(legacyKey);
+      if (legacy) {
+        const migrated = parseGameState(legacy);
+        if (migrated) {
+          saveGameToStorage(migrated);
+          return migrated;
+        }
+      }
+    }
+    return null;
   } catch {
     return null;
   }
@@ -96,6 +143,9 @@ export function clearGameStorage(): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
     window.localStorage.removeItem(SAVE_STORAGE_KEY);
+    for (const legacyKey of LEGACY_STORAGE_KEYS) {
+      window.localStorage.removeItem(legacyKey);
+    }
   } catch {
     // Ignore
   }

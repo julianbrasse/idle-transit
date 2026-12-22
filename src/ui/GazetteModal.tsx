@@ -1,16 +1,19 @@
 import { getCityDef } from '../sim/cities';
+import { formatMoney } from '../sim/engine';
 import type { CityState } from '../sim/types';
-import { IconClose, IconGazette } from './Icons';
+import { IconCheck, IconClose, IconGazette, IconPrestige } from './Icons';
 
 interface GazetteModalProps {
   city: CityState;
   companyName: string;
   onClose: () => void;
+  onRespondEvent: (accept: boolean) => void;
 }
 
-export function GazetteModal({ city, companyName, onClose }: GazetteModalProps) {
+export function GazetteModal({ city, companyName, onClose, onRespondEvent }: GazetteModalProps) {
   const cityDef = getCityDef(city.cityId);
   const [lead, ...archive] = city.gazette;
+  const ev = city.activeCivicEvent;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -38,6 +41,58 @@ export function GazetteModal({ city, companyName, onClose }: GazetteModalProps) 
               EDITION #{city.gazetteEdition} · MORALE {Math.round(city.morale)}% · {companyName.toUpperCase()}
             </div>
           </div>
+
+          {ev && (ev.status === 'offered' || ev.status === 'active') && (
+            <div className={`panel-block civic-event-card ${ev.status}`} id="gazette-civic-event">
+              <div className="panel-row">
+                <span className="section-label" style={{ color: 'var(--signal-gold)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <IconPrestige size={13} />
+                  {ev.status === 'offered' ? 'Special Municipal Charter' : 'Active Charter Event'}
+                </span>
+                <span className="mono" style={{ fontSize: 12, fontWeight: 800, color: 'var(--signal-cyan)' }}>
+                  {ev.status === 'active' ? `${Math.ceil(ev.remainingSec)}s left` : `${ev.durationSec}s`}
+                </span>
+              </div>
+              <div style={{ fontWeight: 900, fontSize: 15 }}>
+                {ev.title} — {ev.districtName}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{ev.description}</div>
+              <div className="mono" style={{ fontSize: 12, color: 'var(--signal-emerald)', fontWeight: 800 }}>
+                Reward: {formatMoney(ev.rewardCash)} + {ev.rewardBlueprints} BP
+              </div>
+              {ev.status === 'active' ? (
+                <div className="stage-meter" style={{ height: 8 }}>
+                  <div
+                    className="stage-meter-fill"
+                    style={{
+                      width: `${Math.max(4, Math.min(100, (ev.remainingSec / ev.durationSec) * 100))}%`,
+                      background: 'var(--signal-gold)',
+                    }}
+                  />
+                </div>
+              ) : (
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    id="event-accept-btn"
+                    type="button"
+                    className="btn-amber btn-sm"
+                    onClick={() => onRespondEvent(true)}
+                  >
+                    <IconCheck size={14} />
+                    Accept Charter
+                  </button>
+                  <button
+                    id="event-decline-btn"
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={() => onRespondEvent(false)}
+                  >
+                    Decline
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           {lead && (
             <article className={`gazette-lead ${lead.category === 'crisis' ? 'crisis' : ''}`}>

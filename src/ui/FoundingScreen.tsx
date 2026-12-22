@@ -31,6 +31,25 @@ function CityMiniMap({ cityId }: { cityId: CityId }) {
       </svg>
     );
   }
+  if (cityId === 'montclair-basin') {
+    return (
+      <svg viewBox="0 0 240 120" preserveAspectRatio="xMidYMid slice" className="city-mini-map" aria-hidden="true">
+        <rect width="240" height="120" fill="#060D17" />
+        <path d="M0 0 H240 V40 C190 44 156 36 121 36 C88 36 48 44 0 48 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
+        <path d="M96 60 C106 49 136 49 148 60 C148 73 136 78 121 78 C104 78 95 72 96 60 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
+        <path d="M0 78 C46 76 82 86 121 84 C160 82 192 74 240 76 V120 H0 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
+        <line x1="76" y1="38" x2="76" y2="80" stroke="#577CA8" strokeWidth="3" />
+        <line x1="121" y1="36" x2="121" y2="50" stroke="#577CA8" strokeWidth="3" />
+        <line x1="121" y1="78" x2="121" y2="84" stroke="#577CA8" strokeWidth="3" />
+        <line x1="174" y1="39" x2="174" y2="79" stroke="#577CA8" strokeWidth="3" />
+        <path d="M76 18 L174 18" fill="none" stroke="#A855F7" strokeWidth="2.5" strokeDasharray="4 3" />
+        <path d="M121 26 L121 63 L121 98" fill="none" stroke="#22D3EE" strokeWidth="3" strokeLinecap="round" />
+        <circle cx="121" cy="63" r="5" fill="#0B131F" stroke="#22D3EE" strokeWidth="2.5" />
+        <circle cx="76" cy="18" r="3" fill="#0B131F" stroke="#A855F7" strokeWidth="2" />
+        <circle cx="174" cy="18" r="3" fill="#0B131F" stroke="#A855F7" strokeWidth="2" />
+      </svg>
+    );
+  }
   return (
     <svg viewBox="0 0 240 120" preserveAspectRatio="xMidYMid slice" className="city-mini-map" aria-hidden="true">
       <rect width="240" height="120" fill="#060D17" />

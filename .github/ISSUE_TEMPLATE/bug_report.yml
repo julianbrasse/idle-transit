@@ -1,0 +1,43 @@
+name: Bug Report
+description: Report a crash, rendering glitch, or economy/simulation bug.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Briefly describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Lines & Fleet
+        2. Click ...
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Device / Browser
+      options:
+        - Mobile (Android Chrome / PWA)
+        - Mobile (iOS Safari / PWA)
+        - Desktop (Chrome / Edge / Brave)
+        - Desktop (Firefox)
+        - Desktop (Safari)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: city
+    attributes:
+      label: City / Theme / Version (if known)
+      placeholder: "e.g., Vespera Bay, Dark theme, v8"
+  - type: textarea
+    id: save
+    attributes:
+      label: Extra context, screenshots, or exported save JSON
+      description: You can export your save inside Company HQ -> Export JSON to help reproduce simulation issues.

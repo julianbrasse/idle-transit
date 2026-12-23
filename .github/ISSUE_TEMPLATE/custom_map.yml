@@ -1,0 +1,23 @@
+name: Custom Map Submission
+description: Propose a new city concept or share a community-built CityDef JSON map.
+labels: ["custom-map"]
+body:
+  - type: input
+    id: map_name
+    attributes:
+      label: City / Map Name
+      placeholder: "e.g., Harbor Archipelago"
+    validations:
+      required: true
+  - type: textarea
+    id: theme
+    attributes:
+      label: Geography & Biome
+      description: Describe the coastline, rivers/islands, landmarks, International Gateway type (Airport, Cruise Port, or Euro-Rail), and unique transit challenge.
+    validations:
+      required: true
+  - type: textarea
+    id: json
+    attributes:
+      label: Optional CityDef JSON / Sketch link
+      description: Paste a custom map JSON or attach an image sketch once the map editor launches.

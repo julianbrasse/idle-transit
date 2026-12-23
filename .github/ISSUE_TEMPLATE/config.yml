@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: GitHub Discussions (Ideas, Q&A & Map Sharing)
+    url: https://github.com/julianbrasse/idle_transit_game/discussions
+    about: Ask questions, brainstorm gameplay ideas, or share custom city maps with the community.
+  - name: Game Wiki & Mechanics Reference
+    url: https://github.com/julianbrasse/idle_transit_game/wiki
+    about: Read full tables for transit modes, 24 vehicle models, economy math, and cities.

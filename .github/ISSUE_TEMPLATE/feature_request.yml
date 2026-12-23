@@ -1,0 +1,25 @@
+name: Feature Request
+description: Suggest a new gameplay mechanic, transit vehicle, city, or UI improvement.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or idea
+      description: What would make Idle Transit more fun, clearer, or deeper?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how it could look and work for players on mobile and desktop.
+    validations:
+      required: true
+  - type: checkboxes
+    id: charter
+    attributes:
+      label: Zero-Dark-Patterns Check
+      options:
+        - label: This idea keeps Idle Transit 100% offline with zero ads, IAP, premium currencies, or pay-to-skip timers.
+          required: true

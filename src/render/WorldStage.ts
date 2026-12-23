@@ -1162,25 +1162,20 @@ export class WorldStage {
       g.fill({ color: pal.oceanShallow, alpha: this.theme === 'dark' ? 0.42 : 0.38 });
     }
 
-    // 4. Piers / docks
+    // 4. Piers / docks (true cos/sin rotation around pier origin)
     if (def.pierRects) {
       for (const pier of def.pierRects) {
+        const c = Math.cos(pier.angle);
+        const s = Math.sin(pier.angle);
+        const hw = pier.w * 0.5;
+        const hh = pier.h * 0.5;
+        const cx = pier.x + hw;
+        const cy = pier.y + hh;
+        const rot = (lx: number, ly: number): [number, number] => [cx + lx * c - ly * s, cy + lx * s + ly * c];
         g.beginPath();
-        g.poly(
-          [
-            pier.x,
-            pier.y,
-            pier.x + pier.w,
-            pier.y + pier.h * 0.1 * pier.angle * 10,
-            pier.x + pier.w,
-            pier.y + pier.h,
-            pier.x,
-            pier.y + pier.h,
-          ],
-          true
-        );
+        g.poly([...rot(-hw, -hh), ...rot(hw, -hh), ...rot(hw, hh), ...rot(-hw, hh)], true);
         g.fill(pal.pierFill);
-        g.stroke({ width: 1.8, color: pal.pierStroke, alpha: 0.86 });
+        g.stroke({ width: 1.6, color: pal.pierStroke, alpha: 0.8 });
       }
     }
 
@@ -1188,21 +1183,20 @@ export class WorldStage {
     for (const poly of def.landPolygons) {
       g.beginPath();
       g.poly(poly.flatMap((p) => [p.x + 10, p.y + 12]), true);
-      g.fill({ color: pal.landShadow, alpha: this.theme === 'dark' ? 0.65 : 0.3 });
+      g.fill({ color: pal.landShadow, alpha: this.theme === 'dark' ? 0.55 : 0.24 });
     }
     for (const poly of def.landPolygons) {
       g.beginPath();
       g.poly(poly.flatMap((p) => [p.x, p.y]), true);
       g.fill(pal.land);
-      g.stroke({ width: 4.0, color: pal.shoreStroke, alpha: 0.95 });
+      g.stroke({ width: 3.6, color: pal.shoreStroke, alpha: 0.92 });
     }
 
-    // 6. Topographic contours
+    // 6. Soft topographic terraces (fill-only, no harsh contour strokes)
     for (const contour of def.elevationContours) {
       g.beginPath();
       g.poly(contour.flatMap((p) => [p.x, p.y]), true);
-      g.fill({ color: pal.contourFill, alpha: 0.48 });
-      g.stroke({ width: 2.0, color: pal.contourStroke, alpha: 0.58 });
+      g.fill({ color: pal.contourFill, alpha: this.theme === 'dark' ? 0.28 : 0.24 });
     }
 
     this.cartoLayer.addChild(g);
@@ -1553,8 +1547,8 @@ export class WorldStage {
       const ny = ux;
       const hw = w * 0.5;
       const hh = h * 0.5;
-      const shOff = 3 + heightBoost * 7;
-      // Drop shadow quad
+      const shOff = 1.8 + heightBoost * 2.2;
+      // Subtle grounded drop shadow quad
       g.beginPath();
       g.poly([
         cx - ux * hw - nx * hh + shOff, cy - uy * hw - ny * hh + shOff * 1.1,
@@ -1562,7 +1556,7 @@ export class WorldStage {
         cx + ux * hw + nx * hh + shOff, cy + uy * hw + ny * hh + shOff * 1.1,
         cx - ux * hw + nx * hh + shOff, cy - uy * hw + ny * hh + shOff * 1.1,
       ]);
-      g.fill({ color: pal.landShadow, alpha: this.theme === 'dark' ? 0.52 : 0.24 });
+      g.fill({ color: pal.landShadow, alpha: this.theme === 'dark' ? 0.3 : 0.14 });
 
       const roofTone = heightBoost > 0.8 ? pal.roofHigh : heightBoost > 0.56 ? pal.roofMid : pal.roofLow;
       g.beginPath();
@@ -1795,7 +1789,7 @@ export class WorldStage {
       }
       activeBadgeIds.add(d.id);
 
-      // Subtle shaded veil + amber outline marking locked charter territory
+      // Subtle shaded veil marking locked expansion territory (no harsh rectangular border stroke)
       const poly = d.polygon;
       if (poly.length >= 3) {
         g.beginPath();
@@ -1804,39 +1798,40 @@ export class WorldStage {
         g.closePath();
         g.fill({
           color: this.theme === 'dark' ? 0x050a12 : 0x334155,
-          alpha: this.theme === 'dark' ? 0.36 : 0.14,
-        });
-        g.stroke({
-          width: 2.2,
-          color: 0xfbbf24,
-          alpha: this.theme === 'dark' ? 0.24 : 0.32,
+          alpha: this.theme === 'dark' ? 0.28 : 0.11,
         });
       }
 
       const costStr = d.unlockCost >= 1000 ? `$${(d.unlockCost / 1000).toFixed(d.unlockCost % 1000 === 0 ? 0 : 1)}K` : `$${d.unlockCost}`;
+      const banTag =
+        d.modeRestriction === 'car-free'
+          ? ' · NO BUS'
+          : d.modeRestriction === 'alpine-steep'
+            ? ' · NO TRAM'
+            : '';
       let badge = this.districtLockBadges.get(d.id);
       if (!badge) {
         badge = new Text({
-          text: `UNLOCK ${costStr}`,
+          text: `UNLOCK ${costStr}${banTag}`,
           resolution: 3,
           style: new TextStyle({
             fontFamily: "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace",
-            fontSize: 24,
-            fontWeight: '900',
+            fontSize: 22,
+            fontWeight: '800',
             fill: '#FBBF24',
-            stroke: { color: this.theme === 'dark' ? '#060D17' : '#FFFFFF', width: 6 },
+            stroke: { color: this.theme === 'dark' ? '#060D17' : '#FFFFFF', width: 5 },
           }),
         });
         badge.anchor.set(0.5);
         this.popupLayer.addChild(badge);
         this.districtLockBadges.set(d.id, badge);
       }
-      badge.text = `UNLOCK ${costStr}`;
+      badge.text = `UNLOCK ${costStr}${banTag}`;
       const nudged = this.districtLabels.find((l) => l.id === d.id)?.pos ?? d.labelPos;
       badge.position.set(nudged.x, nudged.y + 34);
       const canAfford = city.cash >= d.unlockCost;
       badge.style.fill = canAfford ? '#34D399' : '#FBBF24';
-      badge.alpha = this.routeEditLineId ? 0.2 : canAfford ? 0.96 : 0.72;
+      badge.alpha = this.routeEditLineId ? 0.2 : canAfford ? 0.94 : 0.7;
     }
 
     for (const [id, badge] of this.districtLockBadges.entries()) {
@@ -2408,6 +2403,16 @@ export class WorldStage {
     g.fill({ color: accent, alpha: 0.11 });
     g.stroke({ width: 2.5, color: accent, alpha: 0.78 });
 
+    if (ev.roadSnapPos && dist(ev.snappedPos, ev.roadSnapPos) > 2) {
+      g.beginPath();
+      g.moveTo(ev.snappedPos.x, ev.snappedPos.y);
+      g.lineTo(ev.roadSnapPos.x, ev.roadSnapPos.y);
+      g.stroke({ width: 3, color: accent, alpha: 0.72, cap: 'round' });
+      g.beginPath();
+      g.circle(ev.roadSnapPos.x, ev.roadSnapPos.y, 4.5);
+      g.fill({ color: accent, alpha: 0.92 });
+    }
+
     const pulse = 1 + Math.sin(this.animTime * 6.5) * 0.12;
     g.beginPath();
     g.circle(ev.snappedPos.x, ev.snappedPos.y, 30 * pulse);
@@ -2476,6 +2481,18 @@ export class WorldStage {
     if (st.alertLevel === 'congested') ringColor = 0xf59e0b;
     if (st.alertLevel === 'critical') ringColor = 0xfb7185;
     if (st.alertLevel === 'crisis') ringColor = 0xef4444;
+
+    // Roadside curb-connector tick from station platform to snapped street stop
+    if (st.roadSnapPos && dist(st.pos, st.roadSnapPos) > 2) {
+      g.beginPath();
+      g.moveTo(st.pos.x, st.pos.y);
+      g.lineTo(st.roadSnapPos.x, st.roadSnapPos.y);
+      g.stroke({ width: 3.5, color: ringColor, alpha: 0.78, cap: 'round' });
+      g.beginPath();
+      g.circle(st.roadSnapPos.x, st.roadSnapPos.y, 4);
+      g.fill({ color: pal.stationPlate, alpha: 0.96 });
+      g.stroke({ width: 1.6, color: ringColor, alpha: 0.9 });
+    }
 
     if (st.isHub) {
       g.beginPath();

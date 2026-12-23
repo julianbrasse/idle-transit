@@ -6,7 +6,7 @@ import {
   isCitySwitchingUnlocked,
 } from '../sim/engine';
 import type { CityId, GameState } from '../sim/types';
-import { CityMiniMap } from './CityMiniMap';
+import { CityMapPreview } from './CityMapPreview';
 import { IconCity, IconClose, IconGlobe, IconLock, IconPlane, IconTransfer } from './Icons';
 
 interface CitiesModalProps {
@@ -97,12 +97,16 @@ export function CitiesModal({
                 }}
               >
                 <div className="city-modal-preview">
-                  <CityMiniMap
+                  <CityMapPreview
                     cityId={def.id}
+                    city={c}
+                    theme={company?.theme ?? 'dark'}
                     className="city-modal-minimap"
-                    preserveAspectRatio="xMidYMid meet"
+                    compact
                   />
-                  <span className="city-modal-tier mono">T{c.charterTier ?? 0}</span>
+                  <span className="city-modal-tier mono">
+                    {(company?.prestigeCount ?? 0) > 0 ? `P${company?.prestigeCount}` : 'P0'}
+                  </span>
                   <span
                     className="city-modal-gw mono"
                     style={{
@@ -137,7 +141,7 @@ export function CitiesModal({
                     Pop <strong>{Math.round(c.population ?? 120000).toLocaleString()}</strong> · Tourism <strong>{Math.round(c.tourismIndex ?? 25)}%</strong>
                   </span>
                   <span className="mono" style={{ color: 'var(--text-muted)' }}>
-                    {c.stations.length} stops · {c.vehicles.length} units{activeCrew > 0 ? ` · ${activeCrew} crew` : ''} · Morale <strong style={{ color: c.morale < 50 ? 'var(--signal-crimson)' : 'var(--signal-emerald)' }}>{Math.round(c.morale)}%</strong>
+                    {c.stations.length} stops · {c.vehicles.length} units{activeCrew > 0 ? ` · ${activeCrew} staff` : ''} · Happiness <strong style={{ color: c.morale < 50 ? 'var(--signal-crimson)' : 'var(--signal-emerald)' }}>{Math.round(c.morale)}%</strong>
                   </span>
                 </div>
 

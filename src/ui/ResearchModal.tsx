@@ -10,11 +10,9 @@ import {
   getVariantUpgradeCost,
   getVariantsForMode,
 } from '../sim/catalog';
-import { getCityDef } from '../sim/cities';
 import {
-  canPrestigeCity,
   formatMoney,
-  getPrestigeBlueprintReward,
+  getCompanyPrestigeStatus,
   getVariantEffectiveStats,
 } from '../sim/engine';
 import type {
@@ -24,14 +22,14 @@ import type {
   TransitMode,
 } from '../sim/types';
 import {
-  IconGlobe,
+  IconCheck,
   IconLock,
   IconPrestige,
   IconResearch,
   IconSliders,
   ModeIcon,
 } from './Icons';
-import { Badge, Button, Card, Modal, SegmentedTabs } from './kit';
+import { Badge, Button, Card, Modal, SegmentedTabs, StatBar } from './kit';
 
 interface ResearchModalProps {
   state: GameState;
@@ -43,7 +41,7 @@ interface ResearchModalProps {
   onTriggerPrestige: () => void;
 }
 
-type RdTab = 'fleet' | 'ops' | 'global';
+type RdTab = 'fleet' | 'tree' | 'prestige';
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
 
@@ -61,89 +59,94 @@ export function ResearchModal({
 
   const company = state.company!;
   const city = state.cities[state.activeCityId];
-  const cityDef = getCityDef(city.cityId);
   const unlockedSet = new Set(company.unlockedVariantIds ?? getStarterUnlockedVariantIds());
   const unlockedModes = new Set(company.unlockedTechModes ?? ['bus']);
-  const prestigeReady = canPrestigeCity(city);
-  const prestigeBp = getPrestigeBlueprintReward(city, company);
+  const pStatus = getCompanyPrestigeStatus(state);
 
-  const renderTreeBranch = (branch: 'operations' | 'civic') => {
+  const renderTreeBranch = (branch: 'operations' | 'civic', heading: string) => {
     const nodes = MASTERPLAN_UPGRADES.filter((u) => u.branch === branch);
     const tiers: Array<1 | 2 | 3> = [1, 2, 3];
     return (
-      <div className="rd-tree">
-        {tiers.map((tier) => {
-          const tierNodes = nodes.filter((n) => n.tier === tier);
-          if (tierNodes.length === 0) return null;
-          return (
-            <div key={tier} className="rd-tree-tier">
-              <div className="rd-tier-label mono">TIER {tier}</div>
-              <div className="rd-tier-grid">
-                {tierNodes.map((def: MasterplanUpgradeDef) => {
-                  const rank = company.masterplanRanks[def.id] ?? 0;
-                  const maxed = rank >= def.maxRank;
-                  const missingPrereqs = def.prereqIds.filter(
-                    (pid) => (company.masterplanRanks[pid] ?? 0) < 1
-                  );
-                  const locked = missingPrereqs.length > 0;
-                  const cost = getMasterplanCost(def, rank);
-                  const canBuy = !maxed && !locked && company.blueprints >= cost;
-                  const prereqNames = missingPrereqs
-                    .map((pid) => MASTERPLAN_UPGRADES.find((u) => u.id === pid)?.name ?? pid)
-                    .join(', ');
+      <div className="rd-branch">
+        <div className="section-label" style={{ marginBottom: 4 }}>{heading}</div>
+        <div className="rd-tree">
+          {tiers.map((tier) => {
+            const tierNodes = nodes.filter((n) => n.tier === tier);
+            if (tierNodes.length === 0) return null;
+            return (
+              <div key={`${branch}-${tier}`} className="rd-tree-tier">
+                <div className="rd-tier-label mono">TIER {tier}</div>
+                <div className="rd-tier-grid">
+                  {tierNodes.map((def: MasterplanUpgradeDef) => {
+                    const rank = company.masterplanRanks[def.id] ?? 0;
+                    const maxed = rank >= def.maxRank;
+                    const missingPrereqs = def.prereqIds.filter(
+                      (pid) => (company.masterplanRanks[pid] ?? 0) < 1
+                    );
+                    const locked = missingPrereqs.length > 0;
+                    const cost = getMasterplanCost(def, rank);
+                    const canBuy = !maxed && !locked && company.blueprints >= cost;
+                    const prereqNames = missingPrereqs
+                      .map((pid) => MASTERPLAN_UPGRADES.find((u) => u.id === pid)?.name ?? pid)
+                      .join(', ');
 
-                  return (
-                    <Card
-                      key={def.id}
-                      id={`rd-node-${def.id}`}
-                      tone={maxed ? 'emerald' : canBuy ? 'gold' : 'default'}
-                      className={`rd-node ${maxed ? 'maxed' : locked ? 'locked' : canBuy ? 'ready' : ''}`}
-                    >
-                      <div className="panel-row">
-                        <div style={{ fontWeight: 900, fontSize: 13, display: 'flex', alignItems: 'center', gap: 5 }}>
-                          {locked && <IconLock size={12} style={{ color: 'var(--signal-gold)' }} />}
-                          {def.name}
-                        </div>
-                        <Badge tone={maxed ? 'emerald' : 'cyan'}>
-                          R{rank}/{def.maxRank}
-                        </Badge>
-                      </div>
-                      <div style={{ fontSize: 11, color: 'var(--signal-gold)', fontWeight: 800 }}>
-                        {def.perRankLabel}
-                      </div>
-                      <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.35 }}>
-                        {def.description}
-                      </div>
-                      {locked && (
-                        <div style={{ fontSize: 11, color: 'var(--signal-coral)', fontWeight: 700 }}>
-                          Requires: {prereqNames}
-                        </div>
-                      )}
-                      <Button
-                        id={`mp-buy-${def.id}`}
-                        variant={canBuy ? 'accent' : 'surface'}
-                        size="sm"
-                        fullWidth
-                        disabled={!canBuy}
-                        onClick={() => onBuyMasterplan(def.id)}
+                    return (
+                      <Card
+                        key={def.id}
+                        id={`rd-node-${def.id}`}
+                        tone={maxed ? 'emerald' : canBuy ? 'gold' : 'default'}
+                        className={`rd-node ${maxed ? 'maxed' : locked ? 'locked' : canBuy ? 'ready' : ''}`}
                       >
-                        {maxed ? 'MAXED' : locked ? 'Locked' : `Research (${cost} BP)`}
-                      </Button>
-                    </Card>
-                  );
-                })}
+                        <div className="panel-row">
+                          <div style={{ fontWeight: 800, fontSize: 13, display: 'flex', alignItems: 'center', gap: 5 }}>
+                            {locked && <IconLock size={12} style={{ color: 'var(--signal-gold)' }} />}
+                            {def.name}
+                          </div>
+                          <Badge tone={maxed ? 'emerald' : 'cyan'}>
+                            R{rank}/{def.maxRank}
+                          </Badge>
+                        </div>
+                        <div className="mono" style={{ fontSize: 11, color: 'var(--signal-gold)', fontWeight: 800 }}>
+                          {def.perRankLabel}
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.35 }}>
+                          {def.description}
+                        </div>
+                        {locked && (
+                          <div style={{ fontSize: 11, color: 'var(--signal-coral)', fontWeight: 700 }}>
+                            Requires: {prereqNames}
+                          </div>
+                        )}
+                        <Button
+                          id={`mp-buy-${def.id}`}
+                          variant={canBuy ? 'accent' : 'surface'}
+                          size="sm"
+                          fullWidth
+                          disabled={!canBuy}
+                          onClick={() => onBuyMasterplan(def.id)}
+                        >
+                          {maxed ? 'MAXED' : locked ? 'Locked' : `Research (${cost} BP)`}
+                        </Button>
+                      </Card>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
     );
   };
 
+  const citiesPct = Math.min(100, (pStatus.unlockedCities / pStatus.requiredCities) * 100);
+  const ridersPct = Math.min(100, (pStatus.totalRiders / Math.max(1, pStatus.requiredRiders)) * 100);
+  const cashPct = Math.min(100, (pStatus.totalCash / Math.max(1, pStatus.requiredCash)) * 100);
+
   return (
     <Modal
       id="research-modal"
-      title="R&D Tree"
+      title="Research Tree"
       icon={<IconResearch size={18} />}
       headerRight={
         <>
@@ -152,7 +155,7 @@ export function ResearchModal({
         </>
       }
       onClose={onClose}
-      closeLabel="Close Research"
+      closeLabel="Close Research Tree"
     >
       <SegmentedTabs
         idPrefix="rd-tab"
@@ -160,15 +163,15 @@ export function ResearchModal({
         onChange={setTab}
         options={[
           { id: 'fleet', label: 'Modes & Fleet' },
-          { id: 'ops', label: 'Operations', icon: <IconSliders size={13} /> },
-          { id: 'global', label: 'Global & Prestige', icon: <IconGlobe size={13} /> },
+          { id: 'tree', label: 'Research', icon: <IconSliders size={13} /> },
+          { id: 'prestige', label: 'Prestige', icon: <IconPrestige size={13} /> },
         ]}
       />
 
       {tab === 'fleet' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            Unlock new transit modes globally with Blueprints + local cash, then purchase and rank up real-world vehicle models (Mk I–VI) across every city.
+            Unlock transit modes permanently with Blueprints + local cash, then purchase and rank up real-world vehicle models (Mk I–VI) across all 3 cities.
           </div>
           {MODE_ORDER.map((mode) => {
             const variants = getVariantsForMode(mode);
@@ -185,15 +188,17 @@ export function ResearchModal({
                 tone={modeUnlocked ? 'default' : 'gold'}
                 className="panel-block"
               >
-                <div
-                  className="panel-row"
-                  style={{
-                    borderLeft: `3px solid ${MODE_META[mode].color}`,
-                    paddingLeft: 8,
-                    marginBottom: 4,
-                  }}
-                >
-                  <span style={{ fontWeight: 900, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div className="panel-row" style={{ marginBottom: 4 }}>
+                  <span style={{ fontWeight: 800, fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span
+                      style={{
+                        width: 10,
+                        height: 10,
+                        borderRadius: '50%',
+                        background: MODE_META[mode].color,
+                        display: 'inline-block',
+                      }}
+                    />
                     <ModeIcon mode={mode} size={15} />
                     {MODE_META[mode].shortLabel}
                     {!modeUnlocked && <Badge tone="gold">Locked</Badge>}
@@ -213,7 +218,7 @@ export function ResearchModal({
                       padding: '8px 10px',
                       borderRadius: 8,
                       background: 'var(--surface-well)',
-                      border: `1.5px solid ${MODE_META[mode].color}66`,
+                      border: `1px solid ${MODE_META[mode].color}66`,
                     }}
                   >
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
@@ -257,7 +262,7 @@ export function ResearchModal({
                               )}
                             </div>
                             <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                              {v.manufacturer} · Cap {stats.capacity} · {stats.speedMult.toFixed(2)}x · {stats.reliability}% Rel · Max {v.maxStops} stops
+                              {v.manufacturer} · Cap {stats.capacity} · {stats.speedMult.toFixed(2)}× · {stats.reliability}% Rel · Max {v.maxStops} stops
                             </div>
                           </div>
                         </div>
@@ -299,45 +304,79 @@ export function ResearchModal({
         </div>
       )}
 
-      {tab === 'ops' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {tab === 'tree' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            Permanent network engineering upgrades active across all 3 cities. Unlock Tier 1 nodes first to branch into Fleet Dispatch Slots, Dedicated Lanes, and Dispatch Overdrive.
+            All permanent Blueprint upgrades live here and persist forever across cities and Whole-Company Prestige cycles.
           </div>
-          {renderTreeBranch('operations')}
+          {renderTreeBranch('operations', 'Operations & Engineering')}
+          {renderTreeBranch('civic', 'Civic & Global Network')}
         </div>
       )}
 
-      {tab === 'global' && (
+      {tab === 'prestige' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            Expand civic fares, drone logistics, tourism growth, inter-city clearing limits, and Charter Prestige Blueprint yield.
-          </div>
-          {renderTreeBranch('civic')}
-
-          <Card id="rd-prestige-panel" tone={prestigeReady ? 'gold' : 'default'}>
+          <Card id="rd-prestige-panel" tone={pStatus.eligible ? 'gold' : 'default'}>
             <div className="panel-row">
               <span className="section-label" style={{ color: 'var(--signal-gold)', display: 'flex', alignItems: 'center', gap: 5 }}>
                 <IconPrestige size={14} />
-                Charter Expansion (Optional Prestige)
+                Whole-Company Prestige ×{(company.prestigeCount ?? 0) + 1}
               </span>
-              <Badge tone="emerald">+{prestigeBp} BP</Badge>
+              <Badge tone="emerald">+{pStatus.rewardBp} BP</Badge>
             </div>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              Re-charter <strong>{cityDef.name}</strong> to Tier {(city.charterTier ?? 0) + 1} (+25% permanent fares here). Keeps all other cities, unlocked modes, models, Blueprints, Research, Gateway unlock, and Achievements.
+              Reset all 3 cities together to earn Blueprints and raise your permanent global fare multiplier from{' '}
+              <strong>+{(company.prestigeCount ?? 0) * 35}%</strong> to{' '}
+              <strong>+{pStatus.nextFareMultPct}%</strong>.
             </div>
+
+            <div className="prestige-checklist">
+              <div className="prestige-check-item">
+                <div className="panel-row" style={{ fontSize: 12 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    {pStatus.unlockedCities >= pStatus.requiredCities && <IconCheck size={13} style={{ color: 'var(--signal-emerald)' }} />}
+                    Unlock International Gateways (all 3 cities)
+                  </span>
+                  <span className="mono">{pStatus.unlockedCities}/{pStatus.requiredCities}</span>
+                </div>
+                <StatBar pct={citiesPct} color={citiesPct >= 100 ? 'var(--signal-emerald)' : 'var(--signal-amber)'} height={5} />
+              </div>
+
+              <div className="prestige-check-item">
+                <div className="panel-row" style={{ fontSize: 12 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    {pStatus.totalRiders >= pStatus.requiredRiders && <IconCheck size={13} style={{ color: 'var(--signal-emerald)' }} />}
+                    Cumulative riders across all cities
+                  </span>
+                  <span className="mono">{pStatus.totalRiders.toLocaleString()}/{pStatus.requiredRiders.toLocaleString()}</span>
+                </div>
+                <StatBar pct={ridersPct} color={ridersPct >= 100 ? 'var(--signal-emerald)' : 'var(--signal-cyan)'} height={5} />
+              </div>
+
+              <div className="prestige-check-item">
+                <div className="panel-row" style={{ fontSize: 12 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    {pStatus.totalCash >= pStatus.requiredCash && <IconCheck size={13} style={{ color: 'var(--signal-emerald)' }} />}
+                    Cumulative cash earned across all cities
+                  </span>
+                  <span className="mono">{formatMoney(pStatus.totalCash)}/{formatMoney(pStatus.requiredCash)}</span>
+                </div>
+                <StatBar pct={cashPct} color={cashPct >= 100 ? 'var(--signal-emerald)' : 'var(--signal-cyan)'} height={5} />
+              </div>
+            </div>
+
             {!confirmPrestige ? (
               <Button
                 id="prestige-start-btn"
-                variant={prestigeReady ? 'accent' : 'surface'}
+                variant={pStatus.eligible ? 'accent' : 'surface'}
                 size="sm"
                 fullWidth
-                disabled={!prestigeReady}
+                disabled={!pStatus.eligible}
                 onClick={() => setConfirmPrestige(true)}
               >
-                {prestigeReady
-                  ? `Ratify Charter Tier ${(city.charterTier ?? 0) + 1} (+${prestigeBp} BP)`
-                  : `Need 1,500 riders or $12K earned (${Math.round(city.lifetimeRiders)} riders)`}
+                {pStatus.eligible
+                  ? `Execute Whole-Company Prestige (+${pStatus.rewardBp} BP)`
+                  : 'Complete all 3 criteria to unlock Prestige'}
               </Button>
             ) : (
               <div style={{ display: 'flex', gap: 8 }}>
@@ -351,7 +390,7 @@ export function ResearchModal({
                     onTriggerPrestige();
                   }}
                 >
-                  Confirm Tier {(city.charterTier ?? 0) + 1}
+                  Confirm Reset (+{pStatus.rewardBp} BP)
                 </Button>
                 <Button
                   variant="surface"
@@ -363,6 +402,27 @@ export function ResearchModal({
               </div>
             )}
           </Card>
+
+          <div className="prestige-compare-grid">
+            <Card tone="default">
+              <div className="section-label" style={{ color: 'var(--signal-coral)', marginBottom: 4 }}>Resets on Prestige</div>
+              <ul className="manual-list" style={{ margin: 0, paddingLeft: 16 }}>
+                <li>Cash, lines, stations &amp; fleets in all 3 cities</li>
+                <li>City upgrade levels (Platforms, Speed, Hub)</li>
+                <li>District unlocks &amp; Gateway levels</li>
+                <li>Hired Staff levels &amp; assignments</li>
+              </ul>
+            </Card>
+            <Card tone="emerald">
+              <div className="section-label" style={{ color: 'var(--signal-emerald)', marginBottom: 4 }}>Kept Forever</div>
+              <ul className="manual-list" style={{ margin: 0, paddingLeft: 16 }}>
+                <li>Blueprints &amp; permanent Research Tree ranks</li>
+                <li>Unlocked transit modes &amp; vehicle models/ranks</li>
+                <li>Company Prestige bonus (+35% fares each)</li>
+                <li>Tiered Achievements (I–V), identity &amp; settings</li>
+              </ul>
+            </Card>
+          </div>
         </div>
       )}
     </Modal>

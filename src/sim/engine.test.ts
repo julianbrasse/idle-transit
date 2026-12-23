@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BASE_LINE_VEHICLE_CAP,
   CRISIS_GRACE_SEC,
+  DAILY_SWEEP_BONUS,
   GATEWAY_UPGRADE_COSTS,
   MODE_FARE_PRESETS,
   MODE_META,
@@ -22,6 +23,8 @@ import {
   assignDispatcher,
   buyMasterplanUpgrade,
   claimAllContracts,
+  claimContract,
+  claimDailySweepBonus,
   computeMoraleBreakdown,
   connectStationToNearestLine,
   createLineWithStops,
@@ -29,6 +32,7 @@ import {
   deleteStation,
   emergencyRelief,
   evaluateNetworkDraft,
+  getAchievementFareMultiplier,
   getLineTicketFare,
   getLineTrafficSpeedMult,
   getLineVehicleCap,
@@ -43,6 +47,7 @@ import {
   moveStation,
   placeStation,
   removeStationFromLine,
+  renameCompany,
   renameStation,
   reorderLineStop,
   repairVehicle,
@@ -61,6 +66,7 @@ import {
   tickSimulation,
   toggleLineLoop,
   triggerCharterPrestige,
+  triggerCompanyPrestige,
   triggerDispatcher,
   unlockDistrict,
   unlockTechMode,
@@ -71,10 +77,18 @@ import {
   upgradeLine,
   upgradeVariant,
 } from './engine';
-import { buildCorridorPath, evaluateStationPlacement, findLandPolygonIndex } from './placement';
+import {
+  buildCorridorPath,
+  checkDistrictModeRestriction,
+  closestPointOnSegment,
+  dist,
+  evaluateStationPlacement,
+  findLandPolygonIndex,
+  snapStationToRoadside,
+} from './placement';
 import { parseGameState, serializeGameState } from './storage';
 
-describe('Idle Transit v9 simulation core', () => {
+describe('Idle Transit v10 simulation core', () => {
   it('verifies all 3 edge-to-edge island cities at 3600x2600 with 7 larger districts (2 starter & 5 locked) and clean water', () => {
     expect(MODE_META.cable.label).toBe('Cable Car');
     expect(MODE_META.elevated.label).toBe('Elevated Rail');
@@ -219,12 +233,12 @@ describe('Idle Transit v9 simulation core', () => {
     expect(upgradeLine(state, b1.id, 'lanes').ok).toBe(false);
     expect(getLineTrafficSpeedMult(city, b1)).toBeGreaterThan(baseBusSpeedMult);
 
-    // Research dedicated-lanes unlocks Lv 3 & 4 (Lv 4 = 100% immune)
+    // Research dedicated-lanes unlocks Tier 3 Separated Transitway (100% traffic-immune)
     expect(buyMasterplanUpgrade(state, 'fleet-speed').ok).toBe(true);
     expect(buyMasterplanUpgrade(state, 'dedicated-lanes').ok).toBe(true);
-    expect(getMaxLineLaneLevel(state.company, 'bus')).toBe(4);
+    expect(getMaxLineLaneLevel(state.company, 'bus')).toBe(3);
     expect(upgradeLine(state, b1.id, 'lanes').ok).toBe(true);
-    expect(upgradeLine(state, b1.id, 'lanes').ok).toBe(true);
+    expect(upgradeLine(state, b1.id, 'lanes').ok).toBe(false);
     expect(getLineTrafficSpeedMult(city, b1)).toBe(1.0);
 
     // Metro is immune to traffic regardless of lane level
@@ -432,30 +446,45 @@ describe('Idle Transit v9 simulation core', () => {
     expect(upgradeVariant(state, 'volvo-7900e').ok).toBe(true);
     expect(getVariantEffectiveStats(volvo, state.company).capacity).toBeGreaterThan(preStats.capacity);
 
-    // Roundtrip v9
+    // Roundtrip v10
     const restored = parseGameState(serializeGameState(state));
-    expect(restored?.schemaVersion).toBe(9);
+    expect(restored?.schemaVersion).toBe(10);
     expect(restored?.cities['vespera-bay'].lines[0].variantId).toBe('volvo-7900e');
 
-    // Legacy v8 -> v9 migration keeps locked gateway locked and remaps valid 7-district IDs
+    // Legacy v9 -> v10 migration clamps lanes <= 3, backfills prestigeCount & achievementTiers & Daily Contracts
+    const legacyV9 = JSON.parse(serializeGameState(state));
+    legacyV9.schemaVersion = 9;
+    delete legacyV9.company.prestigeCount;
+    delete legacyV9.company.achievementTiers;
+    legacyV9.cities['vespera-bay'].charterTier = 2;
+    legacyV9.cities['vespera-bay'].lines[0].upgrades.lanes = 4;
+    legacyV9.cities['vespera-bay'].contracts = [];
+    const migratedV9 = parseGameState(JSON.stringify(legacyV9));
+    expect(migratedV9?.schemaVersion).toBe(10);
+    expect(migratedV9?.company?.prestigeCount).toBe(2);
+    expect(migratedV9?.company?.achievementTiers).toEqual({});
+    expect(migratedV9?.cities['vespera-bay'].lines[0].upgrades.lanes).toBe(3);
+    expect(migratedV9?.cities['vespera-bay'].contracts.length).toBe(4);
+
+    // Legacy v8 -> v10 migration keeps locked gateway locked and remaps valid 7-district IDs
     const legacyV8 = JSON.parse(serializeGameState(state));
     legacyV8.schemaVersion = 8;
     legacyV8.cities['vespera-bay'].gatewayLevel = 0;
     legacyV8.cities['vespera-bay'].unlockedDistrictIds = ['vb-core', 'obsolete-old-id'];
     const migratedV8 = parseGameState(JSON.stringify(legacyV8));
-    expect(migratedV8?.schemaVersion).toBe(9);
+    expect(migratedV8?.schemaVersion).toBe(10);
     expect(migratedV8?.cities['vespera-bay'].unlockedDistrictIds).toContain('vb-core');
     expect(migratedV8?.cities['vespera-bay'].unlockedDistrictIds).not.toContain('obsolete-old-id');
     expect(migratedV8?.cities['vespera-bay'].unlockedDistrictIds).not.toContain('vb-airport');
 
-    // Legacy v7 -> v9 migration
+    // Legacy v7 -> v10 migration
     const legacyV7 = JSON.parse(serializeGameState(state));
     legacyV7.schemaVersion = 7;
     delete legacyV7.company.unlockedTechModes;
     delete legacyV7.cities['vespera-bay'].unlockedDistrictIds;
     delete legacyV7.cities['vespera-bay'].modeFarePrices;
     const migrated = parseGameState(JSON.stringify(legacyV7));
-    expect(migrated?.schemaVersion).toBe(9);
+    expect(migrated?.schemaVersion).toBe(10);
     expect(migrated?.company?.unlockedTechModes).toContain('bus');
     expect(migrated?.cities['vespera-bay'].unlockedDistrictIds.length).toBeGreaterThanOrEqual(2);
     expect(migrated?.cities['vespera-bay'].modeFarePrices.bus).toBeGreaterThan(0);
@@ -551,11 +580,17 @@ describe('Idle Transit v9 simulation core', () => {
     expect(claimAllContracts(state).ok).toBe(true);
 
     state.cities['aurelia-crossing'].founded = true;
-    state.cities['aurelia-crossing'].cash = 4444;
-    city.lifetimeRiders = 2000;
+    state.cities['aurelia-crossing'].gatewayLevel = 1;
+    state.cities['montclair-basin'].gatewayLevel = 1;
+    city.lifetimeRiders = 16000;
+    city.lifetimeCashEarned = 70000;
+    const bpBeforePrestige = state.company!.blueprints;
     expect(triggerCharterPrestige(state).ok).toBe(true);
-    expect(state.cities['vespera-bay'].charterTier).toBe(1);
-    expect(state.cities['aurelia-crossing'].cash).toBe(4444);
+    expect(state.company!.prestigeCount).toBe(1);
+    expect(state.company!.blueprints).toBeGreaterThan(bpBeforePrestige);
+    expect(state.company!.achievementTiers['master-operator']).toBe(1);
+    expect(state.cities['vespera-bay'].lifetimeRiders).toBe(0);
+    expect(state.cities['aurelia-crossing'].gatewayLevel).toBe(0);
 
     expect(sellVehicle(state, state.cities['vespera-bay'].lines[0].id).ok).toBe(true);
     expect(sellVehicle(state, state.cities['vespera-bay'].lines[0].id).ok).toBe(false);
@@ -638,5 +673,88 @@ describe('Idle Transit v9 simulation core', () => {
     expect(createdLine.code).toBe('EXPRESS1');
     expect(createdLine.stopIds.length).toBe(2);
     expect(city.cash).toBe(500);
+  });
+
+  it('enforces v10 landmark clearances (>=85px), terrain bans, roadside curb snapping, Daily Contracts + Sweep Bonus, 5-tier Achievements, and renameCompany', () => {
+    // 1. Every landmark in all 3 cities sits on solid land and >= 85px from every road segment
+    for (const def of CITY_LIST) {
+      for (const lm of def.landmarks) {
+        expect(findLandPolygonIndex(def, lm.pos)).not.toBe(-1);
+        let minRoadDist = Infinity;
+        for (const r of def.roads) {
+          for (let i = 0; i < r.points.length - 1; i++) {
+            const c = closestPointOnSegment(lm.pos, r.points[i], r.points[i + 1]);
+            minRoadDist = Math.min(minRoadDist, dist(lm.pos, c));
+          }
+        }
+        expect(minRoadDist).toBeGreaterThanOrEqual(85);
+      }
+    }
+
+    // 2. Terrain mode restrictions: Car-Free blocks Bus; Steep Alpine blocks Tram
+    const vb = getCityDef('vespera-bay');
+    const carFree = vb.districts.find((d) => d.id === 'vb-harborisle')!;
+    const steep = vb.districts.find((d) => d.id === 'vb-westbotanic')!;
+    expect(checkDistrictModeRestriction(carFree, 'bus')).toBeTruthy();
+    expect(checkDistrictModeRestriction(carFree, 'tram')).toBeNull();
+    expect(checkDistrictModeRestriction(steep, 'tram')).toBeTruthy();
+    expect(checkDistrictModeRestriction(steep, 'bus')).toBeNull();
+
+    // 3. Roadside curb snap (~16px curb offset) & persistence
+    const snap = snapStationToRoadside(vb, { x: 1120, y: 460 }, 110);
+    expect(snap.snapped).toBe(true);
+    expect(snap.roadSnapPos).toBeDefined();
+    expect(Math.round(dist(snap.pos, snap.roadSnapPos!))).toBeGreaterThanOrEqual(0);
+    expect(Math.round(dist(snap.pos, snap.roadSnapPos!))).toBeLessThanOrEqual(17);
+
+    const state = createNewGame(
+      {
+        companyName: 'V10 Transit',
+        emblem: 'compass',
+        liveryColor: TRANSIT_COLORS[0].hex,
+        startingCityId: 'vespera-bay',
+        startingMode: 'bus',
+        startingVariantId: 'solaris-urbino-12',
+      },
+      2_000_000
+    );
+    const city = state.cities['vespera-bay'];
+    city.cash = 10000;
+    const placed = placeStation(state, 1120, 460, undefined, 2_001_000, true);
+    expect(placed.ok).toBe(true);
+    expect(city.stations.find((s) => s.id === placed.stationId!)!.roadSnapPos).toBeDefined();
+
+    // 4. Daily Contracts: 4/day (easy/standard/hard/major), no infinite respawn, Daily Sweep Bonus
+    expect(city.contracts.length).toBe(4);
+    expect(city.contracts.map((c) => c.tier)).toEqual(['easy', 'standard', 'hard', 'major']);
+    expect(claimDailySweepBonus(state, 2_001_000).ok).toBe(false);
+    for (const ct of city.contracts) {
+      ct.completed = true;
+      ct.progress = ct.target;
+      expect(claimContract(state, ct.id, 2_001_000).ok).toBe(true);
+      expect(ct.claimed).toBe(true);
+    }
+    expect(city.contracts.length).toBe(4); // No respawn!
+    const preCash = city.cash;
+    const preBp = state.company!.blueprints;
+    expect(claimDailySweepBonus(state, 2_001_000).ok).toBe(true);
+    expect(city.cash).toBe(preCash + DAILY_SWEEP_BONUS.cash);
+    expect(state.company!.blueprints).toBe(preBp + DAILY_SWEEP_BONUS.bp);
+    expect(claimDailySweepBonus(state, 2_001_000).ok).toBe(false); // One sweep per day
+
+    // 5. 5-tier Achievements (I–V) scale fare multiplier
+    const baseAchMult = getAchievementFareMultiplier(state.company);
+    city.lifetimeRiders = 20000; // Crosses passenger-empire Tier I (2500) & II (15000)
+    tickSimulation(state, 0.25, 2_002_000);
+    expect(state.company!.achievementTiers['passenger-empire']).toBe(2);
+    expect(getAchievementFareMultiplier(state.company)).toBeGreaterThan(baseAchMult);
+
+    // 6. renameCompany trims, caps at 28 chars, rejects blank
+    expect(renameCompany(state, '   ').ok).toBe(false);
+    expect(renameCompany(state, '  Horizon Metro Express Auth Extra Long Name ').ok).toBe(true);
+    expect(state.company!.name).toBe('Horizon Metro Express Auth E');
+
+    // 7. triggerCompanyPrestige requires all 3 gateways + cumulative riders/cash
+    expect(triggerCompanyPrestige(state, 2_003_000).ok).toBe(false);
   });
 });

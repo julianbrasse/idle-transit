@@ -127,6 +127,78 @@ export function snapToRoadNetwork(
   };
 }
 
+export function checkDistrictModeRestriction(
+  district: DistrictDef | null | undefined,
+  mode: TransitMode
+): string | null {
+  if (!district?.modeRestriction) return null;
+  if (district.modeRestriction === 'car-free' && mode === 'bus') {
+    return `${district.name} is a Car-Free Historic Zone (no Buses)`;
+  }
+  if (district.modeRestriction === 'alpine-steep' && mode === 'tram') {
+    return `${district.name} is a Steep Alpine Ridge (no Trams)`;
+  }
+  return null;
+}
+
+export function snapStationToRoadside(
+  cityDef: CityDef,
+  rawPos: Vec2,
+  maxSnapDist = 110
+): { pos: Vec2; roadSnapPos?: Vec2; snapped: boolean } {
+  const clamped = clampToPlayBounds(cityDef, rawPos);
+  let bestRoad: Vec2 | null = null;
+  let bestSegA: Vec2 | null = null;
+  let bestSegB: Vec2 | null = null;
+  let bestDist = Infinity;
+
+  for (const road of cityDef.roads) {
+    for (let i = 0; i < road.points.length - 1; i++) {
+      const a = road.points[i];
+      const b = road.points[i + 1];
+      const proj = clampToPlayBounds(cityDef, closestPointOnSegment(clamped, a, b));
+      const d = dist(clamped, proj);
+      if (d < bestDist && d <= maxSnapDist) {
+        bestDist = d;
+        bestRoad = proj;
+        bestSegA = a;
+        bestSegB = b;
+      }
+    }
+  }
+
+  if (!bestRoad || !bestSegA || !bestSegB) {
+    return { pos: { x: Math.round(clamped.x), y: Math.round(clamped.y) }, snapped: false };
+  }
+
+  const dx = bestSegB.x - bestSegA.x;
+  const dy = bestSegB.y - bestSegA.y;
+  const len = Math.max(1e-4, Math.hypot(dx, dy));
+  const nx = -dy / len;
+  const ny = dx / len;
+  const sideDot = (clamped.x - bestRoad.x) * nx + (clamped.y - bestRoad.y) * ny;
+  const sign = sideDot >= 0 ? 1 : -1;
+  const curbOffset = 16;
+
+  const candA: Vec2 = {
+    x: Math.round(bestRoad.x + nx * sign * curbOffset),
+    y: Math.round(bestRoad.y + ny * sign * curbOffset),
+  };
+  const candB: Vec2 = {
+    x: Math.round(bestRoad.x - nx * sign * curbOffset),
+    y: Math.round(bestRoad.y - ny * sign * curbOffset),
+  };
+  const roadSnapPos: Vec2 = { x: Math.round(bestRoad.x), y: Math.round(bestRoad.y) };
+
+  if (findLandPolygonIndex(cityDef, candA) !== -1) {
+    return { pos: candA, roadSnapPos, snapped: true };
+  }
+  if (findLandPolygonIndex(cityDef, candB) !== -1) {
+    return { pos: candB, roadSnapPos, snapped: true };
+  }
+  return { pos: roadSnapPos, roadSnapPos, snapped: true };
+}
+
 export function snapToShoreline(cityDef: CityDef, worldPos: Vec2): { pos: Vec2; snapDist: number } {
   const clamped = clampToPlayBounds(cityDef, worldPos);
   let bestPos: Vec2 = { x: Math.round(clamped.x), y: Math.round(clamped.y) };
@@ -575,7 +647,8 @@ export function evaluateStationPlacement(
   worldX: number,
   worldY: number,
   preferredLineId?: string,
-  ignoreStationId?: string
+  ignoreStationId?: string,
+  snapToRoad = true
 ): PlacementEvaluation {
   const targetLine =
     cityState.lines.find((l) => l.id === preferredLineId) ?? cityState.lines[0];
@@ -594,6 +667,7 @@ export function evaluateStationPlacement(
     : getStationPlacementCost(cityState);
 
   let snappedPos: Vec2;
+  let roadSnapPos: Vec2 | undefined;
   let onValidSurface = true;
   if (mode === 'ferry') {
     const sh = snapToShoreline(cityDef, { x: worldX, y: worldY });
@@ -604,13 +678,25 @@ export function evaluateStationPlacement(
     snappedPos = { x: Math.round(clamped.x), y: Math.round(clamped.y) };
     onValidSurface = findLandPolygonIndex(cityDef, snappedPos) !== -1;
   } else if (mode === 'cable') {
-    const sn = snapToRoadNetwork(cityDef, { x: worldX, y: worldY }, 40);
-    snappedPos = sn.pos;
+    if (snapToRoad) {
+      const sn = snapStationToRoadside(cityDef, { x: worldX, y: worldY }, 48);
+      snappedPos = sn.pos;
+      roadSnapPos = sn.roadSnapPos;
+    } else {
+      const clamped = clampToPlayBounds(cityDef, { x: worldX, y: worldY });
+      snappedPos = { x: Math.round(clamped.x), y: Math.round(clamped.y) };
+    }
     onValidSurface = findLandPolygonIndex(cityDef, snappedPos) !== -1;
   } else {
-    // Allow building ANYWHERE on solid land across the huge 3600x2600 map; snap magnetically when near a road!
-    const sn = snapToRoadNetwork(cityDef, { x: worldX, y: worldY }, 58);
-    snappedPos = sn.pos;
+    // Allow building ANYWHERE on solid land; when Snap is on, align station to roadside curb with roadSnapPos!
+    if (snapToRoad) {
+      const sn = snapStationToRoadside(cityDef, { x: worldX, y: worldY }, 110);
+      snappedPos = sn.pos;
+      roadSnapPos = sn.roadSnapPos;
+    } else {
+      const clamped = clampToPlayBounds(cityDef, { x: worldX, y: worldY });
+      snappedPos = { x: Math.round(clamped.x), y: Math.round(clamped.y) };
+    }
     onValidSurface = findLandPolygonIndex(cityDef, snappedPos) !== -1;
   }
 
@@ -627,9 +713,13 @@ export function evaluateStationPlacement(
   // Preview appending new stop at end of targetLine while preserving order!
   const previewStops: Vec2[] = targetLine.stopIds
     .filter((id) => id !== ignoreStationId)
-    .map((id) => cityState.stations.find((s) => s.id === id)?.pos)
+    .map((id) => {
+      const st = cityState.stations.find((s) => s.id === id);
+      if (!st) return null;
+      return mode === 'bus' || mode === 'tram' ? st.roadSnapPos ?? st.pos : st.pos;
+    })
     .filter((p): p is Vec2 => Boolean(p));
-  previewStops.push(snappedPos);
+  previewStops.push(mode === 'bus' || mode === 'tram' ? roadSnapPos ?? snappedPos : snappedPos);
   const { polyline } = buildCorridorPath(
     cityDef,
     previewStops,
@@ -648,6 +738,7 @@ export function evaluateStationPlacement(
       cityState.unlockedDistrictIds.length > 0 &&
       !cityState.unlockedDistrictIds.includes(district.id)
   );
+  const modeBan = checkDistrictModeRestriction(district, mode);
 
   if (!onValidSurface) {
     valid = false;
@@ -662,6 +753,9 @@ export function evaluateStationPlacement(
     lockedDistrictId = district.id;
     lockedDistrictCost = district.unlockCost;
     reason = `Unlock ${district.name} ($${district.unlockCost.toLocaleString()}) first`;
+  } else if (modeBan) {
+    valid = false;
+    reason = modeBan;
   } else if (!isRelocating && stopCountAfter > variant.maxStops) {
     valid = false;
     reason = `${variant.name} capped at ${variant.maxStops} stops`;
@@ -677,6 +771,7 @@ export function evaluateStationPlacement(
     valid,
     reason,
     snappedPos,
+    roadSnapPos,
     districtId: district?.id ?? null,
     districtName: district?.name ?? (mode === 'ferry' ? 'Harbor Edge' : 'Open Water'),
     lockedDistrictId,

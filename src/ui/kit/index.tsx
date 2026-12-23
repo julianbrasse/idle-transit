@@ -220,3 +220,67 @@ export function StatBar({ pct, color = 'var(--signal-cyan)', height = 6 }: StatB
     </div>
   );
 }
+
+interface UpgradeRowProps {
+  id?: string;
+  title: string;
+  subtitle?: string;
+  level: number;
+  maxLevel?: number;
+  levelLabel?: string;
+  deltaText?: string;
+  costText?: string;
+  canAfford?: boolean;
+  disabled?: boolean;
+  maxed?: boolean;
+  lockedText?: string;
+  accentColor?: string;
+  onUpgrade: () => void;
+}
+
+export function UpgradeRow({
+  id,
+  title,
+  subtitle,
+  level,
+  maxLevel,
+  levelLabel,
+  deltaText,
+  costText,
+  canAfford = true,
+  disabled = false,
+  maxed = false,
+  lockedText,
+  accentColor = 'var(--signal-cyan)',
+  onUpgrade,
+}: UpgradeRowProps) {
+  const pct = maxLevel && maxLevel > 0 ? Math.min(100, (level / maxLevel) * 100) : 0;
+  return (
+    <div id={id} className={`it-upgrade-row ${maxed ? 'is-maxed' : ''} ${lockedText ? 'is-locked' : ''}`}>
+      <div className="it-upgrade-main">
+        <div className="it-upgrade-head">
+          <span className="it-upgrade-title">{title}</span>
+          <span className="it-upgrade-lvl mono">
+            {levelLabel ?? (maxLevel ? `Lv ${level}/${maxLevel}` : `Lv ${level}`)}
+          </span>
+        </div>
+        {deltaText && <div className="it-upgrade-delta mono">{deltaText}</div>}
+        {subtitle && <div className="it-upgrade-sub">{subtitle}</div>}
+        {maxLevel && maxLevel > 0 && (
+          <div className="it-upgrade-bar">
+            <StatBar pct={pct} color={maxed ? 'var(--signal-emerald)' : accentColor} height={4} />
+          </div>
+        )}
+      </div>
+      <Button
+        variant={maxed ? 'surface' : lockedText ? 'surface' : canAfford ? 'primary' : 'surface'}
+        size="sm"
+        className="it-upgrade-btn"
+        disabled={disabled || maxed || Boolean(lockedText) || !canAfford}
+        onClick={onUpgrade}
+      >
+        {maxed ? 'Maxed' : lockedText ?? costText ?? 'Upgrade'}
+      </Button>
+    </div>
+  );
+}

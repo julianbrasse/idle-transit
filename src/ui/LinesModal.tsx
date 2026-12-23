@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   DISPATCHERS,
+  LANE_TIER_META,
   MAX_LINE_CAPACITY_LEVEL,
   MAX_LINE_DEPOT_LEVEL,
   MAX_VARIANT_RANK,
@@ -13,6 +14,7 @@ import {
 } from '../sim/catalog';
 import {
   formatMoney,
+  getLineEffectiveCapacity,
   getLineTicketFare,
   getLineTrafficSpeedMult,
   getLineUpgradeCost,
@@ -39,7 +41,7 @@ import {
   IconUp,
   ModeIcon,
 } from './Icons';
-import { Badge, Button, ColorSwatchPicker, IconButton, Modal, StatBar } from './kit';
+import { Badge, Button, ColorSwatchPicker, IconButton, Modal, StatBar, UpgradeRow } from './kit';
 
 interface LinesModalProps {
   company: CompanyState;
@@ -191,7 +193,6 @@ export function LinesModal({
             key={line.id}
             id={`line-card-${line.code}`}
             className={`panel-block line-card ${isExpanded ? 'expanded' : 'collapsed'}`}
-            style={{ borderLeftWidth: 4, borderLeftColor: line.color }}
           >
             {/* Compact Always-Visible Header */}
             <div className="line-card-header">
@@ -346,70 +347,87 @@ export function LinesModal({
                   </Button>
                 </div>
 
-                {/* 3 Crisp Line Upgrades */}
+                {/* 3 Consistent Line Upgrade Rows */}
                 <div>
-                  <div className="panel-row" style={{ marginBottom: 5 }}>
+                  <div className="panel-row" style={{ marginBottom: 6 }}>
                     <span className="section-label">Line Upgrades</span>
                     {(() => {
                       const mgrRt = city.dispatchers.find((d) => d.hired && d.assignedTargetId === line.id);
                       const mgrDef = mgrRt ? DISPATCHERS.find((d) => d.id === mgrRt.id) : null;
                       return mgrDef ? (
-                        <Badge tone="emerald">Mgr: {mgrDef.name.split(' ')[0]} L{mgrRt!.level}</Badge>
+                        <Badge tone="emerald">Staff: {mgrDef.name.split(' ')[0]} L{mgrRt!.level}</Badge>
                       ) : null;
                     })()}
                   </div>
-                  <div className="line-upgrade-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
-                    {(
-                      [
-                        {
-                          key: 'capacity',
-                          label: 'Capacity',
-                          perk: '+20% Cap',
-                          lvl: line.upgrades?.capacity ?? 0,
-                          max: MAX_LINE_CAPACITY_LEVEL,
-                          gated: false,
-                        },
-                        {
-                          key: 'lanes',
-                          label: isSurface ? 'Priority Lane' : 'Express Signal',
-                          perk: isSurface ? '-25% Traffic' : '+15% Spd',
-                          lvl: line.upgrades?.lanes ?? 0,
-                          max: maxLaneLv,
-                          gated: isSurface && maxLaneLv < 4 && (line.upgrades?.lanes ?? 0) >= maxLaneLv,
-                        },
-                        {
-                          key: 'depot',
-                          label: 'Depot',
-                          perk: '+1 Unit Cap',
-                          lvl: line.upgrades?.depot ?? 0,
-                          max: MAX_LINE_DEPOT_LEVEL,
-                          gated: false,
-                        },
-                      ] as const
-                    ).map((upg) => {
-                      const maxed = upg.lvl >= upg.max;
-                      const cost = getLineUpgradeCost(line, upg.key);
-                      const canAfford = !maxed && city.cash >= cost;
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {(() => {
+                      const capLvl = line.upgrades?.capacity ?? 0;
+                      const curCap = getLineEffectiveCapacity(line, activeVar.capacity, company);
+                      const nextCap = Math.round(activeVar.capacity * (1 + activeStats.rank * 0.15) * (1 + (capLvl + 1) * 0.2));
+                      const capMaxed = capLvl >= MAX_LINE_CAPACITY_LEVEL;
+                      const capCost = getLineUpgradeCost(line, 'capacity');
+
+                      const laneLvl = line.upgrades?.lanes ?? 0;
+                      const curLane = LANE_TIER_META[Math.min(laneLvl, LANE_TIER_META.length - 1)];
+                      const nextLane = LANE_TIER_META[Math.min(laneLvl + 1, LANE_TIER_META.length - 1)];
+                      const laneMaxed = !isSurface || laneLvl >= 3;
+                      const laneLocked = isSurface && laneLvl >= 2 && maxLaneLv < 3;
+                      const laneCost = getLineUpgradeCost(line, 'lanes');
+
+                      const depotLvl = line.upgrades?.depot ?? 0;
+                      const depotMaxed = depotLvl >= MAX_LINE_DEPOT_LEVEL;
+                      const depotCost = getLineUpgradeCost(line, 'depot');
+
                       return (
-                        <button
-                          key={upg.key}
-                          id={`line-upg-${line.code}-${upg.key}`}
-                          type="button"
-                          className={`line-upg-btn ${canAfford ? 'ready' : ''}`}
-                          disabled={!canAfford}
-                          onClick={() => onUpgradeLine(line.id, upg.key)}
-                        >
-                          <div className="line-upg-head">
-                            <span>{upg.label}</span>
-                            <span className="mono">L{upg.lvl}</span>
-                          </div>
-                          <div className="line-upg-perk">{upg.perk}</div>
-                          <div className="mono line-upg-cost">
-                            {upg.gated ? 'R&D Lv3-4' : maxed ? 'MAX' : formatMoney(cost)}
-                          </div>
-                        </button>
+                        <>
+                          <UpgradeRow
+                            id={`line-upg-${line.code}-capacity`}
+                            title="Unit Capacity"
+                            level={capLvl}
+                            maxLevel={MAX_LINE_CAPACITY_LEVEL}
+                            deltaText={capMaxed ? `${curCap} riders/unit` : `${curCap} → ${nextCap} riders/unit`}
+                            costText={formatMoney(capCost)}
+                            canAfford={city.cash >= capCost}
+                            maxed={capMaxed}
+                            accentColor={line.color}
+                            onUpgrade={() => onUpgradeLine(line.id, 'capacity')}
+                          />
+                          {isSurface && (
+                            <UpgradeRow
+                              id={`line-upg-${line.code}-lanes`}
+                              title="Priority Lanes"
+                              level={laneLvl}
+                              maxLevel={3}
+                              levelLabel={curLane.shortName}
+                              deltaText={
+                                laneMaxed
+                                  ? `${curLane.name} (-100% traffic)`
+                                  : `${curLane.shortName} (-${Math.round(curLane.delayReduction * 100)}%) → ${nextLane.shortName} (-${Math.round(nextLane.delayReduction * 100)}%)`
+                              }
+                              subtitle={laneLocked ? 'Research Dedicated Transitways for Tier 3' : nextLane.description}
+                              costText={formatMoney(laneCost)}
+                              canAfford={city.cash >= laneCost}
+                              maxed={laneMaxed}
+                              lockedText={laneLocked ? 'R&D Gate' : undefined}
+                              accentColor="var(--signal-amber)"
+                              onUpgrade={() => onUpgradeLine(line.id, 'lanes')}
+                            />
+                          )}
+                          <UpgradeRow
+                            id={`line-upg-${line.code}-depot`}
+                            title="Depot Fleet Cap"
+                            level={depotLvl}
+                            maxLevel={MAX_LINE_DEPOT_LEVEL}
+                            deltaText={depotMaxed ? `${lineCap} max units` : `${lineCap} → ${lineCap + 1} max units`}
+                            costText={formatMoney(depotCost)}
+                            canAfford={city.cash >= depotCost}
+                            maxed={depotMaxed}
+                            accentColor="var(--signal-emerald)"
+                            onUpgrade={() => onUpgradeLine(line.id, 'depot')}
+                          />
+                        </>
                       );
-                    })}
+                    })()}
                   </div>
                 </div>
 

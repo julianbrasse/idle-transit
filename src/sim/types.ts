@@ -85,6 +85,7 @@ export interface ContractDef {
   title: string;
   description: string;
   target: number;
+  tier?: 'easy' | 'standard' | 'hard' | 'major';
   rewardCash: number;
   rewardBlueprints: number;
 }
@@ -97,6 +98,8 @@ export interface ContractState {
   baselineValue: number;
   target: number;
   progress: number;
+  tier?: 'easy' | 'standard' | 'hard' | 'major';
+  dateKey?: string;
   rewardCash: number;
   rewardBlueprints: number;
   completed: boolean;
@@ -150,20 +153,28 @@ export interface DispatcherDef {
   effectKind: 'fleet-surge' | 'hub-lockdown' | 'fleet-repair-shield' | 'fare-audit';
 }
 
+export interface AchievementTierDef {
+  target: number;
+  bonusFarePct: number;
+  blueprintReward: number;
+  label: string;
+}
+
 export interface AchievementDef {
   id: string;
   name: string;
   description: string;
-  bonusFarePct: number;
-  blueprintReward: number;
-  condition:
-    | { kind: 'total-riders'; target: number }
-    | { kind: 'stations-placed'; target: number }
-    | { kind: 'drones-collected'; target: number }
-    | { kind: 'cities-active'; target: number }
-    | { kind: 'unlock-both-modes'; target: number }
-    | { kind: 'morale-peak'; target: number }
-    | { kind: 'interchange-count'; target: number };
+  conditionKind:
+    | 'total-riders'
+    | 'stations-placed'
+    | 'drones-collected'
+    | 'modes-in-city'
+    | 'interchange-count'
+    | 'cities-active'
+    | 'gateway-levels'
+    | 'prestige-count'
+    | 'daily-contracts';
+  tiers: AchievementTierDef[];
 }
 
 export interface DistrictDef {
@@ -177,6 +188,7 @@ export interface DistrictDef {
   labelPos: Vec2;
   starterUnlocked?: boolean;
   unlockCost: number;
+  modeRestriction?: 'car-free' | 'alpine-steep';
 }
 
 export interface ParkDef {
@@ -264,6 +276,7 @@ export interface StationState {
   districtId: string;
   districtName: string;
   pos: Vec2;
+  roadSnapPos?: Vec2;
   isHub: boolean;
   isInternationalGateway?: boolean;
   lineId: string | null;
@@ -481,10 +494,14 @@ export interface CompanyState {
   muted: boolean;
   corporateGrantSentCount: number;
   onboardingStep: number;
+  prestigeCount: number;
+  achievementTiers: Record<string, number>;
+  dailyContractDate?: string;
+  dailySweepClaimedDate?: string;
 }
 
 export interface GameState {
-  schemaVersion: 9;
+  schemaVersion: 10;
   company: CompanyState | null;
   activeCityId: CityId;
   cities: Record<CityId, CityState>;
@@ -510,6 +527,7 @@ export interface PlacementEvaluation {
   valid: boolean;
   reason: string | null;
   snappedPos: Vec2;
+  roadSnapPos?: Vec2;
   districtId: string | null;
   districtName: string;
   lockedDistrictId?: string;
@@ -537,6 +555,7 @@ export interface DraftLineStop {
 export interface DraftNewStation {
   tempId: string;
   pos: Vec2;
+  roadSnapPos?: Vec2;
   isDock?: boolean;
   name?: string;
 }
@@ -544,6 +563,7 @@ export interface DraftNewStation {
 export interface DraftMovedStation {
   stationId: string;
   pos: Vec2;
+  roadSnapPos?: Vec2;
 }
 
 export interface NetworkDraft {

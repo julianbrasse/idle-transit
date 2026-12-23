@@ -13,6 +13,7 @@ import {
   buyVehicle,
   claimAllContracts,
   claimContract,
+  claimDailySweepBonus,
   collectDrone,
   connectStationToNearestLine,
   deleteStation,
@@ -26,6 +27,7 @@ import {
   moveStation,
   placeStation,
   removeStationFromLine,
+  renameCompany,
   renameStation,
   reorderLineStop,
   repairAllVehicles,
@@ -55,7 +57,7 @@ import {
   upgradeVariant,
   type SimEvent,
 } from '../sim/engine';
-import { evaluateStationPlacement } from '../sim/placement';
+import { evaluateStationPlacement, snapStationToRoadside } from '../sim/placement';
 import { saveGameToStorage } from '../sim/storage';
 import type {
   BottleneckStage,
@@ -69,7 +71,7 @@ import type {
 } from '../sim/types';
 import { CitiesModal } from './CitiesModal';
 import { CityStatsModal } from './CityStatsModal';
-import { CommandConsole } from './CommandConsole';
+import { CommandConsole, type EditorToolMode } from './CommandConsole';
 import { CompanyModal } from './CompanyModal';
 import { ContractsModal } from './ContractsModal';
 import { DispatchersModal } from './DispatchersModal';
@@ -86,6 +88,7 @@ import {
   ModeIcon,
 } from './Icons';
 import { LinesModal } from './LinesModal';
+import { ManualModal } from './ManualModal';
 import { MiniMap } from './MiniMap';
 import { OfflineModal } from './OfflineModal';
 import { ResearchModal } from './ResearchModal';
@@ -101,7 +104,8 @@ type ActiveModal =
   | 'dispatchers'
   | 'cities'
   | 'company'
-  | 'stats';
+  | 'stats'
+  | 'manual';
 
 interface GameShellProps {
   initialState: GameState;
@@ -130,14 +134,20 @@ export function GameShell({
   const [selectedStationId, setSelectedStationId] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
   const [networkDraft, setNetworkDraft] = useState<NetworkDraft | null>(null);
+  const [editorTool, setEditorTool] = useState<EditorToolMode>('add');
+  const [snapToRoad, setSnapToRoad] = useState(true);
   const [showMiniMap, setShowMiniMap] = useState(false);
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const pausedRef = useRef(false);
   const networkDraftRef = useRef<NetworkDraft | null>(null);
+  const editorToolRef = useRef<EditorToolMode>('add');
+  const snapToRoadRef = useRef(true);
   const draftSeqRef = useRef(1);
   pausedRef.current = paused;
+  editorToolRef.current = editorTool;
+  snapToRoadRef.current = snapToRoad;
   networkDraftRef.current = networkDraft;
 
   // Legacy placement refs kept minimal for safe cleanup
@@ -242,6 +252,8 @@ export function GameShell({
       } else if (k === 'f') {
         setStatsTab('finance');
         setActiveModal((prev) => (prev === 'stats' ? null : 'stats'));
+      } else if (e.key === '?') {
+        setActiveModal((prev) => (prev === 'manual' ? null : 'manual'));
       } else if (k === 'arrowleft' || k === 'a') {
         const vp = stageRef.current?.getViewportWorldRect();
         if (vp) stageRef.current?.panTo({ x: vp.x + vp.w * 0.35, y: vp.y + vp.h * 0.5 });
@@ -381,7 +393,8 @@ export function GameShell({
       worldPos.x,
       worldPos.y,
       placementLineIdRef.current,
-      relocateStationIdRef.current
+      relocateStationIdRef.current,
+      snapToRoadRef.current
     );
     setPlacementEval(ev);
     stage?.setPlacementMode(true, ev);
@@ -401,7 +414,8 @@ export function GameShell({
         stateRef.current,
         relId,
         placementCursorRef.current.x,
-        placementCursorRef.current.y
+        placementCursorRef.current.y,
+        snapToRoadRef.current
       );
       handleSimEvents(res.events);
       if (res.ok) {
@@ -419,7 +433,8 @@ export function GameShell({
       placementCursorRef.current.x,
       placementCursorRef.current.y,
       placementLineIdRef.current,
-      Date.now()
+      Date.now(),
+      snapToRoadRef.current
     );
     handleSimEvents(res.events);
     if (res.ok) {
@@ -455,20 +470,30 @@ export function GameShell({
         forceUiSync();
       },
       onDraftTapMap: (worldPos) => {
+        if (editorToolRef.current !== 'add') return;
         sfx.playClick();
         const tempId = `draft-${Date.now()}-${draftSeqRef.current++}`;
-        const rounded = { x: Math.round(worldPos.x), y: Math.round(worldPos.y) };
+        const raw = { x: Math.round(worldPos.x), y: Math.round(worldPos.y) };
+        const cityDef = getCityDef(stateRef.current.activeCityId);
         setNetworkDraft((prev) => {
           if (!prev) return prev;
           const isDock = prev.mode === 'ferry';
+          let pos = raw;
+          let roadSnapPos: Vec2 | undefined;
+          if (!isDock && snapToRoadRef.current) {
+            const sn = snapStationToRoadside(cityDef, raw, prev.mode === 'cable' ? 48 : 110);
+            pos = sn.pos;
+            roadSnapPos = sn.roadSnapPos;
+          }
           return {
             ...prev,
-            newStations: [...prev.newStations, { tempId, pos: rounded, isDock }],
+            newStations: [...prev.newStations, { tempId, pos, roadSnapPos, isDock }],
             stopRefs: [...prev.stopRefs, tempId],
           };
         });
       },
       onDraftTapStation: (ref) => {
+        if (editorToolRef.current === 'move' || editorToolRef.current === 'bend') return;
         sfx.playClick();
         setNetworkDraft((prev) => {
           if (!prev) return prev;
@@ -497,14 +522,28 @@ export function GameShell({
         });
       },
       onDraftMoveStation: (ref, worldPos) => {
-        const rounded = { x: Math.round(worldPos.x), y: Math.round(worldPos.y) };
+        if (editorToolRef.current === 'bend') return;
+        const raw = { x: Math.round(worldPos.x), y: Math.round(worldPos.y) };
+        const cityDef = getCityDef(stateRef.current.activeCityId);
         setNetworkDraft((prev) => {
           if (!prev) return prev;
+          let pos = raw;
+          let roadSnapPos: Vec2 | undefined;
+          const isDraftDock =
+            ref.startsWith('draft-') &&
+            prev.newStations.find((n) => n.tempId === ref)?.isDock;
+          const curCity = stateRef.current.cities[stateRef.current.activeCityId];
+          const isExistingDock = curCity.stations.find((s) => s.id === ref)?.isDock;
+          if (!isDraftDock && !isExistingDock && snapToRoadRef.current) {
+            const sn = snapStationToRoadside(cityDef, raw, prev.mode === 'cable' ? 48 : 110);
+            pos = sn.pos;
+            roadSnapPos = sn.roadSnapPos;
+          }
           if (ref.startsWith('draft-')) {
             return {
               ...prev,
               newStations: prev.newStations.map((n) =>
-                n.tempId === ref ? { ...n, pos: rounded } : n
+                n.tempId === ref ? { ...n, pos, roadSnapPos } : n
               ),
             };
           }
@@ -513,9 +552,9 @@ export function GameShell({
             ...prev,
             movedStations: exists
               ? prev.movedStations.map((m) =>
-                  m.stationId === ref ? { stationId: ref, pos: rounded } : m
+                  m.stationId === ref ? { stationId: ref, pos, roadSnapPos } : m
                 )
-              : [...prev.movedStations, { stationId: ref, pos: rounded }],
+              : [...prev.movedStations, { stationId: ref, pos, roadSnapPos }],
           };
         });
       },
@@ -830,6 +869,7 @@ export function GameShell({
         onOpenResearch={() => setActiveModal('research')}
         onOpenGazette={() => setActiveModal('gazette')}
         onOpenCompany={() => setActiveModal('company')}
+        onOpenManual={() => setActiveModal('manual')}
       />
 
       <div className={`workspace-body ${networkDraft ? 'editing' : ''}`}>
@@ -1009,6 +1049,7 @@ export function GameShell({
           {showMiniMap && !networkDraft && (
             <MiniMap
               city={city}
+              theme={company.theme}
               viewport={
                 stageRef.current?.getViewportWorldRect() ?? {
                   x: 0,
@@ -1166,6 +1207,10 @@ export function GameShell({
           paused={paused}
           networkDraft={networkDraft}
           networkDraftEval={networkDraftEval}
+          editorTool={editorTool}
+          snapToRoad={snapToRoad}
+          onChangeEditorTool={setEditorTool}
+          onToggleSnapToRoad={() => setSnapToRoad((v) => !v)}
           readyContractsCount={readyContractsCount}
           onUpgrade={handleUpgrade}
           onRepairAll={() => {
@@ -1419,17 +1464,25 @@ export function GameShell({
       )}
       {activeModal === 'contracts' && (
         <ContractsModal
+          company={company}
           city={city}
           onClose={() => setActiveModal(null)}
           onClaim={(ctId) => {
-            const res = claimContract(stateRef.current, ctId);
+            const res = claimContract(stateRef.current, ctId, Date.now());
             handleSimEvents(res.events);
             saveGameToStorage(stateRef.current);
             forceUiSync();
           }}
           onClaimAll={() => {
-            const res = claimAllContracts(stateRef.current);
+            const res = claimAllContracts(stateRef.current, Date.now());
             handleSimEvents(res.events);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onClaimSweep={() => {
+            const res = claimDailySweepBonus(stateRef.current, Date.now());
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
             saveGameToStorage(stateRef.current);
             forceUiSync();
           }}
@@ -1488,19 +1541,11 @@ export function GameShell({
           state={state}
           onClose={() => setActiveModal(null)}
           onOpenResearch={() => setActiveModal('research')}
-          onTriggerPrestige={() => {
-            const res = triggerCharterPrestige(stateRef.current, Date.now());
+          onOpenManual={() => setActiveModal('manual')}
+          onRenameCompany={(newName) => {
+            const res = renameCompany(stateRef.current, newName);
             handleSimEvents(res.events);
-            if (res.ok) {
-              setSelectedStationId(null);
-              exitRouteEdit();
-              exitPlacement();
-              closeEditor();
-              stageRef.current?.recenter();
-              setActiveModal(null);
-            } else if (res.reason) {
-              showToast(res.reason);
-            }
+            if (!res.ok && res.reason) showToast(res.reason);
             saveGameToStorage(stateRef.current);
             forceUiSync();
           }}
@@ -1510,6 +1555,9 @@ export function GameShell({
           onImportSave={onImportSave}
           onResetGame={onResetGame}
         />
+      )}
+      {activeModal === 'manual' && (
+        <ManualModal onClose={() => setActiveModal(null)} />
       )}
       {offlineReport && (
         <OfflineModal report={offlineReport} onClose={() => setOfflineReport(null)} />

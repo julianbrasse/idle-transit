@@ -4,9 +4,10 @@ import { formatMoney, formatRate, getRushPhaseInfo } from '../sim/engine';
 import type { CityState, CompanyState } from '../sim/types';
 import {
   IconClock,
-  IconCompany,
   IconGazette,
+  IconHelp,
   IconResearch,
+  IconSettings,
 } from './Icons';
 import { IconButton } from './kit';
 
@@ -19,6 +20,7 @@ interface TopBarProps {
   onOpenResearch: () => void;
   onOpenGazette: () => void;
   onOpenCompany: () => void;
+  onOpenManual: () => void;
 }
 
 function formatClock(hour: number): string {
@@ -36,6 +38,7 @@ export function TopBar({
   onOpenResearch,
   onOpenGazette,
   onOpenCompany,
+  onOpenManual,
 }: TopBarProps) {
   const cityDef = getCityDef(city.cityId);
   const { netCashPerSec, finesPerSec, crisisStationCount } = city.telemetry;
@@ -44,9 +47,6 @@ export function TopBar({
   const morale = Math.round(city.morale);
   const moraleColor =
     morale < 45 ? 'var(--signal-crimson)' : morale < 65 ? 'var(--signal-amber)' : 'var(--signal-emerald)';
-  const r = 16.5;
-  const circ = 2 * Math.PI * r;
-  const dash = circ * (Math.max(0, Math.min(100, morale)) / 100);
   const rush = getRushPhaseInfo(city.clockHour ?? 7.5);
   const ev = city.activeCivicEvent;
   const hasOfferedEvent = ev?.status === 'offered';
@@ -83,29 +83,19 @@ export function TopBar({
           <button
             id="top-morale-btn"
             type="button"
-            className="morale-dial clickable"
+            className="topbar-happiness-pill mono clickable"
             onClick={() => onOpenStats('morale')}
-            title={`Happiness: ${morale}% — Tap for breakdown, Pop & Tourism`}
-            aria-label={`Happiness ${morale} percent. Tap for breakdown`}
+            title={`Commuter Happiness: ${morale}% — Tap for breakdown, Pop & Tourism`}
+            aria-label={`Commuter Happiness ${morale} percent. Tap for breakdown`}
           >
-            <svg width="36" height="36" viewBox="0 0 40 40">
-              <circle cx="20" cy="20" r={r} fill="var(--surface-well)" stroke="var(--border-steel)" strokeWidth="3.5" />
-              <circle
-                cx="20"
-                cy="20"
-                r={r}
-                fill="none"
-                stroke={moraleColor}
-                strokeWidth="3.5"
-                strokeDasharray={`${dash} ${circ}`}
-                strokeLinecap="round"
-                transform="rotate(-90 20 20)"
+            <MoraleIcon size={13} strokeWidth={2.4} style={{ color: moraleColor }} />
+            <span>{morale}%</span>
+            <span className="happiness-bar-track" aria-hidden="true">
+              <span
+                className="happiness-bar-fill"
+                style={{ width: `${Math.max(0, Math.min(100, morale))}%`, background: moraleColor }}
               />
-            </svg>
-            <div className="morale-dial-inner">
-              <MoraleIcon size={11} strokeWidth={2.5} style={{ color: moraleColor }} />
-              <span>{morale}</span>
-            </div>
+            </span>
           </button>
 
           <button
@@ -133,12 +123,21 @@ export function TopBar({
           </button>
 
           <IconButton
+            id="top-manual-btn"
+            onClick={onOpenManual}
+            aria-label="Transit Field Manual"
+            title="Field Manual (?)"
+          >
+            <IconHelp size={15} />
+          </IconButton>
+
+          <IconButton
             id="top-company-btn"
             onClick={onOpenCompany}
-            aria-label="Company HQ and Settings"
-            title="Company HQ & Settings"
+            aria-label="Settings and HQ"
+            title="Settings & HQ"
           >
-            <IconCompany size={15} />
+            <IconSettings size={15} />
           </IconButton>
         </div>
       </div>

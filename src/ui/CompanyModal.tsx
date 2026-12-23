@@ -2,36 +2,36 @@ import { useRef, useState } from 'react';
 import { ACHIEVEMENTS, MASTERPLAN_UPGRADES } from '../sim/catalog';
 import { getCityDef } from '../sim/cities';
 import {
-  canPrestigeCity,
   formatMoney,
   formatRate,
   getAchievementFareMultiplier,
-  getPrestigeBlueprintReward,
+  getAchievementMetricValue,
 } from '../sim/engine';
 import { parseGameState, serializeGameState } from '../sim/storage';
 import type { GameState } from '../sim/types';
 import {
   IconAnalytics,
+  IconBook,
   IconClose,
-  IconCompany,
   IconDownload,
   IconEmblem,
   IconMoon,
   IconMute,
-  IconPrestige,
   IconResearch,
+  IconSettings,
   IconSound,
   IconSun,
   IconTrophy,
   IconUpload,
 } from './Icons';
-import { ColorSwatchPicker } from './kit';
+import { Button, ColorSwatchPicker, StatBar } from './kit';
 
 interface CompanyModalProps {
   state: GameState;
   onClose: () => void;
   onOpenResearch: () => void;
-  onTriggerPrestige: () => void;
+  onOpenManual: () => void;
+  onRenameCompany: (name: string) => void;
   onToggleTheme: () => void;
   onToggleMute: () => void;
   onChangeLiveryColor: (hex: string) => void;
@@ -62,7 +62,8 @@ export function CompanyModal({
   state,
   onClose,
   onOpenResearch,
-  onTriggerPrestige,
+  onOpenManual,
+  onRenameCompany,
   onToggleTheme,
   onToggleMute,
   onChangeLiveryColor,
@@ -73,10 +74,10 @@ export function CompanyModal({
   const city = state.cities[state.activeCityId];
   const cityDef = getCityDef(city.cityId);
   const fareMult = getAchievementFareMultiplier(company);
+  const [nameDraft, setNameDraft] = useState(company.name);
   const [importText, setImportText] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [confirmPrestige, setConfirmPrestige] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const busiestStation = city.stations
@@ -84,13 +85,28 @@ export function CompanyModal({
     .sort((a, b) => b.queue / Math.max(1, b.capacity) - a.queue / Math.max(1, a.capacity))[0];
   const topLineEntry = Object.entries(city.analytics?.lineEarnings ?? {}).sort((a, b) => b[1] - a[1])[0];
   const topLine = topLineEntry ? city.lines.find((l) => l.id === topLineEntry[0]) : city.lines[0];
-  const prestigeReady = canPrestigeCity(city);
-  const prestigeBp = getPrestigeBlueprintReward(city, company);
   const totalRanks = MASTERPLAN_UPGRADES.reduce(
     (s, d) => s + (company.masterplanRanks[d.id] ?? 0),
     0
   );
   const maxRanks = MASTERPLAN_UPGRADES.reduce((s, d) => s + d.maxRank, 0);
+  const totalAchTiers = ACHIEVEMENTS.reduce((s, a) => s + a.tiers.length, 0);
+  const unlockedAchTiers = ACHIEVEMENTS.reduce(
+    (s, a) => s + Math.min(a.tiers.length, company.achievementTiers?.[a.id] ?? 0),
+    0
+  );
+
+  const handleRenameSubmit = () => {
+    const clean = nameDraft.trim().slice(0, 28);
+    if (!clean) {
+      setNameDraft(company.name);
+      return;
+    }
+    if (clean !== company.name) {
+      onRenameCompany(clean);
+      setFeedback(`Company renamed to ${clean}.`);
+    }
+  };
 
   const handleExportFile = () => {
     const json = serializeGameState(state);
@@ -162,22 +178,22 @@ export function CompanyModal({
         className="modal-sheet"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
-        aria-label="Company HQ and Analytics"
+        aria-label="Settings and HQ"
       >
         <div className="modal-header">
           <div className="modal-title">
-            <IconCompany size={18} />
-            Company HQ &amp; Analytics
+            <IconSettings size={18} />
+            Settings &amp; HQ
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close HQ">
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close Settings and HQ">
             <IconClose size={16} />
           </button>
         </div>
 
         <div className="modal-body">
           <div className="panel-block">
-            <div className="panel-row">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="panel-row" style={{ gap: 10, alignItems: 'flex-start' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
                 <div
                   style={{
                     width: 42,
@@ -189,27 +205,50 @@ export function CompanyModal({
                     justifyContent: 'center',
                     color: company.liveryColor,
                     background: 'var(--surface-well)',
+                    flexShrink: 0,
                   }}
                 >
                   <IconEmblem id={company.emblem} size={22} />
                 </div>
-                <div>
-                  <div style={{ fontWeight: 900, fontSize: 16 }}>{company.name}</div>
-                  <div className="mono" style={{ fontSize: 12, color: 'var(--signal-gold)', fontWeight: 800 }}>
-                    {company.blueprints} Blueprints available
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <input
+                      id="company-rename-input"
+                      type="text"
+                      className="text-input"
+                      style={{ height: 32, fontSize: 13, fontWeight: 800, padding: '0 8px' }}
+                      value={nameDraft}
+                      maxLength={28}
+                      aria-label="Company Name"
+                      onChange={(e) => setNameDraft(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && handleRenameSubmit()}
+                    />
+                    <Button
+                      id="company-rename-save-btn"
+                      variant={nameDraft.trim() && nameDraft.trim() !== company.name ? 'primary' : 'surface'}
+                      size="sm"
+                      disabled={!nameDraft.trim() || nameDraft.trim() === company.name}
+                      onClick={handleRenameSubmit}
+                    >
+                      Save
+                    </Button>
+                  </div>
+                  <div className="mono" style={{ fontSize: 12, color: 'var(--signal-gold)', fontWeight: 700, marginTop: 4 }}>
+                    {company.blueprints} BP · Prestige ×{company.prestigeCount ?? 0} (+{(company.prestigeCount ?? 0) * 35}% fares)
                   </div>
                 </div>
               </div>
-              <div style={{ textAlign: 'right' }}>
+              <div style={{ textAlign: 'right', flexShrink: 0 }}>
                 <div className="section-label">Ach. Bonus</div>
-                <div className="mono" style={{ fontWeight: 900, color: 'var(--signal-emerald)' }}>
+                <div className="mono" style={{ fontWeight: 800, color: 'var(--signal-emerald)', fontSize: 15 }}>
                   +{Math.round((fareMult - 1) * 100)}%
                 </div>
               </div>
             </div>
+
             <div className="settings-card" id="company-settings-card">
               <div className="settings-row">
-                <span className="section-label">Theme &amp; Audio</span>
+                <span className="section-label">Preferences</span>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   <button
                     id="settings-theme-btn"
@@ -218,7 +257,7 @@ export function CompanyModal({
                     onClick={onToggleTheme}
                   >
                     {company.theme === 'dark' ? <IconSun size={14} /> : <IconMoon size={14} />}
-                    {company.theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
+                    {company.theme === 'dark' ? 'Light' : 'Dark'}
                   </button>
                   <button
                     id="settings-mute-btn"
@@ -227,7 +266,16 @@ export function CompanyModal({
                     onClick={onToggleMute}
                   >
                     {company.muted ? <IconMute size={14} /> : <IconSound size={14} />}
-                    {company.muted ? 'Sound Off' : 'Sound On'}
+                    {company.muted ? 'Muted' : 'Sound On'}
+                  </button>
+                  <button
+                    id="settings-manual-btn"
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={onOpenManual}
+                  >
+                    <IconBook size={14} />
+                    Field Manual
                   </button>
                 </div>
               </div>
@@ -268,21 +316,21 @@ export function CompanyModal({
                 </span>
               </div>
               <div className="analytics-cell">
-                <span className="stat-name">Tourism Index</span>
+                <span className="stat-name">Tourism</span>
                 <span className="mono" style={{ fontWeight: 800, color: 'var(--signal-gold)' }}>
                   {Math.round(city.tourismIndex ?? 25)}% · GW L{city.gatewayLevel ?? 0}
                 </span>
               </div>
               <div className="analytics-cell">
-                <span className="stat-name">Interchange Bonus</span>
+                <span className="stat-name">Interchanges</span>
                 <span className="mono" style={{ fontWeight: 800, color: 'var(--signal-emerald)' }}>
                   +{city.telemetry.interchangeBonusPct ?? 0}%
                 </span>
               </div>
               <div className="analytics-cell">
-                <span className="stat-name">Charter Tier</span>
+                <span className="stat-name">Company Prestige</span>
                 <span className="mono" style={{ fontWeight: 800, color: 'var(--signal-gold)' }}>
-                  T{city.charterTier ?? 0} (+{(city.charterTier ?? 0) * 25}%)
+                  ×{company.prestigeCount ?? 0} (+{(company.prestigeCount ?? 0) * 35}%)
                 </span>
               </div>
               <div className="analytics-cell">
@@ -300,16 +348,16 @@ export function CompanyModal({
             </div>
           </div>
 
-          {/* Research Tree Shortcut Card */}
+          {/* Research Tree & Prestige Shortcut */}
           <div className="panel-block" style={{ borderColor: 'rgba(34, 211, 238, 0.35)' }}>
             <div className="panel-row">
               <div style={{ minWidth: 0 }}>
                 <div className="section-label" style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--signal-cyan)' }}>
                   <IconResearch size={14} />
-                  R&amp;D Tree &amp; Real-World Fleet
+                  Research Tree &amp; Prestige
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-                  {totalRanks}/{maxRanks} Masterplan ranks · {(company.unlockedVariantIds ?? []).length}/24 vehicle models unlocked
+                  {totalRanks}/{maxRanks} Research ranks · {(company.unlockedVariantIds ?? []).length}/24 vehicle models
                 </div>
               </div>
               <button
@@ -318,104 +366,67 @@ export function CompanyModal({
                 className="btn-primary btn-sm"
                 onClick={onOpenResearch}
               >
-                Open R&amp;D
+                Open Tree
               </button>
             </div>
           </div>
 
-          {/* Optional Civic Charter Expansion (Prestige) */}
-          <div className="panel-block" id="hq-prestige-panel" style={{ borderColor: prestigeReady ? 'var(--signal-gold)' : 'var(--border-steel)' }}>
-            <div className="panel-row">
-              <span className="section-label" style={{ color: 'var(--signal-gold)', display: 'flex', alignItems: 'center', gap: 5 }}>
-                <IconPrestige size={14} />
-                Charter Expansion (Optional)
-              </span>
-              <span className="mono" style={{ fontSize: 12, color: 'var(--signal-emerald)', fontWeight: 800 }}>
-                +{prestigeBp} BP
-              </span>
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              Reset only {cityDef.name} to advance to Tier {(city.charterTier ?? 0) + 1} (+25% permanent fares here). Keeps all other cities, unlocked models, Blueprints, Research, Gateway unlock, and Achievements.
-            </div>
-            {!confirmPrestige ? (
-              <button
-                id="company-prestige-start-btn"
-                type="button"
-                className={prestigeReady ? 'btn-amber btn-sm' : 'btn-secondary btn-sm'}
-                disabled={!prestigeReady}
-                onClick={() => setConfirmPrestige(true)}
-              >
-                {prestigeReady
-                  ? `Ratify Charter Tier ${(city.charterTier ?? 0) + 1} (+${prestigeBp} BP)`
-                  : `Need 1,500 riders or $12K earned (${Math.round(city.lifetimeRiders)} riders)`}
-              </button>
-            ) : (
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button
-                  id="company-prestige-confirm-btn"
-                  type="button"
-                  className="btn-amber btn-sm"
-                  style={{ flex: 1 }}
-                  onClick={() => {
-                    setConfirmPrestige(false);
-                    onTriggerPrestige();
-                  }}
-                >
-                  Confirm Tier {(city.charterTier ?? 0) + 1}
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary btn-sm"
-                  onClick={() => setConfirmPrestige(false)}
-                >
-                  Cancel
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="panel-block">
+          {/* 8 Hard 5-Tier Achievements (I–V) */}
+          <div className="panel-block" id="hq-achievements-panel">
             <div className="section-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <IconTrophy size={14} />
-              Achievements ({company.unlockedAchievementIds.length}/{ACHIEVEMENTS.length})
+              Tiered Achievements ({unlockedAchTiers}/{totalAchTiers} tiers)
             </div>
             {ACHIEVEMENTS.map((ach) => {
-              const unlocked = company.unlockedAchievementIds.includes(ach.id);
+              const tierDone = Math.min(ach.tiers.length, company.achievementTiers?.[ach.id] ?? 0);
+              const maxed = tierDone >= ach.tiers.length;
+              const nextTier = maxed ? ach.tiers[ach.tiers.length - 1] : ach.tiers[tierDone];
+              const currentVal = getAchievementMetricValue(state, ach.conditionKind);
+              const pct = maxed
+                ? 100
+                : Math.min(100, Math.round((currentVal / Math.max(1, nextTier.target)) * 100));
+              const earnedPct = ach.tiers.slice(0, tierDone).reduce((s, t) => s + t.bonusFarePct, 0);
+
               return (
-                <div
-                  key={ach.id}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    padding: '6px 0',
-                    borderBottom: '1px solid var(--border-steel)',
-                    opacity: unlocked ? 1 : 0.65,
-                  }}
-                >
-                  <div>
-                    <div
-                      style={{
-                        fontWeight: 800,
-                        fontSize: 13,
-                        color: unlocked ? 'var(--signal-gold)' : 'var(--text-primary)',
-                      }}
-                    >
-                      {ach.name}
+                <div key={ach.id} className="ach-tier-row">
+                  <div className="panel-row" style={{ gap: 8 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 800, fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span style={{ color: tierDone > 0 ? 'var(--signal-gold)' : 'var(--text-primary)' }}>
+                          {ach.name}
+                        </span>
+                        <span className="ach-pips">
+                          {ach.tiers.map((t, idx) => (
+                            <span
+                              key={t.label}
+                              className={`ach-pip mono ${idx < tierDone ? 'done' : ''}`}
+                              title={`Tier ${t.label}: ${t.target.toLocaleString()} (+${t.bonusFarePct}% fare, +${t.blueprintReward} BP)`}
+                            >
+                              {t.label}
+                            </span>
+                          ))}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                        {ach.description}
+                      </div>
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                      {ach.description}
+                    <div className="mono" style={{ fontSize: 11, textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <div style={{ color: earnedPct > 0 ? 'var(--signal-emerald)' : 'var(--text-muted)', fontWeight: 800 }}>
+                        {earnedPct > 0 ? `+${earnedPct}%` : `+${nextTier.bonusFarePct}%`}
+                      </div>
+                      <div style={{ color: 'var(--signal-gold)' }}>
+                        {maxed ? 'MAX' : `${nextTier.blueprintReward} BP`}
+                      </div>
                     </div>
                   </div>
-                  <div
-                    className="mono"
-                    style={{
-                      fontSize: 12,
-                      whiteSpace: 'nowrap',
-                      color: unlocked ? 'var(--signal-emerald)' : 'var(--text-muted)',
-                    }}
-                  >
-                    +{ach.bonusFarePct}% · {ach.blueprintReward} BP
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                    <div style={{ flex: 1 }}>
+                      <StatBar pct={pct} color={maxed ? 'var(--signal-emerald)' : 'var(--signal-gold)'} height={4} />
+                    </div>
+                    <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                      {maxed ? 'COMPLETE' : `${currentVal.toLocaleString()} / ${nextTier.target.toLocaleString()}`}
+                    </span>
                   </div>
                 </div>
               );

@@ -7,7 +7,7 @@ import {
 } from '../sim/catalog';
 import { CITY_LIST } from '../sim/cities';
 import type { CityId, EmblemId, FoundingConfig } from '../sim/types';
-import { CityMiniMap } from './CityMiniMap';
+import { CityMapPreview } from './CityMapPreview';
 import { IconBus, IconEmblem, IconTram } from './Icons';
 import { Button, ColorSwatchPicker } from './kit';
 
@@ -106,7 +106,7 @@ export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
                 className={`city-card ${cityId === city.id ? 'selected' : ''}`}
                 onClick={() => setCityId(city.id)}
               >
-                <CityMiniMap cityId={city.id} />
+                <CityMapPreview cityId={city.id} theme="dark" compact />
                 <div>
                   <div style={{ fontWeight: 800, fontSize: 15, color: 'var(--text-primary)' }}>
                     {city.name}

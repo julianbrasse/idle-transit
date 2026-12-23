@@ -24,14 +24,14 @@ export function DispatchersModal({
   return (
     <Modal
       id="dispatchers-modal"
-      title="Crew Managers"
+      title="Staff"
       icon={<IconUsers size={18} />}
       headerRight={<Badge tone="cyan">{formatMoney(city.cash)}</Badge>}
       onClose={onClose}
-      closeLabel="Close Crew Managers"
+      closeLabel="Close Staff"
     >
       <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-        Hire specialists to assign to the <strong>Hub</strong> or any <strong>Line</strong>. Promoting crew boosts passive power (+15%/lv) and cuts cooldowns (-10%/lv).
+        Hire staff specialists to assign to the <strong>Hub</strong> or any <strong>Line</strong>. Promoting staff boosts passive power (+15%/lv) and cuts cooldowns (-10%/lv).
       </div>
 
       {DISPATCHERS.map((def) => {
@@ -103,7 +103,7 @@ export function DispatchersModal({
             ) : (
               <>
                 <div className="crew-assign-row" aria-label={`Assign ${def.name}`}>
-                  <span className="section-label" style={{ fontSize: 10, marginRight: 2 }}>
+                  <span className="section-label" style={{ fontSize: 11, marginRight: 2 }}>
                     Assign:
                   </span>
                   <button

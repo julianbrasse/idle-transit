@@ -180,4 +180,16 @@ When placing a station, the bottom Command Console gracefully compresses into a 
 - **Slim 1-Row City Upgrades Bar (`3A`):** Replaced tall stacked bottleneck cards on mobile with a compact single-row 3-stage strip (`Concourse` | `Fleet` | `Hub`), freeing ~100px of vertical map space.
 - **Desktop Keyboard Controls:** Hold `Space` for Boost (showing a subtle `Space` keycap badge on `>= 960px`), `C`/`P` Create, `L` Lines, `R` R&D, `F` Fares & Stats, `M` Crew, `H` Heatmap, `WASD`/Arrows pan, `+/-` zoom, `0` recenter, `Esc` cancel/close.
 
+---
+
+## 14. v10 Anti-AI-Slop Polish, Typography Floor & Unified Preview
+
+- **Zero Thick Colored `border-left` Callouts:** Stripped decorative `border-left` accents and gradient wash fills from `.stage-card.is-bottleneck`, `.stage-mini.is-bottleneck`, `.gazette-lead`, `ResearchModal`, and `LinesModal` cards in favor of clean 1px hairlines, subtle border tinting, and semantic badges.
+- **Strict 5-Step Typography Scale (`>= 11px` Floor):** Standardized UI chrome onto `--fs-xs: 11px`, `--fs-sm: 12px`, `--fs-md: 13px`, `--fs-lg: 15px`, and `--fs-xl: 18px` with zero sub-11px fonts across `src/styles/`.
+- **Uniform Rounded-Rect Happiness Pill:** Replaced the circular SVG dial with `.topbar-happiness-pill`, matching adjacent TopBar controls in height (`36px` desktop, `32px` mobile) and featuring a crisp 3px bottom status bar.
+- **Shared `<UpgradeRow>` Component & Mobile Touch Targets:** Standardized `LinesModal` and upgrade lists onto `<UpgradeRow>` (`Current → Next` explicit delta display). Increased mobile `.stage-mini-btn` height to `40px` at `13px` font for comfortable thumb tapping.
+- **Unified `CityMapPreview` Component:** Single data-driven SVG preview (`src/ui/CityMapPreview.tsx`) rendering real `CityDef` island coastlines, parks, roads, bridges, landmarks, and Gateway across `FoundingScreen`, `CitiesModal`, and live `MiniMap`.
+- **Softer Map Atmosphere:** Reduced building shadow offsets/alpha, converted `elevationContours` to soft fill-only shelves without harsh `2px` strokes, and softened locked district veils (no heavy rectangular amber borders).
+
+
 

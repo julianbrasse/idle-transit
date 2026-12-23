@@ -30,12 +30,18 @@ import {
 import { NetworkEditorTray } from './NetworkEditorTray';
 import { Button, StatBar } from './kit';
 
+export type EditorToolMode = 'add' | 'move' | 'route' | 'bend';
+
 interface CommandConsoleProps {
   company: CompanyState;
   city: CityState;
   paused: boolean;
   networkDraft: NetworkDraft | null;
   networkDraftEval: NetworkDraftEvaluation | null;
+  editorTool: EditorToolMode;
+  snapToRoad: boolean;
+  onChangeEditorTool: (tool: EditorToolMode) => void;
+  onToggleSnapToRoad: () => void;
   readyContractsCount: number;
   onUpgrade: (stage: BottleneckStage) => void;
   onRepairAll: () => void;
@@ -74,6 +80,10 @@ export function CommandConsole({
   paused,
   networkDraft,
   networkDraftEval,
+  editorTool,
+  snapToRoad,
+  onChangeEditorTool,
+  onToggleSnapToRoad,
   readyContractsCount,
   onUpgrade,
   onRepairAll,
@@ -120,6 +130,10 @@ export function CommandConsole({
           city={city}
           draft={networkDraft}
           evaluation={networkDraftEval}
+          editorTool={editorTool}
+          snapToRoad={snapToRoad}
+          onChangeEditorTool={onChangeEditorTool}
+          onToggleSnapToRoad={onToggleSnapToRoad}
           onSelectTargetLine={onSelectDraftTarget}
           onChangeMode={onChangeDraftMode}
           onChangeCode={onChangeDraftCode}
@@ -137,40 +151,51 @@ export function CommandConsole({
     );
   }
 
+  const curCap = Math.round(46 * (1 + (city.concourseLevel - 1) * 0.2));
+  const nextCap = Math.round(46 * (1 + city.concourseLevel * 0.2));
+  const curSpd = (1 + (city.fleetLevel - 1) * 0.15).toFixed(2);
+  const nextSpd = (1 + city.fleetLevel * 0.15).toFixed(2);
+  const curHub = Math.round(48 * (1 + (city.hubLevel - 1) * 0.25));
+  const nextHub = Math.round(48 * (1 + city.hubLevel * 0.25));
+
   const stages: Array<{
     key: BottleneckStage;
     label: string;
+    fullTitle: string;
     rate: number;
     level: number;
     cost: number;
-    effect: string;
+    delta: string;
     icon: React.ReactNode;
   }> = [
     {
       key: 'concourse',
-      label: 'Concourse',
+      label: 'Platforms',
+      fullTitle: 'Station Capacity',
       rate: concourseRate,
       level: city.concourseLevel,
       cost: getUpgradeCost('concourse', city.concourseLevel),
-      effect: '+20% Cap',
+      delta: `${curCap}→${nextCap}`,
       icon: <IconConcourse size={12} />,
     },
     {
       key: 'fleet',
-      label: 'Fleet',
+      label: 'Speed',
+      fullTitle: 'Fleet Speed',
       rate: fleetRate,
       level: city.fleetLevel,
       cost: getUpgradeCost('fleet', city.fleetLevel),
-      effect: '+15% Spd',
+      delta: `${curSpd}→${nextSpd}×`,
       icon: <IconBus size={12} />,
     },
     {
       key: 'hub',
       label: 'Hub',
+      fullTitle: 'Hub Clearing',
       rate: hubRate,
       level: city.hubLevel,
       cost: getUpgradeCost('hub', city.hubLevel),
-      effect: '+25% Hub',
+      delta: `${curHub}→${nextHub}/m`,
       icon: <IconRecenter size={12} />,
     },
   ];
@@ -218,7 +243,7 @@ export function CommandConsole({
             <div
               key={st.key}
               className={`stage-mini ${isBottleneck ? 'is-bottleneck' : ''}`}
-              title={`${st.label} Lv ${st.level} (${st.effect}) — ${Math.round(st.rate)} riders/m`}
+              title={`${st.fullTitle} Lv ${st.level} (${st.delta}) — ${Math.round(st.rate)} riders/m`}
             >
               <div className="stage-mini-top">
                 <span className="stage-mini-label">
@@ -227,8 +252,8 @@ export function CommandConsole({
                 </span>
                 <span className="mono">L{st.level}</span>
               </div>
-              <div className="stage-mini-effect">
-                {isBottleneck ? 'Bottleneck' : st.effect} · {Math.round(st.rate)}/m
+              <div className="stage-mini-effect mono">
+                {st.delta}{isBottleneck ? ' · Slow' : ''}
               </div>
               <StatBar
                 pct={barPct}
@@ -360,7 +385,7 @@ export function CommandConsole({
             </span>
           )}
           <IconResearch size={17} strokeWidth={2.1} />
-          <span>R&amp;D</span>
+          <span>Research</span>
         </button>
         <button
           id="dock-contracts-btn"
@@ -372,7 +397,7 @@ export function CommandConsole({
             <span className="dock-badge gold">{readyContractsCount}</span>
           )}
           <IconContracts size={17} strokeWidth={2.1} />
-          <span>Goals</span>
+          <span>Contracts</span>
         </button>
         <button
           id="dock-dispatch-btn"
@@ -386,7 +411,7 @@ export function CommandConsole({
             </span>
           )}
           <IconUsers size={17} strokeWidth={2.1} />
-          <span>Crew</span>
+          <span>Staff</span>
         </button>
         <button
           id="dock-cities-btn"

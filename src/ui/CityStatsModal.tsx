@@ -57,7 +57,7 @@ export function CityStatsModal({
         value={tab}
         onChange={setTab}
         options={[
-          { id: 'morale', label: 'City & Happiness' },
+          { id: 'morale', label: 'Commuter Happiness' },
           { id: 'finance', label: 'Fares & Finance' },
         ]}
       />
@@ -70,26 +70,26 @@ export function CityStatsModal({
               <span className="stats-kpi-val" style={{ color: city.morale < 45 ? 'var(--signal-crimson)' : city.morale < 65 ? 'var(--signal-amber)' : 'var(--signal-emerald)' }}>
                 {Math.round(city.morale)}%
               </span>
-              <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Target {t.moraleTarget}%</span>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Target {t.moraleTarget}%</span>
             </div>
             <div className="stats-kpi">
               <span className="stats-kpi-label">Population</span>
               <span className="stats-kpi-val">{Math.round((city.population ?? 120000) / 1000)}K</span>
-              <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{Math.round(city.population ?? 120000).toLocaleString()}</span>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{Math.round(city.population ?? 120000).toLocaleString()}</span>
             </div>
             <div className="stats-kpi">
               <span className="stats-kpi-label">Tourism</span>
               <span className="stats-kpi-val" style={{ color: 'var(--signal-gold)' }}>
                 {Math.round(city.tourismIndex ?? 25)}%
               </span>
-              <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Fare boost</span>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Fare boost</span>
             </div>
             <div className="stats-kpi">
               <span className="stats-kpi-label">Traffic</span>
               <span className="stats-kpi-val" style={{ color: t.trafficIndex >= 65 ? 'var(--signal-coral)' : t.trafficIndex >= 45 ? 'var(--signal-amber)' : 'var(--signal-emerald)' }}>
                 {Math.round(t.trafficIndex)}%
               </span>
-              <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                 {t.trafficIndex >= 65 ? 'Heavy jam' : t.trafficIndex >= 45 ? 'Moderate' : 'Flowing'}
               </span>
             </div>
@@ -97,7 +97,7 @@ export function CityStatsModal({
 
           <Card>
             <div className="panel-row">
-              <span className="section-label">Happiness Breakdown</span>
+              <span className="section-label">Commuter Happiness Breakdown</span>
               <Badge tone="emerald">Target {t.moraleTarget}%</Badge>
             </div>
             <div className="factor-list">
@@ -107,7 +107,7 @@ export function CityStatsModal({
                   <span
                     className="mono"
                     style={{
-                      fontWeight: 900,
+                      fontWeight: 800,
                       color: f.delta > 0 ? 'var(--signal-emerald)' : f.delta < 0 ? 'var(--signal-coral)' : 'var(--text-primary)',
                     }}
                   >
@@ -121,14 +121,14 @@ export function CityStatsModal({
           <Card>
             <div className="panel-row">
               <span className="section-label">Active Fare Multipliers</span>
-              <Badge tone="cyan">{t.globalFareMult.toFixed(2)}x Total</Badge>
+              <Badge tone="cyan">{t.globalFareMult.toFixed(2)}× Total</Badge>
             </div>
             <div className="factor-list">
               {(t.fareBreakdown ?? []).map((f, idx) => (
                 <div key={idx} className="factor-row">
                   <span style={{ color: 'var(--text-secondary)' }}>{f.label}</span>
-                  <span className="mono" style={{ fontWeight: 900, color: 'var(--signal-cyan)' }}>
-                    {f.mult.toFixed(2)}x
+                  <span className="mono" style={{ fontWeight: 800, color: 'var(--signal-cyan)' }}>
+                    {f.mult.toFixed(2)}×
                   </span>
                 </div>
               ))}
@@ -153,12 +153,18 @@ export function CityStatsModal({
                   .map((d) => (
                     <div key={d.id} className="district-unlock-row">
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 12.5, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <div style={{ fontSize: 13, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
                           <IconLock size={12} style={{ color: 'var(--signal-gold)' }} />
-                          {d.name}
+                          <span>{d.name}</span>
+                          {d.modeRestriction === 'car-free' && (
+                            <Badge tone="coral">Car-Free · No Bus</Badge>
+                          )}
+                          {d.modeRestriction === 'alpine-steep' && (
+                            <Badge tone="gold">Steep · No Tram</Badge>
+                          )}
                         </div>
                         <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                          {d.kind} · Demand {d.demandDensity.toFixed(1)}x
+                          {d.kind} · Demand {d.demandDensity.toFixed(1)}×
                         </div>
                       </div>
                       <Button

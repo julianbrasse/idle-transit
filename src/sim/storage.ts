@@ -1,5 +1,6 @@
 import {
   DISPATCHERS,
+  MAX_LINE_LANE_LEVEL,
   createDefaultModeFarePrices,
   createEmptyMasterplanRanks,
   getStarterUnlockedVariantIds,
@@ -10,6 +11,7 @@ import {
   createEmptyAnalytics,
   createEmptyLineUpgrades,
   createInitialCityState,
+  ensureDailyContracts,
   recomputeCityTelemetry,
 } from './engine';
 import {
@@ -22,8 +24,9 @@ import {
 } from './placement';
 import type { CityId, EmblemId, GameState, TransitMode, Vec2 } from './types';
 
-export const SAVE_STORAGE_KEY = 'idle-transit.save.v9';
+export const SAVE_STORAGE_KEY = 'idle-transit.save.v10';
 const LEGACY_STORAGE_KEYS = [
+  'idle-transit.save.v9',
   'idle-transit.save.v8',
   'idle-transit.save.v7',
   'idle-transit.save.v6',
@@ -129,7 +132,7 @@ export function parseGameState(raw: string): GameState | null {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown> & Partial<GameState>;
     const ver = Number(parsed?.schemaVersion);
-    if (!parsed || ver < 1 || ver > 9 || !Number.isFinite(ver)) {
+    if (!parsed || ver < 1 || ver > 10 || !Number.isFinite(ver)) {
       return null;
     }
     if (!parsed.cities || !parsed.cities['vespera-bay'] || !parsed.cities['aurelia-crossing']) {
@@ -173,6 +176,16 @@ export function parseGameState(raw: string): GameState | null {
       if (!parsed.company.variantRanks || typeof parsed.company.variantRanks !== 'object') {
         parsed.company.variantRanks = {};
       }
+      if (typeof parsed.company.prestigeCount !== 'number' || !Number.isFinite(parsed.company.prestigeCount)) {
+        const legacyMax = Math.max(
+          0,
+          ...CITY_LIST.map((def) => Number(parsed.cities?.[def.id]?.charterTier ?? 0) || 0)
+        );
+        parsed.company.prestigeCount = legacyMax;
+      }
+      if (!parsed.company.achievementTiers || typeof parsed.company.achievementTiers !== 'object') {
+        parsed.company.achievementTiers = {};
+      }
       if (!parsed.company.theme) parsed.company.theme = 'dark';
       if (!VALID_EMBLEMS.includes(parsed.company.emblem)) {
         parsed.company.emblem = 'compass';
@@ -195,8 +208,8 @@ export function parseGameState(raw: string): GameState | null {
       );
     }
 
-    // For pre-v7 saves, cleanly rebuild city maps onto the v8 true-island layouts
-    // while carrying forward company identity, blueprints, achievements, research, cash, and charter tier.
+    // For pre-v7 saves, cleanly rebuild city maps onto the true-island layouts
+    // while carrying forward company identity, blueprints, achievements, research, cash, and prestige count.
     if (ver < 7) {
       for (const def of CITY_LIST) {
         const old = parsed.cities[def.id];
@@ -225,7 +238,8 @@ export function parseGameState(raw: string): GameState | null {
         parsed.cities[def.id] = fresh;
         recomputeCityTelemetry(fresh, parsed.company ?? null);
       }
-      parsed.schemaVersion = 9;
+      parsed.schemaVersion = 10;
+      ensureDailyContracts(parsed as GameState, nowMs);
       return parsed as GameState;
     }
 
@@ -348,9 +362,15 @@ export function parseGameState(raw: string): GameState | null {
         if (!l.upgrades) l.upgrades = createEmptyLineUpgrades();
         if (typeof l.upgrades.depot !== 'number') l.upgrades.depot = 0;
         if (typeof l.upgrades.lanes !== 'number') l.upgrades.lanes = 0;
+        l.upgrades.lanes = Math.max(0, Math.min(MAX_LINE_LANE_LEVEL, l.upgrades.lanes));
         if (typeof l.upgrades.capacity !== 'number') l.upgrades.capacity = 0;
+        const isSurface = l.mode === 'bus' || l.mode === 'tram';
         const stops = l.stopIds
-          .map((id) => c.stations.find((s) => s.id === id)?.pos)
+          .map((id) => {
+            const st = c.stations.find((s) => s.id === id);
+            if (!st) return null;
+            return isSurface ? st.roadSnapPos ?? st.pos : st.pos;
+          })
           .filter((p): p is Vec2 => Boolean(p));
         const built = buildCorridorPath(
           def,
@@ -372,7 +392,8 @@ export function parseGameState(raw: string): GameState | null {
       recomputeCityTelemetry(c, parsed.company ?? null);
     }
 
-    parsed.schemaVersion = 9;
+    parsed.schemaVersion = 10;
+    ensureDailyContracts(parsed as GameState, nowMs);
     return parsed as GameState;
   } catch {
     return null;

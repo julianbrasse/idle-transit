@@ -1,6 +1,16 @@
-import { DISPATCHERS, createEmptyMasterplanRanks } from './catalog';
+import {
+  DISPATCHERS,
+  createEmptyMasterplanRanks,
+  getStarterUnlockedVariantIds,
+  getVariantsForMode,
+} from './catalog';
 import { CITY_LIST, getCityDef } from './cities';
-import { createEmptyAnalytics, createInitialCityState, recomputeCityTelemetry } from './engine';
+import {
+  createEmptyAnalytics,
+  createEmptyLineUpgrades,
+  createInitialCityState,
+  recomputeCityTelemetry,
+} from './engine';
 import {
   buildCorridorPath,
   clampToPlayBounds,
@@ -9,13 +19,61 @@ import {
   findLandPolygonIndex,
   snapToRoadNetwork,
 } from './placement';
-import type { CityId, EmblemId, GameState, Vec2 } from './types';
+import type { CityId, EmblemId, GameState, TransitMode, Vec2 } from './types';
 
-export const SAVE_STORAGE_KEY = 'idle-transit.save.v6';
-const LEGACY_STORAGE_KEYS = ['idle-transit.save.v5', 'idle-transit.save.v4', 'idle-transit.save.v3'];
+export const SAVE_STORAGE_KEY = 'idle-transit.save.v7';
+const LEGACY_STORAGE_KEYS = [
+  'idle-transit.save.v6',
+  'idle-transit.save.v5',
+  'idle-transit.save.v4',
+  'idle-transit.save.v3',
+];
 
 const VALID_EMBLEMS: EmblemId[] = ['compass', 'tram', 'anchor', 'crown', 'flame', 'navigation'];
 const VALID_CITY_IDS: CityId[] = ['vespera-bay', 'aurelia-crossing', 'montclair-basin'];
+
+function mapLegacyMode(mode: string): TransitMode {
+  if (mode === 'rail' || mode === 'hsr' || mode === 'maglev') return 'elevated';
+  if (
+    mode === 'bus' ||
+    mode === 'tram' ||
+    mode === 'ferry' ||
+    mode === 'cable' ||
+    mode === 'metro' ||
+    mode === 'elevated'
+  ) {
+    return mode;
+  }
+  return 'bus';
+}
+
+function mapLegacyVariant(variantId: string, mode: TransitMode): string {
+  const validForMode = getVariantsForMode(mode);
+  if (validForMode.some((v) => v.id === variantId)) {
+    return variantId;
+  }
+  const legacyMap: Record<string, string> = {
+    'cityhopper-micro': 'solaris-urbino-12',
+    'metrolink-artic': 'mercedes-citaro-g',
+    'express-ev': 'volvo-7900e',
+    'heritage-tram': 'stadler-tina',
+    'metro-tram': 'siemens-avenio',
+    'glide-tram': 'alstom-citadis-x05',
+    'harbor-shuttle': 'damen-waterbus',
+    'bay-catamaran': 'incat-commuter',
+    'alpine-gondola': 'doppelmayr-dline',
+    'peak-express': 'garaventa-cabrio',
+    'tube-4car': 'siemens-inspiro',
+    'heavy-6car': 'alstom-metropolis',
+    'rail-commuter': 'stadler-flirt',
+    'hsr-bullet': 'shinkansen-n700s',
+    'maglev-super': 'jr-l0-maglev',
+  };
+  if (legacyMap[variantId] && validForMode.some((v) => v.id === legacyMap[variantId])) {
+    return legacyMap[variantId];
+  }
+  return validForMode[0]?.id ?? 'solaris-urbino-12';
+}
 
 function rescueStationOntoLand(
   cityDef: ReturnType<typeof getCityDef>,
@@ -24,7 +82,6 @@ function rescueStationOntoLand(
   const clamped = clampToPlayBounds(cityDef, pos);
   if (findLandPolygonIndex(cityDef, clamped) !== -1) return clamped;
 
-  // Prefer nearest road/intersection node strictly inside land
   let best: Vec2 | null = null;
   let bestD = Infinity;
   for (const road of cityDef.roads) {
@@ -69,7 +126,7 @@ export function parseGameState(raw: string): GameState | null {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown> & Partial<GameState>;
     const ver = Number(parsed?.schemaVersion);
-    if (!parsed || (ver !== 6 && ver !== 5 && ver !== 4 && ver !== 3 && ver !== 2 && ver !== 1)) {
+    if (!parsed || ver < 1 || ver > 7 || !Number.isFinite(ver)) {
       return null;
     }
     if (!parsed.cities || !parsed.cities['vespera-bay'] || !parsed.cities['aurelia-crossing']) {
@@ -85,6 +142,19 @@ export function parseGameState(raw: string): GameState | null {
         ...createEmptyMasterplanRanks(),
         ...(parsed.company.masterplanRanks ?? {}),
       };
+      const starters = getStarterUnlockedVariantIds();
+      if (!Array.isArray(parsed.company.unlockedVariantIds)) {
+        parsed.company.unlockedVariantIds = [...starters];
+      } else {
+        for (const sid of starters) {
+          if (!parsed.company.unlockedVariantIds.includes(sid)) {
+            parsed.company.unlockedVariantIds.push(sid);
+          }
+        }
+      }
+      if (!parsed.company.variantRanks || typeof parsed.company.variantRanks !== 'object') {
+        parsed.company.variantRanks = {};
+      }
       if (!parsed.company.theme) parsed.company.theme = 'dark';
       if (!VALID_EMBLEMS.includes(parsed.company.emblem)) {
         parsed.company.emblem = 'compass';
@@ -94,20 +164,52 @@ export function parseGameState(raw: string): GameState | null {
       }
     }
 
-    // Backfill newly introduced 3rd city (Montclair Basin) seamlessly for migrating saves
+    // Backfill 3rd city if missing
     if (!parsed.cities['montclair-basin']) {
       const def = getCityDef('montclair-basin');
       parsed.cities['montclair-basin'] = createInitialCityState(
         def,
         'bus',
-        'cityhopper-micro',
+        'solaris-urbino-12',
         parsed.company?.name ?? 'Transit Authority',
         false,
         nowMs
       );
     }
 
-    const rescueRedesignedMaps = defIdNeedsRescue(ver);
+    // For pre-v7 saves, cleanly rebuild city maps onto the expanded 3600x2600 organic layouts
+    // while carrying forward company identity, blueprints, achievements, research, cash, and charter tier.
+    if (ver < 7) {
+      for (const def of CITY_LIST) {
+        const old = parsed.cities[def.id];
+        const fresh = createInitialCityState(
+          def,
+          'bus',
+          'solaris-urbino-12',
+          parsed.company?.name ?? 'Transit Authority',
+          Boolean(old?.founded),
+          nowMs,
+          old?.charterTier ?? 0
+        );
+        if (old) {
+          fresh.cash = Math.max(fresh.cash, Math.round(old.cash ?? fresh.cash));
+          fresh.lifetimeCashEarned = old.lifetimeCashEarned ?? 0;
+          fresh.lifetimeRiders = old.lifetimeRiders ?? 0;
+          fresh.dronesCollected = old.dronesCollected ?? 0;
+          fresh.contractsCompletedCount = old.contractsCompletedCount ?? 0;
+          fresh.seedGrantReceived = Boolean(old.seedGrantReceived);
+          fresh.morale = Math.max(60, Math.min(100, old.morale ?? 78));
+          fresh.population = 120000 + Math.round((old.lifetimeRiders ?? 0) * 12);
+          fresh.tourismIndex = 25;
+          fresh.gatewayLevel = 0;
+          fresh.transfersSentTotal = 0;
+        }
+        parsed.cities[def.id] = fresh;
+        recomputeCityTelemetry(fresh, parsed.company ?? null);
+      }
+      parsed.schemaVersion = 7;
+      return parsed as GameState;
+    }
 
     for (const def of CITY_LIST) {
       const c = parsed.cities[def.id];
@@ -118,10 +220,17 @@ export function parseGameState(raw: string): GameState | null {
       if (typeof c.contractSeq !== 'number') c.contractSeq = 0;
       if (typeof c.clockHour !== 'number') c.clockHour = 7.5;
       if (typeof c.charterTier !== 'number') c.charterTier = 0;
+      if (typeof c.gatewayLevel !== 'number') c.gatewayLevel = 0;
+      if (typeof c.population !== 'number') c.population = 120000;
+      if (typeof c.tourismIndex !== 'number') c.tourismIndex = 25;
+      if (typeof c.transfersSentTotal !== 'number') c.transfersSentTotal = 0;
       if (c.activeCivicEvent === undefined) c.activeCivicEvent = null;
       if (typeof c.nextCivicEventTimer !== 'number') c.nextCivicEventTimer = 28;
       if (!c.analytics) c.analytics = createEmptyAnalytics();
       if (!Array.isArray(c.dispatchers)) c.dispatchers = [];
+      if (Array.isArray(c.unlockedModes)) {
+        c.unlockedModes = Array.from(new Set(c.unlockedModes.map((m) => mapLegacyMode(m))));
+      }
       for (const dd of DISPATCHERS) {
         const existing = c.dispatchers.find((rt) => rt.id === dd.id);
         if (!existing) {
@@ -135,36 +244,30 @@ export function parseGameState(raw: string): GameState | null {
           existing.assignedTargetId = null;
         }
       }
-      // Gently clamp runaway legacy unbounded hubQueue back to soft cap (2.5x hubCapacity)
       if (typeof c.hubCapacity === 'number' && c.hubCapacity > 0 && typeof c.hubQueue === 'number') {
         c.hubQueue = Math.min(c.hubCapacity * 2.5, Math.max(0, c.hubQueue));
       }
-      const isRedesignedCity = def.id === 'aurelia-crossing' || def.id === 'montclair-basin';
       for (const s of c.stations) {
         if (typeof s.buildCostPaid !== 'number') s.buildCostPaid = 220;
-        if (rescueRedesignedMaps && isRedesignedCity) {
-          if (s.isHub) {
-            s.pos = { ...def.hubPos };
-            s.districtId = def.hubDistrictId;
-            const hubDist = def.districts.find((d) => d.id === def.hubDistrictId);
-            if (hubDist) s.districtName = hubDist.name;
-          } else if (findLandPolygonIndex(def, s.pos) === -1) {
-            s.pos = rescueStationOntoLand(def, s.pos);
-            const distDef = findDistrictAt(def, s.pos);
-            if (distDef) {
-              s.districtId = distDef.id;
-              s.districtName = distDef.name;
-            }
+        if (!s.isHub && !s.isInternationalGateway && findLandPolygonIndex(def, s.pos) === -1) {
+          s.pos = rescueStationOntoLand(def, s.pos);
+          const distDef = findDistrictAt(def, s.pos);
+          if (distDef) {
+            s.districtId = distDef.id;
+            s.districtName = distDef.name;
           }
         }
       }
       for (const l of c.lines) {
+        l.mode = mapLegacyMode(l.mode);
+        l.variantId = mapLegacyVariant(l.variantId, l.mode);
         if (!l.fareClass) l.fareClass = 'standard';
         if (typeof l.isLoop !== 'boolean') l.isLoop = false;
         if (typeof l.loadFactor !== 'number') l.loadFactor = 0.4;
         if (!l.segmentWaypoints) l.segmentWaypoints = {};
         if (!Array.isArray(l.edgeKeys)) l.edgeKeys = [];
-        if (!l.upgrades) l.upgrades = { speed: 0, capacity: 0, dwell: 0 };
+        if (!l.upgrades) l.upgrades = createEmptyLineUpgrades();
+        if (typeof l.upgrades.depot !== 'number') l.upgrades.depot = 0;
         const stops = l.stopIds
           .map((id) => c.stations.find((s) => s.id === id)?.pos)
           .filter((p): p is Vec2 => Boolean(p));
@@ -180,19 +283,19 @@ export function parseGameState(raw: string): GameState | null {
         l.totalLength = built.totalLength;
         l.edgeKeys = built.edgeKeys;
       }
+      for (const v of c.vehicles) {
+        v.mode = mapLegacyMode(v.mode);
+        v.variantId = mapLegacyVariant(v.variantId, v.mode);
+      }
       computeParallelLineOffsets(c.lines);
       recomputeCityTelemetry(c, parsed.company ?? null);
     }
 
-    parsed.schemaVersion = 6;
+    parsed.schemaVersion = 7;
     return parsed as GameState;
   } catch {
     return null;
   }
-}
-
-function defIdNeedsRescue(version: number): boolean {
-  return version < 6;
 }
 
 export function saveGameToStorage(state: GameState): void {

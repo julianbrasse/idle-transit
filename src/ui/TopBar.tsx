@@ -8,6 +8,7 @@ import {
   IconGazette,
   IconMoon,
   IconMute,
+  IconResearch,
   IconSound,
   IconSun,
 } from './Icons';
@@ -16,6 +17,7 @@ interface TopBarProps {
   company: CompanyState;
   city: CityState;
   onOpenCities: () => void;
+  onOpenResearch: () => void;
   onOpenGazette: () => void;
   onToggleTheme: () => void;
   onToggleMute: () => void;
@@ -32,6 +34,7 @@ export function TopBar({
   company,
   city,
   onOpenCities,
+  onOpenResearch,
   onOpenGazette,
   onToggleTheme,
   onToggleMute,
@@ -82,6 +85,17 @@ export function TopBar({
         </div>
 
         <div className="top-actions">
+          <button
+            id="top-bp-btn"
+            type="button"
+            className="bp-pill mono"
+            onClick={onOpenResearch}
+            title="Open Research Tree"
+            aria-label={`Blueprints: ${company.blueprints}. Open Research Tree`}
+          >
+            <IconResearch size={12} strokeWidth={2.4} />
+            <span>{company.blueprints}</span>
+          </button>
           <div
             className="morale-dial"
             title={`Local Civic Morale in ${cityDef.name}: ${morale}%`}
@@ -126,7 +140,7 @@ export function TopBar({
             type="button"
             className="icon-btn"
             onClick={onOpenCompany}
-            aria-label="Company HQ and Research"
+            aria-label="Company HQ"
           >
             <IconCompany size={15} />
           </button>

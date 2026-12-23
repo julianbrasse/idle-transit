@@ -9,7 +9,15 @@
 - **Zero ads:** No interstitials, no rewarded video boosts, no ad SDKs.
 - **Zero IAP / payments / premium currencies:** One transparent operating currency per city plus earned Masterplan Blueprints.
 - **Zero artificial wait timers:** Every upgrade, repair, station placement, and route edit takes effect immediately; Dispatcher cooldowns are short active tactical abilities (not pay-to-skip timers).
-- **Zero dark-pattern offline traps:** Offline catch-up never inflicts fines, overdraft debt, morale loss, or vehicle breakdowns.
+- **Zero dark-pattern offline traps:** Offline catch-up never inflicts fines, overdraft debt, morale loss, population/tourism loss, or vehicle breakdowns.
+
+### v7 Architecture Summary
+- **3600×2600 Organic Cities:** *Vespera Bay*, *Aurelia Crossing*, and *Montclair Basin* feature curved/diagonal highways, arterials, avenues, 4 architectural bridge styles (`suspension`, `cable-stayed`, `arch`, `viaduct`), 12 districts with varied density, 4 large parks, 6 custom vector landmarks (+28%–40% demand proximity bonus), and living ambient pedestrians/traffic.
+- **6 Consolidated Modes & 24 Real-World Models:** `bus`, `tram`, `ferry`, `cable`, `metro`, and **`elevated`** (*Elevated / Express Rail*, consolidating Rail/HSR/Maglev). Each mode features 4 real-world models (2 starter unlocked, 2 unlocked with Blueprints + Cash) with permanent `Mk I–VI` rank upgrades.
+- **Multi-Stop Boarding & Alighting Model:** Vehicles execute monotonic stop tracking, real destination alighting (100% hub/terminus, 72% active gateway, 55% interchange, 38% intermediate), and dwell-completion boarding (draining station queues and outbound `hubQueue`).
+- **Caps & Escalating Pricing:** Unlimited-style corridors (`MAX_LINES_PER_MODE = 12`), per-line vehicle caps (`BASE_LINE_VEHICLE_CAP = 3`, expandable via Line `depot` + Research `line-fleet-cap`), and escalating deploy cost (`VEHICLE_COST_SCALE = 1.42`).
+- **International Gateways & Dynamic City Growth:** Undeletable *Airport* / *Cruise Terminal* / *Euro-Rail* gateway per city gates inter-city switching until Lv 1, drives dynamic **Population & Tourism** (affected by Morale), and scales repeatable inter-city cash transfers.
+- **Connected R&D Tree:** Dedicated `R&D` modal uniting **Fleet R&D** (24 models + Mk ranks), **Operations Tree** (Tier 1–3 with prereqs), and **Global & Prestige Tree** (+ optional Charter Expansion).
 
 ---
 

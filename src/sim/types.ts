@@ -1,4 +1,4 @@
-export type TransitMode = 'bus' | 'tram' | 'cable' | 'ferry' | 'metro' | 'rail' | 'hsr' | 'maglev';
+export type TransitMode = 'bus' | 'tram' | 'ferry' | 'cable' | 'metro' | 'elevated';
 
 export type FareClass = 'economy' | 'standard' | 'executive';
 
@@ -14,15 +14,21 @@ export type EmblemId = 'compass' | 'tram' | 'anchor' | 'crown' | 'flame' | 'navi
 
 export type RushPhase = 'dawn' | 'morning-rush' | 'midday' | 'evening-rush' | 'night';
 
+export type ResearchBranch = 'operations' | 'civic';
+
 export type MasterplanUpgradeId =
   | 'platform-cap'
   | 'fleet-speed'
+  | 'line-fleet-cap'
   | 'hub-clearing'
+  | 'interchange-flow'
+  | 'express-routing'
+  | 'night-shift'
   | 'civic-charter'
   | 'drone-radar'
-  | 'night-shift'
-  | 'interchange-flow'
-  | 'express-routing';
+  | 'tourism-promo'
+  | 'treasury-clearing'
+  | 'charter-prestige';
 
 export interface Vec2 {
   x: number;
@@ -32,6 +38,7 @@ export interface Vec2 {
 export interface VariantDef {
   id: string;
   mode: TransitMode;
+  manufacturer: string;
   name: string;
   tagline: string;
   capacity: number;
@@ -39,10 +46,16 @@ export interface VariantDef {
   maxStops: number;
   reliability: number; // 0..100
   vehicleCost: number;
+  starterUnlocked: boolean;
+  unlockBlueprints: number;
+  unlockCash: number;
 }
 
 export interface MasterplanUpgradeDef {
   id: MasterplanUpgradeId;
+  branch: ResearchBranch;
+  tier: 1 | 2 | 3;
+  prereqIds: MasterplanUpgradeId[];
   name: string;
   description: string;
   maxRank: number;
@@ -159,19 +172,36 @@ export interface ParkDef {
   polygon: Vec2[];
 }
 
+export interface LandmarkDef {
+  id: string;
+  name: string;
+  kind: 'cathedral' | 'stadium' | 'campus' | 'lighthouse' | 'citadel' | 'observatory' | 'market-hall';
+  pos: Vec2;
+  radius: number;
+  demandBonus: number;
+}
+
+export interface InternationalGatewayDef {
+  kind: 'airport' | 'cruise-port' | 'euro-rail';
+  name: string;
+  pos: Vec2;
+  districtId: string;
+  unlockCost: number;
+}
+
 export interface BridgeDef {
   id: string;
   name: string;
   from: Vec2;
   to: Vec2;
   width: number;
-  style: 'suspension' | 'viaduct' | 'arch';
+  style: 'suspension' | 'cable-stayed' | 'viaduct' | 'arch';
 }
 
 export interface RoadSegment {
   id: string;
   points: Vec2[];
-  tier: 'arterial' | 'avenue' | 'local';
+  tier: 'highway' | 'arterial' | 'avenue' | 'local';
 }
 
 export interface CityDef {
@@ -191,6 +221,8 @@ export interface CityDef {
   elevationContours: Vec2[][];
   parks: ParkDef[];
   districts: DistrictDef[];
+  landmarks: LandmarkDef[];
+  gateway: InternationalGatewayDef;
   roads: RoadSegment[];
   bridges: BridgeDef[];
   starterStops: Array<{
@@ -203,13 +235,11 @@ export interface CityDef {
     { name: string; districtId: string; pos: Vec2 },
   ];
   metroStarterStop: { name: string; districtId: string; pos: Vec2 };
-  cableStarterStops?: [
+  cableStarterStops: [
     { name: string; districtId: string; pos: Vec2 },
     { name: string; districtId: string; pos: Vec2 },
   ];
-  railStarterStop?: { name: string; districtId: string; pos: Vec2 };
-  hsrStarterStop?: { name: string; districtId: string; pos: Vec2 };
-  maglevStarterStop?: { name: string; districtId: string; pos: Vec2 };
+  elevatedStarterStop: { name: string; districtId: string; pos: Vec2 };
   waterDecorPaths: Vec2[][];
   pierRects?: Array<{ x: number; y: number; w: number; h: number; angle: number }>;
   seed: number;
@@ -222,6 +252,7 @@ export interface StationState {
   districtName: string;
   pos: Vec2;
   isHub: boolean;
+  isInternationalGateway?: boolean;
   lineId: string | null;
   queue: number;
   capacity: number;
@@ -249,6 +280,7 @@ export interface VehicleState {
   direction: 1 | -1;
   passengers: number;
   dwellTimer: number;
+  pendingBoard?: boolean;
   reliability: number;
   brokenDown: boolean;
   atStationId: string | null;
@@ -262,6 +294,7 @@ export interface LineUpgrades {
   speed: number;
   capacity: number;
   dwell: number;
+  depot: number;
 }
 
 export interface TransitLineState {
@@ -382,6 +415,10 @@ export interface CityState {
   telemetry: CityTelemetry;
   nextEntitySeq: number;
   seedGrantReceived: boolean;
+  gatewayLevel: number; // 0 = locked, 1..5 = active & upgraded
+  population: number;
+  tourismIndex: number;
+  transfersSentTotal: number;
 }
 
 export interface CompanyState {
@@ -393,6 +430,8 @@ export interface CompanyState {
   blueprints: number;
   totalBlueprintsEarned: number;
   masterplanRanks: Record<MasterplanUpgradeId, number>;
+  unlockedVariantIds: string[];
+  variantRanks: Record<string, number>;
   theme: ThemeMode;
   muted: boolean;
   corporateGrantSentCount: number;
@@ -400,7 +439,7 @@ export interface CompanyState {
 }
 
 export interface GameState {
-  schemaVersion: 6;
+  schemaVersion: 7;
   company: CompanyState | null;
   activeCityId: CityId;
   cities: Record<CityId, CityState>;

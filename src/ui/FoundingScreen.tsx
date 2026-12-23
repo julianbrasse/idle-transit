@@ -20,14 +20,14 @@ export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
   const [liveryColor, setLiveryColor] = useState(LIVERY_COLORS[0].hex);
   const [cityId, setCityId] = useState<CityId>('vespera-bay');
   const [mode, setMode] = useState<'bus' | 'tram'>('bus');
-  const [variantId, setVariantId] = useState('metrolink-artic');
+  const [variantId, setVariantId] = useState('solaris-urbino-12');
 
-  const variants = getVariantsForMode(mode);
+  const variants = getVariantsForMode(mode).filter((v) => v.starterUnlocked);
 
   const handleModeChange = (nextMode: 'bus' | 'tram') => {
     setMode(nextMode);
-    const list = getVariantsForMode(nextMode);
-    setVariantId(list[1]?.id ?? list[0].id);
+    const list = getVariantsForMode(nextMode).filter((v) => v.starterUnlocked);
+    setVariantId(list[0]?.id ?? 'solaris-urbino-12');
   };
 
   const handleRandomName = () => {

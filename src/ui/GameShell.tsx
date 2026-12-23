@@ -19,6 +19,8 @@ import {
   dismissOnboarding,
   emergencyRelief,
   formatMoney,
+  getLineVehicleCap,
+  getVehicleDeployCost,
   moveStation,
   placeStation,
   removeStationFromLine,
@@ -30,7 +32,7 @@ import {
   resetLineWaypoints,
   respondToCivicEvent,
   sellVehicle,
-  sendSeedGrant,
+  sendCityTransfer,
   setLineColor,
   setLineFareClass,
   setLineSegmentWaypoint,
@@ -42,8 +44,11 @@ import {
   triggerCharterPrestige,
   triggerDispatcher,
   unlockMode,
+  unlockVariant,
+  upgradeInternationalGateway,
   upgradeLine,
   upgradeStage,
+  upgradeVariant,
   type SimEvent,
 } from '../sim/engine';
 import { evaluateStationPlacement } from '../sim/placement';
@@ -76,10 +81,19 @@ import {
 import { LinesModal } from './LinesModal';
 import { MiniMap } from './MiniMap';
 import { OfflineModal } from './OfflineModal';
+import { ResearchModal } from './ResearchModal';
 import { StationInspector } from './StationInspector';
 import { TopBar } from './TopBar';
 
-type ActiveModal = null | 'gazette' | 'lines' | 'contracts' | 'dispatchers' | 'cities' | 'company';
+type ActiveModal =
+  | null
+  | 'gazette'
+  | 'lines'
+  | 'research'
+  | 'contracts'
+  | 'dispatchers'
+  | 'cities'
+  | 'company';
 
 interface GameShellProps {
   initialState: GameState;
@@ -102,6 +116,7 @@ export function GameShell({
 
   const [, setUiTick] = useState(0);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [expandedLineId, setExpandedLineId] = useState<string | null>(null);
   const [offlineReport, setOfflineReport] = useState<OfflineReport | null>(initialOfflineReport);
   const [selectedStationId, setSelectedStationId] = useState<string | null>(null);
   const [placementMode, setPlacementMode] = useState(false);
@@ -116,7 +131,8 @@ export function GameShell({
   const placementLineIdRef = useRef<string | undefined>(undefined);
   const relocateStationIdRef = useRef<string | undefined>(undefined);
   const routeEditLineIdRef = useRef<string | null>(null);
-  const placementCursorRef = useRef<Vec2>({ x: 1020, y: 690 });
+  const initialHub = getCityDef(initialState.activeCityId).hubPos;
+  const placementCursorRef = useRef<Vec2>({ x: initialHub.x + 120, y: initialHub.y - 120 });
 
   placementLineIdRef.current = placementLineId;
   relocateStationIdRef.current = relocateStationId;
@@ -232,14 +248,23 @@ export function GameShell({
         ev.kind === 'upgrade' ||
         ev.kind === 'repair' ||
         ev.kind === 'mode-unlocked' ||
-        ev.kind === 'masterplan'
+        ev.kind === 'masterplan' ||
+        ev.kind === 'variant-unlocked' ||
+        ev.kind === 'variant-upgraded' ||
+        ev.kind === 'gateway-upgraded' ||
+        ev.kind === 'transfer-sent'
       ) {
         if (ev.kind === 'upgrade' && ev.message?.includes('Lv')) {
           sfx.playLineUpgrade();
+        } else if (ev.kind === 'gateway-upgraded') {
+          sfx.playDrone(true);
         } else {
           sfx.playUpgrade();
         }
-        if (ev.pos) stageRef.current?.spawnSurgeRipple(ev.pos.x, ev.pos.y, 0xf59e0b, 175);
+        if (ev.pos) stageRef.current?.spawnSurgeRipple(ev.pos.x, ev.pos.y, 0xf59e0b, 185);
+        if (ev.message) showToast(ev.message);
+      } else if (ev.kind === 'error') {
+        sfx.playCrisisAlert();
         if (ev.message) showToast(ev.message);
       } else if (ev.kind === 'contract-claimed') {
         sfx.playContractClaim();
@@ -522,19 +547,12 @@ export function GameShell({
     if (movingSt) {
       candidate = { x: movingSt.pos.x, y: movingSt.pos.y };
     } else if (chosenLine.mode === 'ferry') {
-      candidate =
-        city.cityId === 'vespera-bay'
-          ? { x: 1145, y: 740 }
-          : city.cityId === 'montclair-basin'
-            ? { x: 780, y: 900 }
-            : { x: 1120, y: 910 };
+      candidate = { ...cityDef.ferryStarterStops[0].pos };
     } else {
-      candidate =
-        city.cityId === 'vespera-bay'
-          ? { x: 1020, y: 690 }
-          : city.cityId === 'montclair-basin'
-            ? { x: 1440, y: 380 }
-            : { x: 1660, y: 1060 };
+      candidate = {
+        x: Math.round(cityDef.hubPos.x + 180),
+        y: Math.round(cityDef.hubPos.y - 160),
+      };
     }
 
     placementCursorRef.current = candidate;
@@ -556,14 +574,10 @@ export function GameShell({
     placementLineIdRef.current = lineId;
     const st = stateRef.current;
     const curCity = st.cities[st.activeCityId];
+    const cityDef = getCityDef(curCity.cityId);
     const chosenLine = curCity.lines.find((l) => l.id === lineId);
     if (chosenLine?.mode === 'ferry') {
-      placementCursorRef.current =
-        curCity.cityId === 'vespera-bay'
-          ? { x: 1145, y: 740 }
-          : curCity.cityId === 'montclair-basin'
-            ? { x: 780, y: 900 }
-            : { x: 1120, y: 910 };
+      placementCursorRef.current = { ...cityDef.ferryStarterStops[0].pos };
     }
     evaluateCursor(placementCursorRef.current, stageRef.current);
   };
@@ -593,14 +607,36 @@ export function GameShell({
   };
 
   const handleSwitchCity = (cityId: CityId) => {
+    const events = switchCity(stateRef.current, cityId, Date.now());
+    const blocked = events.some((e) => e.kind === 'error');
+    handleSimEvents(events);
+    if (blocked) return;
     exitPlacement();
     exitRouteEdit();
     setSelectedStationId(null);
     setActiveModal(null);
-    const events = switchCity(stateRef.current, cityId, Date.now());
-    handleSimEvents(events);
     saveGameToStorage(stateRef.current);
     forceUiSync();
+  };
+
+  const handleOpenLineDetails = (lineId: string) => {
+    sfx.playClick();
+    exitRouteEdit();
+    setSelectedStationId(null);
+    setExpandedLineId(lineId);
+    setActiveModal('lines');
+  };
+
+  const handleFocusGateway = () => {
+    sfx.playClick();
+    setActiveModal(null);
+    exitPlacement();
+    exitRouteEdit();
+    const gw = city.stations.find((s) => s.isInternationalGateway);
+    if (gw) {
+      setSelectedStationId(gw.id);
+      stageRef.current?.panTo(gw.pos, 0.72);
+    }
   };
 
   return (
@@ -609,6 +645,7 @@ export function GameShell({
         company={company}
         city={city}
         onOpenCities={() => setActiveModal('cities')}
+        onOpenResearch={() => setActiveModal('research')}
         onOpenGazette={() => setActiveModal('gazette')}
         onToggleTheme={handleToggleTheme}
         onToggleMute={handleToggleMute}
@@ -619,13 +656,15 @@ export function GameShell({
         <main className="map-pane" aria-label="Interactive city transit map">
           <div ref={hostRef} className="pixi-host" />
 
-          {/* Floating Route HUD Strip showing exact vehicle counts, load bars, click badge to Edit Route & +1 Deploy */}
+          {/* Floating Route HUD Strip showing exact vehicle counts, cap, load bars, click badge to Edit Route & +1 Deploy */}
           <div className="map-badges-floating">
             {city.lines.map((line) => {
               const count = city.vehicles.filter((v) => v.lineId === line.id).length;
+              const cap = getLineVehicleCap(line, company);
               const vDef = getVariantById(line.variantId);
+              const deployCost = getVehicleDeployCost(city, line, vDef);
               const loadPct = Math.round(line.loadFactor * 100);
-              const canDeploy = city.cash >= vDef.vehicleCost;
+              const canDeploy = count < cap && city.cash >= deployCost;
               const isEditing = routeEditLineId === line.id;
               return (
                 <div key={line.id} className={`route-hud-pill ${isEditing ? 'editing' : ''}`}>
@@ -641,9 +680,9 @@ export function GameShell({
                       {line.code}
                     </span>
                   </button>
-                  <span className="route-unit-count" title={`${count} active ${line.mode} units`}>
+                  <span className="route-unit-count" title={`${count}/${cap} active ${line.mode} units`}>
                     <ModeIcon mode={line.mode} size={13} />
-                    {count}
+                    {count}/{cap}
                   </span>
                   <div className="route-mini-load" title={`Load factor ${loadPct}%`}>
                     <div
@@ -671,7 +710,11 @@ export function GameShell({
                       saveGameToStorage(stateRef.current);
                       forceUiSync();
                     }}
-                    title={`Deploy +1 ${vDef.name} (${formatMoney(vDef.vehicleCost)})`}
+                    title={
+                      count >= cap
+                        ? `${line.code} fleet cap reached (${count}/${cap}). Upgrade Depot.`
+                        : `Deploy +1 ${vDef.name} (${formatMoney(deployCost)})`
+                    }
                     aria-label={`Deploy vehicle on ${line.code}`}
                   >
                     <IconPlus size={13} strokeWidth={3} />
@@ -850,6 +893,8 @@ export function GameShell({
 
           {selectedStation && !placementMode && !routeEditLine && (
             <StationInspector
+              key={selectedStation.id}
+              company={company}
               city={city}
               station={selectedStation}
               onClose={() => setSelectedStationId(null)}
@@ -894,6 +939,7 @@ export function GameShell({
                 forceUiSync();
               }}
               onEditLine={(lineId) => enterRouteEdit(lineId)}
+              onOpenLineDetails={handleOpenLineDetails}
               onDeployVehicleOnLine={(lineId, stId) => {
                 const res = buyVehicle(stateRef.current, lineId, stId);
                 handleSimEvents(res.events);
@@ -909,6 +955,13 @@ export function GameShell({
                 } else if (res.reason) {
                   showToast(res.reason);
                 }
+                saveGameToStorage(stateRef.current);
+                forceUiSync();
+              }}
+              onUpgradeGateway={() => {
+                const res = upgradeInternationalGateway(stateRef.current, Date.now());
+                handleSimEvents(res.events);
+                if (!res.ok && res.reason) showToast(res.reason);
                 saveGameToStorage(stateRef.current);
                 forceUiSync();
               }}
@@ -932,6 +985,7 @@ export function GameShell({
 
         <CommandConsole
           city={city}
+          blueprints={company.blueprints}
           placementMode={placementMode}
           placementLineId={placementLineId}
           relocatingStationName={relocatingStation?.name ?? null}
@@ -986,7 +1040,12 @@ export function GameShell({
             const target = routeEditLineIdRef.current ?? undefined;
             enterPlacement(target);
           }}
-          onOpenLines={() => setActiveModal('lines')}
+          onOpenLineDetails={handleOpenLineDetails}
+          onOpenLines={() => {
+            setExpandedLineId(null);
+            setActiveModal('lines');
+          }}
+          onOpenResearch={() => setActiveModal('research')}
           onOpenContracts={() => setActiveModal('contracts')}
           onOpenDispatchers={() => setActiveModal('dispatchers')}
           onOpenCities={() => setActiveModal('cities')}
@@ -1008,8 +1067,13 @@ export function GameShell({
       )}
       {activeModal === 'lines' && (
         <LinesModal
+          company={company}
           city={city}
-          onClose={() => setActiveModal(null)}
+          initialExpandedLineId={expandedLineId}
+          onClose={() => {
+            setActiveModal(null);
+            setExpandedLineId(null);
+          }}
           onBuyVehicle={(lineId) => {
             const res = buyVehicle(stateRef.current, lineId);
             handleSimEvents(res.events);
@@ -1033,6 +1097,20 @@ export function GameShell({
           }}
           onSelectVariant={(lineId, variantId) => {
             const res = setLineVariant(stateRef.current, lineId, variantId);
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onUnlockVariant={(variantId) => {
+            const res = unlockVariant(stateRef.current, variantId);
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onUpgradeVariant={(variantId) => {
+            const res = upgradeVariant(stateRef.current, variantId);
             handleSimEvents(res.events);
             if (!res.ok && res.reason) showToast(res.reason);
             saveGameToStorage(stateRef.current);
@@ -1094,6 +1172,49 @@ export function GameShell({
             saveGameToStorage(stateRef.current);
             forceUiSync();
           }}
+          onOpenResearch={() => setActiveModal('research')}
+        />
+      )}
+      {activeModal === 'research' && (
+        <ResearchModal
+          state={state}
+          onClose={() => setActiveModal(null)}
+          onBuyMasterplan={(id) => {
+            const res = buyMasterplanUpgrade(stateRef.current, id);
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onUnlockVariant={(variantId) => {
+            const res = unlockVariant(stateRef.current, variantId);
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onUpgradeVariant={(variantId) => {
+            const res = upgradeVariant(stateRef.current, variantId);
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onTriggerPrestige={() => {
+            const res = triggerCharterPrestige(stateRef.current, Date.now());
+            handleSimEvents(res.events);
+            if (res.ok) {
+              setSelectedStationId(null);
+              exitRouteEdit();
+              exitPlacement();
+              stageRef.current?.recenter();
+              setActiveModal(null);
+            } else if (res.reason) {
+              showToast(res.reason);
+            }
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
         />
       )}
       {activeModal === 'contracts' && (
@@ -1138,26 +1259,21 @@ export function GameShell({
           state={state}
           onClose={() => setActiveModal(null)}
           onSwitchCity={handleSwitchCity}
-          onSendSeedGrant={(fromId, toId) => {
-            const res = sendSeedGrant(stateRef.current, fromId, toId);
+          onSendTransfer={(fromId, toId, amount) => {
+            const res = sendCityTransfer(stateRef.current, fromId, toId, amount);
             handleSimEvents(res.events);
             if (!res.ok && res.reason) showToast(res.reason);
             saveGameToStorage(stateRef.current);
             forceUiSync();
           }}
+          onFocusGateway={handleFocusGateway}
         />
       )}
       {activeModal === 'company' && (
         <CompanyModal
           state={state}
           onClose={() => setActiveModal(null)}
-          onBuyMasterplan={(id) => {
-            const res = buyMasterplanUpgrade(stateRef.current, id);
-            handleSimEvents(res.events);
-            if (!res.ok && res.reason) showToast(res.reason);
-            saveGameToStorage(stateRef.current);
-            forceUiSync();
-          }}
+          onOpenResearch={() => setActiveModal('research')}
           onTriggerPrestige={() => {
             const res = triggerCharterPrestige(stateRef.current, Date.now());
             handleSimEvents(res.events);

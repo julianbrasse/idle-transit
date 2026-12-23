@@ -462,6 +462,15 @@ interface AmbientCar {
   warm: boolean;
 }
 
+interface AmbientWalker {
+  homeX: number;
+  homeY: number;
+  phase: number;
+  speed: number;
+  radius: number;
+  color: number;
+}
+
 interface AmbientBoat {
   path: Vec2[];
   segIdx: number;
@@ -531,7 +540,7 @@ export class WorldStage {
   private dronesLayer: Graphics;
   private timeTintLayer: Graphics;
   private popupLayer: Container;
-  private stationBadges = new Map<string, { count: Text; label: Text; orphanTag?: Text }>();
+  private stationBadges = new Map<string, { count: Text; label: Text; orphanTag?: Text; gatewayTag?: Text }>();
   private districtLabels: Array<{ text: Text; pos: Vec2 }> = [];
   private lastVehicleBoardTick = new Map<string, number>();
 
@@ -542,6 +551,7 @@ export class WorldStage {
   private builtCityId: CityId | null = null;
   private builtTheme: ThemeMode | null = null;
   private ambientCars: AmbientCar[] = [];
+  private ambientWalkers: AmbientWalker[] = [];
   private ambientBoats: AmbientBoat[] = [];
   private waterGlints: Array<{ x: number; y: number; len: number; phase: number; speed: number }> = [];
   private ripples: RippleEffect[] = [];
@@ -550,12 +560,12 @@ export class WorldStage {
   private bendHandles: BendHandle[] = [];
   private lastRippleTime = 0;
 
-  private camX = 1100;
-  private camY = 860;
-  private zoom = 0.44;
-  private targetZoom = 0.44;
-  private targetCamX = 1100;
-  private targetCamY = 860;
+  private camX = 1600;
+  private camY = 1200;
+  private zoom = 0.34;
+  private targetZoom = 0.34;
+  private targetCamX = 1600;
+  private targetCamY = 1200;
   private viewWidth = 390;
   private viewHeight = 480;
 
@@ -668,6 +678,7 @@ export class WorldStage {
           pair.count.destroy();
           pair.label.destroy();
           pair.orphanTag?.destroy();
+          pair.gatewayTag?.destroy();
         }
         this.stationBadges.clear();
       }
@@ -687,7 +698,7 @@ export class WorldStage {
     this.targetCamX = clamped.x;
     this.targetCamY = clamped.y;
     if (typeof zoom === 'number') {
-      this.targetZoom = Math.max(0.24, Math.min(2.15, zoom));
+      this.targetZoom = Math.max(0.22, Math.min(1.9, zoom));
     }
   }
 
@@ -719,7 +730,7 @@ export class WorldStage {
   }
 
   public adjustZoom(deltaFactor: number): void {
-    this.targetZoom = Math.max(0.24, Math.min(2.15, this.targetZoom * deltaFactor));
+    this.targetZoom = Math.max(0.22, Math.min(1.9, this.targetZoom * deltaFactor));
   }
 
   public setPlacementMode(active: boolean, evaluation: PlacementEvaluation | null): void {
@@ -771,12 +782,12 @@ export class WorldStage {
   private fitCamera(cityId: CityId, instant: boolean): void {
     const def = getCityDef(cityId);
     const isNarrow = this.viewWidth < 520;
-    const scaleX = this.viewWidth / (def.worldWidth * (isNarrow ? 0.62 : 0.76));
-    const scaleY = this.viewHeight / (def.worldHeight * (isNarrow ? 0.74 : 0.8));
-    const fit = Math.max(0.28, Math.min(0.88, Math.min(scaleX, scaleY)));
+    const scaleX = this.viewWidth / (def.worldWidth * (isNarrow ? 0.56 : 0.72));
+    const scaleY = this.viewHeight / (def.worldHeight * (isNarrow ? 0.68 : 0.78));
+    const fit = Math.max(0.24, Math.min(0.74, Math.min(scaleX, scaleY)));
     this.targetZoom = fit;
-    this.targetCamX = def.hubPos.x + (isNarrow ? 60 : 110);
-    this.targetCamY = def.hubPos.y;
+    this.targetCamX = def.worldWidth * 0.48 + (isNarrow ? -120 : 0);
+    this.targetCamY = def.worldHeight * 0.48;
     if (instant) {
       this.zoom = fit;
       this.camX = this.targetCamX;
@@ -872,7 +883,7 @@ export class WorldStage {
         const pts = [...this.activePointers.values()];
         const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         if (this.lastPinchDist > 8) {
-          this.targetZoom = Math.max(0.24, Math.min(2.15, this.targetZoom * (d / this.lastPinchDist)));
+          this.targetZoom = Math.max(0.22, Math.min(1.9, this.targetZoom * (d / this.lastPinchDist)));
         }
         this.lastPinchDist = d;
         this.movedBeyondTap = true;
@@ -936,8 +947,8 @@ export class WorldStage {
       (e) => {
         e.preventDefault();
         this.targetZoom = Math.max(
-          0.24,
-          Math.min(2.15, this.targetZoom * (e.deltaY < 0 ? 1.12 : 0.89))
+          0.22,
+          Math.min(1.9, this.targetZoom * (e.deltaY < 0 ? 1.12 : 0.89))
         );
       },
       { passive: false }
@@ -1000,6 +1011,7 @@ export class WorldStage {
     this.cartoLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.districtLabels = [];
     this.ambientCars = [];
+    this.ambientWalkers = [];
     this.ambientBoats = [];
     this.waterGlints = [];
     this.ripples = [];
@@ -1010,25 +1022,25 @@ export class WorldStage {
 
     // 1. Endless ocean plate
     g.beginPath();
-    g.rect(-1800, -1600, def.worldWidth + 3600, def.worldHeight + 3200);
+    g.rect(-2000, -1800, def.worldWidth + 4000, def.worldHeight + 3600);
     g.fill(pal.ocean);
 
     // Subtle hydrographic grid
     g.beginPath();
-    for (let x = -1600; x <= def.worldWidth + 1600; x += 180) {
-      g.moveTo(x, -1600).lineTo(x, def.worldHeight + 1600);
+    for (let x = -1800; x <= def.worldWidth + 1800; x += 220) {
+      g.moveTo(x, -1800).lineTo(x, def.worldHeight + 1800);
     }
-    for (let y = -1600; y <= def.worldHeight + 1600; y += 180) {
-      g.moveTo(-1600, y).lineTo(def.worldWidth + 1600, y);
+    for (let y = -1800; y <= def.worldHeight + 1800; y += 220) {
+      g.moveTo(-1800, y).lineTo(def.worldWidth + 1800, y);
     }
-    g.stroke({ width: 1.2, color: pal.oceanGrid, alpha: 0.42 });
+    g.stroke({ width: 1.2, color: pal.oceanGrid, alpha: 0.4 });
 
     // 2. Bathymetric coastal shelf contours
     for (const poly of def.waterShallowPolygons) {
       g.beginPath();
       g.poly(poly.flatMap((p) => [p.x, p.y]), true);
       g.fill({ color: pal.oceanShallow, alpha: 0.94 });
-      g.stroke({ width: 2.8, color: pal.oceanRim, alpha: 0.55 });
+      g.stroke({ width: 3.0, color: pal.oceanRim, alpha: 0.56 });
     }
 
     // 3. Shipping channel dashed guides
@@ -1039,7 +1051,7 @@ export class WorldStage {
         const a = path[i];
         const b = path[i + 1];
         const segLen = dist(a, b);
-        const dashes = Math.max(2, Math.floor(segLen / 46));
+        const dashes = Math.max(2, Math.floor(segLen / 50));
         for (let d = 0; d < dashes; d += 2) {
           const t0 = d / dashes;
           const t1 = Math.min(1, (d + 0.9) / dashes);
@@ -1047,7 +1059,7 @@ export class WorldStage {
           g.lineTo(a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1);
         }
       }
-      g.stroke({ width: 1.8, color: pal.channelDash, alpha: 0.45 });
+      g.stroke({ width: 2.0, color: pal.channelDash, alpha: 0.45 });
     }
 
     // 4. Piers / docks
@@ -1068,29 +1080,29 @@ export class WorldStage {
           true
         );
         g.fill(pal.pierFill);
-        g.stroke({ width: 1.5, color: pal.pierStroke, alpha: 0.85 });
+        g.stroke({ width: 1.8, color: pal.pierStroke, alpha: 0.86 });
       }
     }
 
     // 5. Organic landmasses
     for (const poly of def.landPolygons) {
       g.beginPath();
-      g.poly(poly.flatMap((p) => [p.x + 8, p.y + 10]), true);
-      g.fill({ color: pal.landShadow, alpha: this.theme === 'dark' ? 0.65 : 0.32 });
+      g.poly(poly.flatMap((p) => [p.x + 10, p.y + 12]), true);
+      g.fill({ color: pal.landShadow, alpha: this.theme === 'dark' ? 0.65 : 0.3 });
     }
     for (const poly of def.landPolygons) {
       g.beginPath();
       g.poly(poly.flatMap((p) => [p.x, p.y]), true);
       g.fill(pal.land);
-      g.stroke({ width: 3.5, color: pal.shoreStroke, alpha: 0.95 });
+      g.stroke({ width: 4.0, color: pal.shoreStroke, alpha: 0.95 });
     }
 
     // 6. Topographic contours
     for (const contour of def.elevationContours) {
       g.beginPath();
       g.poly(contour.flatMap((p) => [p.x, p.y]), true);
-      g.fill({ color: pal.contourFill, alpha: 0.5 });
-      g.stroke({ width: 1.8, color: pal.contourStroke, alpha: 0.58 });
+      g.fill({ color: pal.contourFill, alpha: 0.48 });
+      g.stroke({ width: 2.0, color: pal.contourStroke, alpha: 0.58 });
     }
 
     // 7. District terrain shading & core illumination
@@ -1101,17 +1113,17 @@ export class WorldStage {
       g.fill({ color: tint.fill, alpha: tint.alpha });
       if (d.kind === 'core' || d.kind === 'historic') {
         g.beginPath();
-        g.circle(d.labelPos.x, d.labelPos.y + 40, 220);
+        g.circle(d.labelPos.x, d.labelPos.y + 40, 290);
         g.fill({ color: pal.coreGlow, alpha: this.theme === 'dark' ? 0.045 : 0.03 });
       }
     }
 
-    // 8. Organic parks & canopies
+    // 8. Organic parks, forests & canopies
     for (const park of def.parks) {
       g.beginPath();
       g.poly(park.polygon.flatMap((p) => [p.x, p.y]), true);
-      g.fill({ color: pal.parkFill, alpha: 0.95 });
-      g.stroke({ width: 2, color: pal.parkStroke, alpha: 0.8 });
+      g.fill({ color: pal.parkFill, alpha: 0.96 });
+      g.stroke({ width: 2.4, color: pal.parkStroke, alpha: 0.84 });
 
       const xs = park.polygon.map((p) => p.x);
       const ys = park.polygon.map((p) => p.y);
@@ -1119,116 +1131,68 @@ export class WorldStage {
       const maxX = Math.max(...xs);
       const minY = Math.min(...ys);
       const maxY = Math.max(...ys);
-      for (let i = 0; i < (cityId === 'montclair-basin' ? 48 : 38); i++) {
+      const treeCount = cityId === 'montclair-basin' ? 68 : 54;
+      for (let i = 0; i < treeCount; i++) {
         const tx = minX + rand() * (maxX - minX);
         const ty = minY + rand() * (maxY - minY);
         if (pointInPolygon({ x: tx, y: ty }, park.polygon)) {
           if (cityId === 'montclair-basin') {
-            const s = 6 + rand() * 8;
+            const s = 8 + rand() * 10;
             g.beginPath();
-            g.poly([tx, ty - s * 1.2, tx - s * 0.85, ty + s * 0.7, tx + s * 0.85, ty + s * 0.7], true);
-            g.fill({ color: i % 2 === 0 ? pal.treeA : pal.treeB, alpha: 0.9 });
+            g.poly([tx, ty - s * 1.25, tx - s * 0.85, ty + s * 0.7, tx + s * 0.85, ty + s * 0.7], true);
+            g.fill({ color: i % 2 === 0 ? pal.treeA : pal.treeB, alpha: 0.92 });
             g.beginPath();
-            g.poly([tx, ty - s * 1.45, tx - s * 0.55, ty + s * 0.05, tx + s * 0.55, ty + s * 0.05], true);
-            g.fill({ color: this.theme === 'dark' ? 0x2d745f : 0x4e8f68, alpha: 0.85 });
+            g.poly([tx, ty - s * 1.5, tx - s * 0.55, ty + s * 0.05, tx + s * 0.55, ty + s * 0.05], true);
+            g.fill({ color: this.theme === 'dark' ? 0x2d745f : 0x4e8f68, alpha: 0.86 });
           } else {
             g.beginPath();
-            g.circle(tx, ty, 5 + rand() * 9);
-            g.fill({ color: i % 2 === 0 ? pal.treeA : pal.treeB, alpha: 0.8 });
+            g.circle(tx, ty, 7 + rand() * 12);
+            g.fill({ color: i % 2 === 0 ? pal.treeA : pal.treeB, alpha: 0.82 });
           }
         }
       }
     }
 
-    // 8b. Biome-specific architectural & topographic landmarks
-    if (cityId === 'aurelia-crossing') {
-      // Historic octagonal/circular stone piazzas & terracotta courtyard accents
-      const piazzas = [
-        { x: 940, y: 790, r: 58 },
-        { x: 1220, y: 340, r: 42 },
-        { x: 1660, y: 1060, r: 44 },
-        { x: 460, y: 1040, r: 36 },
-      ];
-      for (const pz of piazzas) {
-        g.beginPath();
-        g.circle(pz.x, pz.y, pz.r);
-        g.fill({ color: this.theme === 'dark' ? 0x47352b : 0xe7d6c1, alpha: 0.9 });
-        g.stroke({ width: 2.5, color: this.theme === 'dark' ? 0xa17c5e : 0xb08a66, alpha: 0.85 });
-        g.beginPath();
-        g.circle(pz.x, pz.y, pz.r * 0.62);
-        g.stroke({ width: 1.5, color: pal.coreGlow, alpha: 0.38 });
-      }
-    } else if (cityId === 'montclair-basin') {
-      // High-altitude alpine ridge snowline accents & scattered slope conifers
-      for (const contour of def.elevationContours) {
-        g.beginPath();
-        g.poly(contour.flatMap((p) => [p.x, p.y]), true);
-        g.stroke({
-          width: 2.8,
-          color: this.theme === 'dark' ? 0x7ab4db : 0x679dc7,
-          alpha: 0.55,
-        });
-      }
-      const ridgePines = [
-        { x: 260, y: 180 }, { x: 320, y: 150 }, { x: 680, y: 160 }, { x: 740, y: 185 },
-        { x: 1760, y: 140 }, { x: 1840, y: 155 }, { x: 2150, y: 160 }, { x: 180, y: 1380 },
-        { x: 200, y: 1450 }, { x: 255, y: 1520 }, { x: 1820, y: 1620 }, { x: 1920, y: 1640 },
-      ];
-      for (const pt of ridgePines) {
-        for (let k = 0; k < 3; k++) {
-          const tx = pt.x + (rand() - 0.5) * 44;
-          const ty = pt.y + (rand() - 0.5) * 32;
-          const s = 7 + rand() * 5;
-          g.beginPath();
-          g.poly([tx, ty - s * 1.25, tx - s * 0.8, ty + s * 0.65, tx + s * 0.8, ty + s * 0.65], true);
-          g.fill({ color: pal.treeB, alpha: 0.85 });
-        }
-      }
-    } else {
-      // Vespera Bay harbor channel beacons & outer breakwater markers
-      const buoys = [
-        { x: 1290, y: 260, c: 0x10b981 },
-        { x: 1330, y: 470, c: 0xef4444 },
-        { x: 1245, y: 980, c: 0x10b981 },
-        { x: 1315, y: 1090, c: 0xef4444 },
-        { x: 890, y: 1460, c: 0xf59e0b },
-      ];
-      for (const b of buoys) {
-        g.beginPath();
-        g.circle(b.x, b.y, 9);
-        g.fill({ color: b.c, alpha: 0.22 });
-        g.beginPath();
-        g.circle(b.x, b.y, 3.6);
-        g.fill({ color: b.c, alpha: 0.92 });
-      }
-    }
-
-    // 9. Lit architectural city blocks
+    // 9. Lit architectural city blocks (taller stepped skyscrapers in core, sparse suburbs outside)
     this.drawCityBlocks(g, def, rand, pal);
 
-    // 10. Roads (wide enough for crisp side-by-side parallel transit lanes!)
-    const drawRoads = (tier: 'local' | 'avenue' | 'arterial', width: number, color: number, alpha: number) => {
+    // 9b. Custom International Gateway footprint (Airport / Cruise Port / Euro-Rail)
+    this.drawGatewayFootprint(g, def, pal);
+
+    // 9c. Custom vector Landmarks (Cathedral, Stadium, Campus, Lighthouse, Citadel, Observatory, Market Hall)
+    this.drawLandmarks(g, def, pal);
+
+    // 10. Curved/diagonal organic roads with casings & dashed dividers
+    const drawRoads = (
+      tier: 'local' | 'avenue' | 'arterial' | 'highway',
+      width: number,
+      color: number,
+      alpha: number
+    ) => {
       g.beginPath();
       for (const road of def.roads) {
-        if (road.tier !== tier) continue;
+        if (road.tier !== tier || road.points.length < 2) continue;
         g.moveTo(road.points[0].x, road.points[0].y);
         for (let i = 1; i < road.points.length; i++) g.lineTo(road.points[i].x, road.points[i].y);
       }
       g.stroke({ width, color, alpha, cap: 'round', join: 'round' });
     };
-    drawRoads('local', 8, pal.roadLocal, 0.92);
-    drawRoads('avenue', 13, pal.roadAve, 0.96);
+    drawRoads('local', 8, pal.roadLocal, 0.9);
+    drawRoads('avenue', 13, pal.roadAve, 0.95);
     drawRoads('arterial', 18, pal.roadArt, 0.98);
+    // Highway shoulder casing + elevated deck + double centerline
+    drawRoads('highway', 28, pal.landShadow, this.theme === 'dark' ? 0.6 : 0.25);
+    drawRoads('highway', 22, pal.bridgeDeck, 0.98);
 
     // Arterial dashed lane centerline
     g.beginPath();
     for (const road of def.roads) {
-      if (road.tier !== 'arterial') continue;
+      if (road.tier !== 'arterial' && road.tier !== 'highway') continue;
       for (let i = 0; i < road.points.length - 1; i++) {
         const a = road.points[i];
         const b = road.points[i + 1];
         const len = dist(a, b);
-        const steps = Math.max(2, Math.floor(len / 28));
+        const steps = Math.max(2, Math.floor(len / (road.tier === 'highway' ? 32 : 28)));
         for (let s = 0; s < steps; s += 2) {
           const t0 = s / steps;
           const t1 = Math.min(1, (s + 0.85) / steps);
@@ -1237,83 +1201,207 @@ export class WorldStage {
         }
       }
     }
-    g.stroke({ width: 1.4, color: pal.roadDash, alpha: 0.42 });
+    g.stroke({ width: 1.8, color: pal.roadDash, alpha: 0.56 });
 
-    // 11. Physical bridges (wider decks matching dual-lane parallel corridors!)
+    // Highway outer edge markings
+    g.beginPath();
+    for (const road of def.roads) {
+      if (road.tier !== 'highway') continue;
+      for (let i = 0; i < road.points.length - 1; i++) {
+        const a = road.points[i];
+        const b = road.points[i + 1];
+        const len = Math.max(1, dist(a, b));
+        const nx = (-(b.y - a.y) / len) * 9.5;
+        const ny = ((b.x - a.x) / len) * 9.5;
+        g.moveTo(a.x + nx, a.y + ny).lineTo(b.x + nx, b.y + ny);
+        g.moveTo(a.x - nx, a.y - ny).lineTo(b.x - nx, b.y - ny);
+      }
+    }
+    g.stroke({ width: 1.4, color: pal.bridgeLight, alpha: 0.45 });
+
+    // 11. Physical bridges (4 distinct architectural styles!)
     for (const br of def.bridges) {
       const dx = br.to.x - br.from.x;
       const dy = br.to.y - br.from.y;
       const len = Math.max(1, Math.hypot(dx, dy));
-      const nx = (-dy / len) * (br.width * 0.54);
-      const ny = (dx / len) * (br.width * 0.54);
+      const nx = (-dy / len) * (br.width * 0.56);
+      const ny = (dx / len) * (br.width * 0.56);
 
+      // Cast water shadow
       g.beginPath();
-      g.moveTo(br.from.x + 5, br.from.y + 9);
-      g.lineTo(br.to.x + 5, br.to.y + 9);
-      g.stroke({ width: br.width + 8, color: pal.bridgeShadow, alpha: 0.6, cap: 'butt' });
+      g.moveTo(br.from.x + 7, br.from.y + 11);
+      g.lineTo(br.to.x + 7, br.to.y + 11);
+      g.stroke({ width: br.width + 10, color: pal.bridgeShadow, alpha: 0.58, cap: 'butt' });
 
+      // Solid deck
       g.beginPath();
       g.moveTo(br.from.x, br.from.y);
       g.lineTo(br.to.x, br.to.y);
-      g.stroke({ width: br.width + 4, color: pal.bridgeDeck, alpha: 1, cap: 'butt' });
+      g.stroke({ width: br.width + 5, color: pal.bridgeDeck, alpha: 1, cap: 'butt' });
 
+      // Centerline dashes
       g.beginPath();
-      g.moveTo(br.from.x + nx, br.from.y + ny);
-      g.lineTo(br.to.x + nx, br.to.y + ny);
-      g.moveTo(br.from.x - nx, br.from.y - ny);
-      g.lineTo(br.to.x - nx, br.to.y - ny);
-      g.stroke({ width: 3.2, color: pal.bridgeRail, alpha: 0.96 });
+      const dSteps = Math.max(2, Math.floor(len / 28));
+      for (let s = 0; s < dSteps; s += 2) {
+        const t0 = s / dSteps;
+        const t1 = Math.min(1, (s + 0.9) / dSteps);
+        g.moveTo(br.from.x + dx * t0, br.from.y + dy * t0);
+        g.lineTo(br.from.x + dx * t1, br.from.y + dy * t1);
+      }
+      g.stroke({ width: 1.8, color: pal.roadDash, alpha: 0.52 });
 
-      for (const t of [0.26, 0.74]) {
-        const px = br.from.x + dx * t;
-        const py = br.from.y + dy * t;
+      // Parapet rails
+      g.beginPath();
+      g.moveTo(br.from.x + nx, br.from.y + ny).lineTo(br.to.x + nx, br.to.y + ny);
+      g.moveTo(br.from.x - nx, br.from.y - ny).lineTo(br.to.x - nx, br.to.y - ny);
+      g.stroke({ width: 3.4, color: pal.bridgeRail, alpha: 0.96 });
+
+      if (br.style === 'suspension') {
+        // Twin towers + catenary cables on both edges
+        for (const t of [0.24, 0.76]) {
+          const px = br.from.x + dx * t;
+          const py = br.from.y + dy * t;
+          g.beginPath();
+          g.moveTo(px + nx * 1.1, py + ny * 1.1);
+          g.lineTo(px - nx * 1.1, py - ny * 1.1);
+          g.stroke({ width: 5.5, color: pal.bridgeRail, alpha: 0.95 });
+          g.beginPath();
+          g.circle(px + nx * 1.05, py + ny * 1.05, 5.2);
+          g.circle(px - nx * 1.05, py - ny * 1.05, 5.2);
+          g.fill(pal.bridgeLight);
+        }
+        // Subtle diagonal suspension hangers
+        for (const t of [0.1, 0.17, 0.34, 0.44, 0.56, 0.66, 0.83, 0.9]) {
+          const px = br.from.x + dx * t;
+          const py = br.from.y + dy * t;
+          g.beginPath();
+          g.moveTo(px + nx * 1.25, py + ny * 1.25).lineTo(px + nx * 0.9, py + ny * 0.9);
+          g.moveTo(px - nx * 1.25, py - ny * 1.25).lineTo(px - nx * 0.9, py - ny * 0.9);
+          g.stroke({ width: 1.5, color: pal.bridgeRail, alpha: 0.65 });
+        }
+      } else if (br.style === 'cable-stayed') {
+        // Central pylon mast + fanned stay cables
+        const cx = br.from.x + dx * 0.5;
+        const cy = br.from.y + dy * 0.5;
+        for (const t of [0.12, 0.24, 0.36, 0.64, 0.76, 0.88]) {
+          const ex = br.from.x + dx * t;
+          const ey = br.from.y + dy * t;
+          g.beginPath();
+          g.moveTo(cx + nx * 1.05, cy + ny * 1.05).lineTo(ex + nx * 0.92, ey + ny * 0.92);
+          g.moveTo(cx - nx * 1.05, cy - ny * 1.05).lineTo(ex - nx * 0.92, ey - ny * 0.92);
+          g.stroke({ width: 1.4, color: pal.bridgeLight, alpha: 0.42 });
+        }
         g.beginPath();
-        g.circle(px + nx * 0.92, py + ny * 0.92, 4.4);
-        g.circle(px - nx * 0.92, py - ny * 0.92, 4.4);
+        g.circle(cx + nx * 1.05, cy + ny * 1.05, 6);
+        g.circle(cx - nx * 1.05, cy - ny * 1.05, 6);
         g.fill(pal.bridgeLight);
+      } else if (br.style === 'arch') {
+        // Curved outer bowstring arch silhouette
+        for (const side of [-1, 1]) {
+          g.beginPath();
+          for (let i = 0; i <= 14; i++) {
+            const t = i / 14;
+            const bow = Math.sin(t * Math.PI) * 18 * side;
+            const ax = br.from.x + dx * t + nx * side + (-dy / len) * bow * 0.35;
+            const ay = br.from.y + dy * t + ny * side + (dx / len) * bow * 0.35;
+            if (i === 0) g.moveTo(ax, ay);
+            else g.lineTo(ax, ay);
+          }
+          g.stroke({ width: 3.4, color: pal.bridgeRail, alpha: 0.92 });
+        }
+      } else {
+        // Viaduct piers
+        for (const t of [0.2, 0.4, 0.6, 0.8]) {
+          const px = br.from.x + dx * t;
+          const py = br.from.y + dy * t;
+          g.beginPath();
+          g.circle(px + nx * 0.95, py + ny * 0.95, 4.2);
+          g.circle(px - nx * 0.95, py - ny * 0.95, 4.2);
+          g.fill(pal.bridgeLight);
+        }
       }
     }
 
     this.cartoLayer.addChild(g);
 
-    // District labels (larger for crisp zoomed-out view on 2400x1800 maps)
+    // District labels (sized for 3600x2600 maps)
     for (const d of def.districts) {
       const label = new Text({
         text: d.name.toUpperCase(),
         style: new TextStyle({
           fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif",
-          fontSize: 22,
+          fontSize: 24,
           fontWeight: '800',
-          letterSpacing: 2.6,
+          letterSpacing: 3.0,
           fill: pal.districtLabel,
-          stroke: { color: pal.districtStroke, width: 5.5 },
+          stroke: { color: pal.districtStroke, width: 6 },
         }),
       });
       label.anchor.set(0.5);
       label.position.set(d.labelPos.x, d.labelPos.y);
-      label.alpha = 0.72;
+      label.alpha = 0.68;
       this.cartoLayer.addChild(label);
       this.districtLabels.push({ text: label, pos: d.labelPos });
     }
 
-    // Ambient traffic cars
-    const activeRoads = def.roads.filter((r) => r.tier !== 'local');
-    for (let i = 0; i < 64; i++) {
-      const r = activeRoads[i % activeRoads.length];
+    // Ambient traffic cars (~115 weighted toward highways & dense arterials!)
+    const majorRoads = def.roads.filter((r) => r.tier === 'highway' || r.tier === 'arterial');
+    const allCarRoads = def.roads.filter((r) => r.tier !== 'local');
+    const carPool = [...majorRoads, ...majorRoads, ...allCarRoads];
+    for (let i = 0; i < 115; i++) {
+      const r = carPool[Math.floor(rand() * carPool.length)];
+      if (!r || r.points.length < 2) continue;
       this.ambientCars.push({
         roadPoints: r.points,
         segIdx: Math.floor(rand() * Math.max(1, r.points.length - 1)),
         t: rand(),
         dir: rand() < 0.5 ? 1 : -1,
-        speed: 0.28 + rand() * 0.26,
-        warm: rand() < 0.68,
+        speed: (r.tier === 'highway' ? 0.52 : 0.3) + rand() * 0.24,
+        warm: rand() < 0.65,
       });
+    }
+
+    // Subtle ambient pedestrians (~170 living dots weighted by district density & landmarks!)
+    const walkerColors =
+      this.theme === 'dark'
+        ? [0xfcd38d, 0x7dd3fc, 0xe2e8f0, 0x99f6e4]
+        : [0x1e293b, 0x0f766e, 0xb45309, 0x475569];
+    for (const d of def.districts) {
+      const count = Math.max(3, Math.round(d.demandDensity * 10));
+      for (let i = 0; i < count; i++) {
+        const angle = rand() * Math.PI * 2;
+        const rad = 20 + rand() * 210;
+        const wx = d.labelPos.x + Math.cos(angle) * rad;
+        const wy = d.labelPos.y + Math.sin(angle) * rad;
+        if (!def.landPolygons.some((poly) => pointInPolygon({ x: wx, y: wy }, poly))) continue;
+        this.ambientWalkers.push({
+          homeX: wx,
+          homeY: wy,
+          phase: rand() * Math.PI * 2,
+          speed: 0.4 + rand() * 0.55,
+          radius: 8 + rand() * 14,
+          color: walkerColors[Math.floor(rand() * walkerColors.length)],
+        });
+      }
+    }
+    for (const lm of def.landmarks) {
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2 + rand() * 0.5;
+        this.ambientWalkers.push({
+          homeX: lm.pos.x + Math.cos(ang) * (lm.radius + 14),
+          homeY: lm.pos.y + Math.sin(ang) * (lm.radius + 14),
+          phase: rand() * Math.PI * 2,
+          speed: 0.45 + rand() * 0.4,
+          radius: 6 + rand() * 10,
+          color: walkerColors[i % walkerColors.length],
+        });
+      }
     }
 
     // Ambient harbor boats
     for (const path of def.waterDeepPaths) {
       if (path.length < 2) continue;
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 4; i++) {
         this.ambientBoats.push({
           path,
           segIdx: Math.floor(rand() * (path.length - 1)),
@@ -1324,8 +1412,8 @@ export class WorldStage {
       }
     }
 
-    // Water glints
-    for (let i = 0; i < 60; i++) {
+    // Water glints across 3600x2600
+    for (let i = 0; i < 75; i++) {
       let wx = rand() * (def.worldWidth + 600) - 300;
       let wy = rand() * (def.worldHeight + 600) - 300;
       let tries = 0;
@@ -1338,7 +1426,7 @@ export class WorldStage {
         this.waterGlints.push({
           x: wx,
           y: wy,
-          len: 20 + rand() * 34,
+          len: 22 + rand() * 38,
           phase: rand() * Math.PI * 2,
           speed: 0.6 + rand() * 0.6,
         });
@@ -1346,19 +1434,183 @@ export class WorldStage {
     }
   }
 
+  private drawGatewayFootprint(g: Graphics, def: CityDef, pal: Palette): void {
+    const gw = def.gateway;
+    const { x, y } = gw.pos;
+    const gold = this.theme === 'dark' ? 0xfbbf24 : 0xd97706;
+
+    if (gw.kind === 'airport') {
+      // Concrete apron pad
+      g.beginPath();
+      g.roundRect(x - 140, y - 92, 280, 184, 16);
+      g.fill({ color: this.theme === 'dark' ? 0x1a2636 : 0xdbe4ee, alpha: 0.92 });
+      g.stroke({ width: 2.5, color: gold, alpha: 0.55 });
+      // Twin parallel runways
+      for (const ry of [-44, 48]) {
+        g.beginPath();
+        g.rect(x - 128, y + ry - 14, 256, 28);
+        g.fill(this.theme === 'dark' ? 0x0f172a : 0x64748b);
+        g.beginPath();
+        for (let rx = -108; rx <= 108; rx += 32) {
+          g.moveTo(x + rx, y + ry).lineTo(x + rx + 16, y + ry);
+        }
+        g.stroke({ width: 2.2, color: 0xf8fafc, alpha: 0.72 });
+      }
+      // Concourse terminal building
+      g.beginPath();
+      g.roundRect(x - 58, y - 16, 116, 32, 8);
+      g.fill(this.theme === 'dark' ? 0x253b59 : 0xf8fafc);
+      g.stroke({ width: 2.4, color: gold, alpha: 0.92 });
+    } else if (gw.kind === 'cruise-port') {
+      // Concrete terminal plaza & angled deepwater piers
+      g.beginPath();
+      g.roundRect(x - 110, y - 62, 220, 124, 12);
+      g.fill({ color: this.theme === 'dark' ? 0x2d241f : 0xe5d8c8, alpha: 0.92 });
+      g.stroke({ width: 2.5, color: gold, alpha: 0.62 });
+      // Docked white cruise ship hull silhouette
+      g.beginPath();
+      g.poly([x - 86, y + 68, x + 78, y + 68, x + 108, y + 84, x + 78, y + 100, x - 86, y + 100], true);
+      g.fill(0xf8fafc);
+      g.stroke({ width: 2, color: gold, alpha: 0.85 });
+      g.beginPath();
+      g.roundRect(x - 62, y + 74, 110, 20, 4);
+      g.fill(this.theme === 'dark' ? 0x0f766e : 0x14b8a6);
+      // Terminal hall
+      g.beginPath();
+      g.roundRect(x - 54, y - 28, 108, 42, 8);
+      g.fill(this.theme === 'dark' ? 0x47352b : 0xfffaf2);
+      g.stroke({ width: 2.2, color: gold, alpha: 0.9 });
+    } else {
+      // Euro-Rail grand glass train shed
+      g.beginPath();
+      g.roundRect(x - 118, y - 68, 236, 136, 14);
+      g.fill({ color: this.theme === 'dark' ? 0x1e2c3c : 0xdce6f0, alpha: 0.94 });
+      g.stroke({ width: 2.5, color: gold, alpha: 0.68 });
+      // Parallel approach tracks
+      g.beginPath();
+      for (const ty of [-38, -16, 16, 38]) {
+        g.moveTo(x - 114, y + ty).lineTo(x + 114, y + ty);
+      }
+      g.stroke({ width: 2.4, color: this.theme === 'dark' ? 0x64748b : 0x475569, alpha: 0.85 });
+      // Vaulted arched glass hall roof ribs
+      g.beginPath();
+      g.roundRect(x - 64, y - 48, 128, 96, 10);
+      g.fill({ color: this.theme === 'dark' ? 0x263f57 : 0xf1f5f9, alpha: 0.85 });
+      g.stroke({ width: 2.6, color: gold, alpha: 0.9 });
+      g.beginPath();
+      for (let rx = -48; rx <= 48; rx += 24) {
+        g.moveTo(x + rx, y - 46).lineTo(x + rx, y + 46);
+      }
+      g.stroke({ width: 1.8, color: pal.coreGlow, alpha: 0.5 });
+    }
+  }
+
+  private drawLandmarks(g: Graphics, def: CityDef, pal: Palette): void {
+    const accent = pal.coreGlow;
+    for (const lm of def.landmarks) {
+      const { x, y } = lm.pos;
+      const r = Math.min(54, Math.max(32, lm.radius * 0.48));
+      // Ground plaza halo
+      g.beginPath();
+      g.circle(x, y, r + 14);
+      g.fill({ color: accent, alpha: this.theme === 'dark' ? 0.08 : 0.06 });
+      g.stroke({ width: 1.6, color: accent, alpha: 0.35 });
+
+      if (lm.kind === 'stadium') {
+        g.beginPath();
+        g.ellipse(x, y, r * 1.15, r * 0.82);
+        g.fill(this.theme === 'dark' ? 0x28384e : 0xdbe5f0);
+        g.stroke({ width: 3.2, color: this.theme === 'dark' ? 0x60a5fa : 0x3b82f6, alpha: 0.88 });
+        g.beginPath();
+        g.ellipse(x, y, r * 0.72, r * 0.48);
+        g.fill(0x15803d);
+        g.stroke({ width: 1.6, color: 0xf8fafc, alpha: 0.65 });
+      } else if (lm.kind === 'cathedral') {
+        // Cruciform nave + copper dome
+        g.beginPath();
+        g.rect(x - r * 0.9, y - r * 0.28, r * 1.8, r * 0.56);
+        g.rect(x - r * 0.28, y - r * 0.9, r * 0.56, r * 1.8);
+        g.fill(this.theme === 'dark' ? 0x3d332d : 0xe7dfd5);
+        g.stroke({ width: 2.0, color: 0xd97706, alpha: 0.85 });
+        g.beginPath();
+        g.circle(x, y, r * 0.36);
+        g.fill(this.theme === 'dark' ? 0x0f766e : 0x2dd4bf);
+        g.stroke({ width: 2, color: 0xfbbf24, alpha: 0.9 });
+      } else if (lm.kind === 'campus') {
+        // Quad courtyard buildings
+        g.beginPath();
+        g.roundRect(x - r * 0.86, y - r * 0.68, r * 1.72, r * 1.36, 6);
+        g.fill(pal.parkFill);
+        g.stroke({ width: 2.0, color: pal.parkStroke });
+        g.beginPath();
+        g.rect(x - r * 0.76, y - r * 0.58, r * 1.52, r * 0.24);
+        g.rect(x - r * 0.76, y + r * 0.34, r * 1.52, r * 0.24);
+        g.rect(x - r * 0.76, y - r * 0.58, r * 0.24, r * 1.16);
+        g.fill(pal.roofHigh);
+        g.stroke({ width: 1.5, color: pal.roofStroke });
+      } else if (lm.kind === 'lighthouse') {
+        g.beginPath();
+        g.circle(x, y, r * 0.52);
+        g.fill(this.theme === 'dark' ? 0x334155 : 0xcbd5e1);
+        g.beginPath();
+        g.circle(x, y, r * 0.34);
+        g.fill(0xfef2f2);
+        g.stroke({ width: 3.5, color: 0xef4444 });
+        g.beginPath();
+        g.circle(x, y, r * 0.14);
+        g.fill(0xfbbf24);
+      } else if (lm.kind === 'citadel') {
+        // Star-fort bastion octagon
+        const pts: number[] = [];
+        for (let i = 0; i < 8; i++) {
+          const ang = (i / 8) * Math.PI * 2;
+          const rad = i % 2 === 0 ? r * 0.92 : r * 0.62;
+          pts.push(x + Math.cos(ang) * rad, y + Math.sin(ang) * rad);
+        }
+        g.beginPath();
+        g.poly(pts, true);
+        g.fill(this.theme === 'dark' ? 0x334155 : 0xd6d3d1);
+        g.stroke({ width: 2.5, color: pal.bridgeLight, alpha: 0.85 });
+        g.beginPath();
+        g.rect(x - r * 0.28, y - r * 0.28, r * 0.56, r * 0.56);
+        g.fill(pal.roofHigh);
+      } else if (lm.kind === 'observatory') {
+        g.beginPath();
+        g.circle(x, y, r * 0.72);
+        g.fill(this.theme === 'dark' ? 0xcbd5e1 : 0x94a3b8);
+        g.stroke({ width: 2.5, color: 0x38bdf8 });
+        g.beginPath();
+        g.rect(x - 4, y - r * 0.72, 8, r * 0.76);
+        g.fill(this.theme === 'dark' ? 0x0f172a : 0x334155);
+      } else {
+        // Market Hall vaulted colonnade
+        g.beginPath();
+        g.roundRect(x - r * 0.95, y - r * 0.56, r * 1.9, r * 1.12, 8);
+        g.fill(this.theme === 'dark' ? 0x3f2d22 : 0xeaddcf);
+        g.stroke({ width: 2.4, color: 0xf59e0b, alpha: 0.88 });
+        g.beginPath();
+        g.moveTo(x - r * 0.9, y).lineTo(x + r * 0.9, y);
+        g.stroke({ width: 2.2, color: 0xfde68a, alpha: 0.72 });
+      }
+    }
+  }
+
   private drawCityBlocks(g: Graphics, def: CityDef, rand: () => number, pal: Palette): void {
-    const step = 46;
-    for (let x = -280; x < def.worldWidth + 280; x += step) {
-      for (let y = -220; y < def.worldHeight + 220; y += step) {
-        const pt = { x: x + 16, y: y + 16 };
+    const step = 54;
+    for (let x = 20; x < def.worldWidth - 20; x += step) {
+      for (let y = 20; y < def.worldHeight - 20; y += step) {
+        const pt = { x: x + 20, y: y + 20 };
         if (!def.landPolygons.some((poly) => pointInPolygon(pt, poly))) continue;
         if (def.parks.some((pk) => pointInPolygon(pt, pk.polygon))) continue;
+        if (dist(pt, def.gateway.pos) < 165) continue;
+        if (def.landmarks.some((lm) => dist(pt, lm.pos) < lm.radius * 0.65 + 24)) continue;
 
         let nearRoad = false;
         for (const r of def.roads) {
           for (let i = 0; i < r.points.length - 1; i++) {
             const proj = closestPointOnSegment(pt, r.points[i], r.points[i + 1]);
-            if (dist(pt, proj) < (r.tier === 'arterial' ? 28 : 20)) {
+            const pad = r.tier === 'highway' ? 36 : r.tier === 'arterial' ? 30 : 21;
+            if (dist(pt, proj) < pad) {
               nearRoad = true;
               break;
             }
@@ -1368,34 +1620,44 @@ export class WorldStage {
         if (nearRoad) continue;
 
         const d = def.districts.find((distDef) => pointInPolygon(pt, distDef.polygon));
-        const density = d ? d.blockDensity : 0.25;
+        const density = d ? d.blockDensity : 0.22;
         if (rand() > density) continue;
 
-        const w = 18 + rand() * 18;
-        const h = 16 + rand() * 17;
-        const ox = x + rand() * 7;
-        const oy = y + rand() * 7;
-        const heightBoost = d?.baseHeight ?? 0.35;
+        const heightBoost = d?.baseHeight ?? 0.32;
+        const w = (heightBoost > 0.78 ? 22 : 16) + rand() * 19;
+        const h = (heightBoost > 0.78 ? 20 : 14) + rand() * 18;
+        const ox = x + rand() * 8;
+        const oy = y + rand() * 8;
 
+        // Taller skyscrapers in downtown core cast longer shadows and render stepped roof tiers!
+        const shOff = 3 + heightBoost * 7;
         g.beginPath();
-        g.rect(ox + 3, oy + 3.5, w, h);
-        g.fill({ color: pal.landShadow, alpha: this.theme === 'dark' ? 0.45 : 0.2 });
+        g.rect(ox + shOff, oy + shOff * 1.1, w, h);
+        g.fill({ color: pal.landShadow, alpha: this.theme === 'dark' ? 0.52 : 0.24 });
 
-        const roofTone = heightBoost > 0.8 ? pal.roofHigh : heightBoost > 0.6 ? pal.roofMid : pal.roofLow;
+        const roofTone = heightBoost > 0.8 ? pal.roofHigh : heightBoost > 0.56 ? pal.roofMid : pal.roofLow;
         g.beginPath();
         g.rect(ox, oy, w, h);
         g.fill({ color: roofTone, alpha: 0.94 });
         g.stroke({ width: 1.2, color: pal.roofStroke, alpha: 0.68 });
 
-        if (this.theme === 'dark' && rand() < heightBoost * 0.62) {
-          const litColor = rand() < 0.62 ? pal.windowWarm : pal.windowCool;
+        if (heightBoost > 0.74) {
+          // Stepped penthouse crown tier
+          const inset = 5;
           g.beginPath();
-          g.rect(ox + 3.5, oy + 3.5, 3.6, 3.6);
-          g.fill({ color: litColor, alpha: 0.6 + rand() * 0.32 });
-          if (heightBoost > 0.72 && rand() < 0.55) {
+          g.rect(ox + inset, oy + inset, Math.max(6, w - inset * 2), Math.max(6, h - inset * 2));
+          g.fill({ color: pal.roofStroke, alpha: 0.55 });
+        }
+
+        if (this.theme === 'dark' && rand() < heightBoost * 0.7) {
+          const litColor = rand() < 0.6 ? pal.windowWarm : pal.windowCool;
+          g.beginPath();
+          g.rect(ox + 3.5, oy + 3.5, 4, 4);
+          g.fill({ color: litColor, alpha: 0.62 + rand() * 0.32 });
+          if (heightBoost > 0.7 && rand() < 0.65) {
             g.beginPath();
-            g.rect(ox + w - 7, oy + h - 7, 3.2, 3.2);
-            g.fill({ color: litColor, alpha: 0.5 });
+            g.rect(ox + w - 7.5, oy + h - 7.5, 3.6, 3.6);
+            g.fill({ color: litColor, alpha: 0.52 });
           }
         }
       }
@@ -1417,8 +1679,16 @@ export class WorldStage {
         pair.count.destroy();
         pair.label.destroy();
         pair.orphanTag?.destroy();
+        pair.gatewayTag?.destroy();
       }
       this.stationBadges.clear();
+      for (const p of this.popups) {
+        p.text.destroy();
+      }
+      this.popups = [];
+      this.commuterParticles = [];
+      this.ripples = [];
+      this.lastVehicleBoardTick.clear();
       this.fitCamera(state.activeCityId, true);
     }
 
@@ -1633,6 +1903,19 @@ export class WorldStage {
       g.stroke({ width: 2.6, color: car.warm ? pal.carWarm : pal.carCool, alpha: 0.48, cap: 'round' });
     }
 
+    // Subtle density-weighted pedestrians (ambient living heatmap!)
+    if (this.zoom >= 0.3) {
+      const wAlpha = Math.max(0.28, Math.min(0.72, (this.zoom - 0.25) * 1.4));
+      for (const wk of this.ambientWalkers) {
+        const ang = this.animTime * wk.speed + wk.phase;
+        const px = wk.homeX + Math.cos(ang) * wk.radius;
+        const py = wk.homeY + Math.sin(ang * 0.9) * wk.radius * 0.72;
+        g.beginPath();
+        g.circle(px, py, 2.3);
+        g.fill({ color: wk.color, alpha: wAlpha });
+      }
+    }
+
     for (const boat of this.ambientBoats) {
       const pts = boat.path;
       const a = pts[boat.segIdx];
@@ -1753,8 +2036,8 @@ export class WorldStage {
         continue;
       }
 
-      if (line.mode === 'maglev') {
-        // Elevated Maglev viaduct: drop shadow + concrete piers + dual levitation guideway rails
+      if (line.mode === 'elevated') {
+        // Grade-separated Elevated / Express viaduct: cast shadow + concrete deck + twin accent rails + white express center strip + piers
         g.beginPath();
         g.moveTo(poly[0].x + 5, poly[0].y + 8);
         for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x + 5, poly[i].y + 8);
@@ -1765,7 +2048,6 @@ export class WorldStage {
         for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x, poly[i].y);
         g.stroke({ width: 13.5, color: this.theme === 'dark' ? 0x1e293b : 0xcbd5e1, alpha: 0.96 * alphaScale, cap: 'round', join: 'round' });
 
-        // Twin glowing levitation coils along deck edges
         for (const side of [-4.2, 4.2]) {
           g.beginPath();
           for (let i = 0; i < poly.length - 1; i++) {
@@ -1780,13 +2062,11 @@ export class WorldStage {
           g.stroke({ width: 2.5, color: col, alpha: 0.98 * alphaScale, cap: 'round' });
         }
 
-        // Crisp center magnetic power rail
         g.beginPath();
         g.moveTo(poly[0].x, poly[0].y);
         for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x, poly[i].y);
-        g.stroke({ width: 1.6, color: 0xffffff, alpha: 0.85 * alphaScale, cap: 'round', join: 'round' });
+        g.stroke({ width: 1.8, color: 0xffffff, alpha: 0.85 * alphaScale, cap: 'round', join: 'round' });
 
-        // Viaduct support piers
         for (let i = 0; i < poly.length - 1; i++) {
           const a = poly[i];
           const b = poly[i + 1];
@@ -1809,14 +2089,14 @@ export class WorldStage {
       g.beginPath();
       g.moveTo(poly[0].x, poly[0].y);
       for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x, poly[i].y);
-      g.stroke({ width: line.mode === 'hsr' ? 12 : 10.5, color: pal.lineCasing, alpha: 0.9 * alphaScale, cap: 'round', join: 'round' });
+      g.stroke({ width: 10.5, color: pal.lineCasing, alpha: 0.9 * alphaScale, cap: 'round', join: 'round' });
 
       // Solid vibrant corridor core
       g.beginPath();
       g.moveTo(poly[0].x, poly[0].y);
       for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x, poly[i].y);
       g.stroke({
-        width: line.mode === 'hsr' ? 8 : line.mode === 'rail' || line.mode === 'tram' || line.mode === 'metro' ? 6.8 : 5.8,
+        width: line.mode === 'tram' || line.mode === 'metro' ? 6.8 : 5.8,
         color: col,
         alpha: 0.98 * alphaScale,
         cap: 'round',
@@ -1838,21 +2118,16 @@ export class WorldStage {
           }
         }
         g.stroke({ width: 2.2, color: 0xffffff, alpha: 0.72 * alphaScale, cap: 'round' });
-      } else if (line.mode === 'hsr') {
-        g.beginPath();
-        g.moveTo(poly[0].x, poly[0].y);
-        for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x, poly[i].y);
-        g.stroke({ width: 2.1, color: 0xffffff, alpha: 0.82 * alphaScale, cap: 'round', join: 'round' });
-      } else if (line.mode === 'tram' || line.mode === 'rail') {
+      } else if (line.mode === 'tram') {
         g.beginPath();
         for (let i = 0; i < poly.length - 1; i++) {
           const a = poly[i];
           const b = poly[i + 1];
           const len = dist(a, b);
           if (len < 16) continue;
-          const nx = (-(b.y - a.y) / len) * (line.mode === 'rail' ? 6 : 5);
-          const ny = ((b.x - a.x) / len) * (line.mode === 'rail' ? 6 : 5);
-          const steps = Math.floor(len / (line.mode === 'rail' ? 20 : 24));
+          const nx = (-(b.y - a.y) / len) * 5;
+          const ny = ((b.x - a.x) / len) * 5;
+          const steps = Math.floor(len / 24);
           for (let s = 1; s < steps; s++) {
             const t = s / steps;
             const px = a.x + (b.x - a.x) * t;
@@ -1860,11 +2135,7 @@ export class WorldStage {
             g.moveTo(px - nx, py - ny).lineTo(px + nx, py + ny);
           }
         }
-        g.stroke({
-          width: line.mode === 'rail' ? 1.9 : 1.5,
-          color: line.mode === 'rail' ? 0xd1fae5 : 0xfff0cc,
-          alpha: 0.6 * alphaScale,
-        });
+        g.stroke({ width: 1.5, color: 0xfff0cc, alpha: 0.6 * alphaScale });
       }
     }
   }
@@ -2010,6 +2281,7 @@ export class WorldStage {
         pair.count.destroy();
         pair.label.destroy();
         pair.orphanTag?.destroy();
+        pair.gatewayTag?.destroy();
         this.stationBadges.delete(id);
       }
     }
@@ -2023,12 +2295,19 @@ export class WorldStage {
     pulse: number
   ): void {
     const pal = this.palette;
-    const r = st.isHub ? 34 : 26;
+    const isGw = Boolean(st.isInternationalGateway);
+    const gwLvl = city.gatewayLevel ?? 0;
+    const r = st.isHub ? 34 : isGw ? 32 : 26;
     const fillPct = st.isHub
       ? Math.min(1, city.hubQueue / Math.max(1, city.hubCapacity))
       : Math.min(1, st.queue / Math.max(1, st.capacity));
 
-    let ringColor = servingLines[0] ? hexToNum(servingLines[0].color) : 0x22d3ee;
+    const gold = this.theme === 'dark' ? 0xfbbf24 : 0xd97706;
+    let ringColor = isGw
+      ? gold
+      : servingLines[0]
+        ? hexToNum(servingLines[0].color)
+        : 0x22d3ee;
     if (st.alertLevel === 'congested') ringColor = 0xf59e0b;
     if (st.alertLevel === 'critical') ringColor = 0xfb7185;
     if (st.alertLevel === 'crisis') ringColor = 0xef4444;
@@ -2048,6 +2327,22 @@ export class WorldStage {
         g.lineTo(st.pos.x + Math.cos(ang) * (r + 20), st.pos.y + Math.sin(ang) * (r + 20));
       }
       g.stroke({ width: 2.8, color: pal.coreGlow, alpha: 0.85, cap: 'round' });
+    } else if (isGw) {
+      // Golden double-ring International Gateway aura & cardinal diamonds
+      g.beginPath();
+      g.circle(st.pos.x, st.pos.y, r + 24 + pulse * 7);
+      g.fill({ color: gold, alpha: gwLvl >= 1 ? 0.16 : 0.08 + pulse * 0.06 });
+      g.beginPath();
+      g.circle(st.pos.x, st.pos.y, r + 11);
+      g.stroke({ width: 3.0, color: gold, alpha: gwLvl >= 1 ? 0.95 : 0.65 });
+      for (let i = 0; i < 4; i++) {
+        const ang = (i * Math.PI) / 2 + Math.PI / 4;
+        const dx = st.pos.x + Math.cos(ang) * (r + 15);
+        const dy = st.pos.y + Math.sin(ang) * (r + 15);
+        g.beginPath();
+        g.poly([dx, dy - 4.5, dx + 4.5, dy, dx, dy + 4.5, dx - 4.5, dy], true);
+        g.fill(gold);
+      }
     } else if (st.crisisActive) {
       g.beginPath();
       g.circle(st.pos.x, st.pos.y, r + 40 + pulse * 14);
@@ -2078,12 +2373,12 @@ export class WorldStage {
       g.beginPath();
       g.circle(st.pos.x, st.pos.y, r);
       g.fill(pal.stationPlate);
-      g.stroke({ width: 4.5, color: pal.stationRingBg, alpha: 0.95 });
+      g.stroke({ width: 4.5, color: isGw ? gold : pal.stationRingBg, alpha: 0.95 });
 
       if (fillPct > 0.02) {
         const startAngle = -Math.PI * 0.5;
         drawArcPolyline(g, st.pos.x, st.pos.y, r, startAngle, startAngle + Math.PI * 2 * fillPct, 28);
-        g.stroke({ width: st.isHub ? 6.5 : 5.5, color: ringColor, alpha: 1, cap: 'round', join: 'round' });
+        g.stroke({ width: st.isHub || isGw ? 6.5 : 5.5, color: ringColor, alpha: 1, cap: 'round', join: 'round' });
       }
     }
 
@@ -2121,7 +2416,7 @@ export class WorldStage {
       const a = -Math.PI * 0.5 + (i / 10) * Math.PI * 2;
       g.beginPath();
       g.circle(st.pos.x + Math.cos(a) * (r + 11), st.pos.y + Math.sin(a) * (r + 11), 3.4);
-      g.fill(st.crisisActive ? 0xfb7185 : pal.windowCool);
+      g.fill(st.crisisActive ? 0xfb7185 : isGw ? gold : pal.windowCool);
     }
 
     let pair = this.stationBadges.get(st.id);
@@ -2130,7 +2425,7 @@ export class WorldStage {
         text: '0',
         style: new TextStyle({
           fontFamily: "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace",
-          fontSize: st.isHub ? 24 : 21,
+          fontSize: st.isHub || isGw ? 24 : 21,
           fontWeight: '800',
           fill: pal.stationCountFill,
         }),
@@ -2142,8 +2437,8 @@ export class WorldStage {
         style: new TextStyle({
           fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif",
           fontSize: 19,
-          fontWeight: st.isHub ? '800' : '700',
-          fill: st.isHub ? pal.stationLabelHub : pal.stationLabel,
+          fontWeight: st.isHub || isGw ? '800' : '700',
+          fill: st.isHub ? pal.stationLabelHub : isGw ? '#FBBF24' : pal.stationLabel,
           stroke: { color: pal.stationLabelStroke, width: 5 },
         }),
       });
@@ -2156,35 +2451,65 @@ export class WorldStage {
 
     const qVal = st.isHub ? Math.round(city.hubQueue) : Math.round(st.queue);
     pair.count.text = `${qVal}`;
-    pair.count.style.fontSize = qVal >= 1000 ? (st.isHub ? 17 : 15) : qVal >= 100 ? (st.isHub ? 20 : 17) : st.isHub ? 24 : 21;
+    pair.count.style.fontSize = qVal >= 1000 ? (st.isHub ? 17 : 15) : qVal >= 100 ? (st.isHub ? 20 : 17) : st.isHub || isGw ? 23 : 21;
     pair.count.style.fill = st.crisisActive ? '#EF4444' : pal.stationCountFill;
     pair.count.position.set(st.pos.x, st.pos.y);
 
     pair.label.text = st.name;
     pair.label.position.set(st.pos.x, st.pos.y + r + 14);
 
-    const isOrphan = !st.isHub && servingLines.length === 0;
-    if (isOrphan) {
-      if (!pair.orphanTag) {
+    if (isGw) {
+      if (!pair.gatewayTag) {
         const tag = new Text({
-          text: 'NO LINE',
+          text: gwLvl === 0 ? 'INTL LOCKED' : `INTL L${gwLvl}`,
           style: new TextStyle({
             fontFamily: "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace",
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: '900',
-            fill: '#F59E0B',
-            stroke: { color: pal.oceanHex, width: 4 },
+            fill: gwLvl === 0 ? '#FBBF24' : '#34D399',
+            stroke: { color: pal.oceanHex, width: 4.5 },
           }),
         });
         tag.anchor.set(0.5, 1);
         this.stationsLayer.addChild(tag);
-        pair.orphanTag = tag;
+        pair.gatewayTag = tag;
       }
-      pair.orphanTag.visible = true;
-      pair.orphanTag.alpha = 0.62 + pulse * 0.38;
-      pair.orphanTag.position.set(st.pos.x, st.pos.y - r - 9);
-    } else if (pair.orphanTag) {
-      pair.orphanTag.visible = false;
+      pair.gatewayTag.text =
+        gwLvl === 0
+          ? 'INTL LOCKED'
+          : servingLines.length === 0
+            ? `INTL L${gwLvl} · LINK`
+            : `INTL L${gwLvl}`;
+      pair.gatewayTag.style.fill = gwLvl === 0 ? '#FBBF24' : '#34D399';
+      pair.gatewayTag.visible = true;
+      pair.gatewayTag.alpha = 0.8 + pulse * 0.2;
+      pair.gatewayTag.position.set(st.pos.x, st.pos.y - r - 12);
+      if (pair.orphanTag) pair.orphanTag.visible = false;
+    } else {
+      if (pair.gatewayTag) pair.gatewayTag.visible = false;
+      const isOrphan = !st.isHub && servingLines.length === 0;
+      if (isOrphan) {
+        if (!pair.orphanTag) {
+          const tag = new Text({
+            text: 'NO LINE',
+            style: new TextStyle({
+              fontFamily: "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace",
+              fontSize: 13,
+              fontWeight: '900',
+              fill: '#F59E0B',
+              stroke: { color: pal.oceanHex, width: 4 },
+            }),
+          });
+          tag.anchor.set(0.5, 1);
+          this.stationsLayer.addChild(tag);
+          pair.orphanTag = tag;
+        }
+        pair.orphanTag.visible = true;
+        pair.orphanTag.alpha = 0.62 + pulse * 0.38;
+        pair.orphanTag.position.set(st.pos.x, st.pos.y - r - 9);
+      } else if (pair.orphanTag) {
+        pair.orphanTag.visible = false;
+      }
     }
   }
 
@@ -2231,51 +2556,53 @@ export class WorldStage {
       g.beginPath();
       g.circle(v.pos.x, v.pos.y, 4.2);
       g.fill(col);
-    } else if (v.mode === 'rail') {
-      for (const off of [-20, 0, 20]) {
+    } else if (v.mode === 'elevated') {
+      if (v.variantId === 'jr-l0-maglev') {
+        // Superconducting Maglev bullet with levitation glow
+        if (!v.brokenDown) {
+          g.beginPath();
+          g.poly([...xf(-30, -10), ...xf(32, -10), ...xf(38, 0), ...xf(32, 10), ...xf(-30, 10)], true);
+          g.fill({ color: col, alpha: 0.24 });
+          g.beginPath();
+          g.poly([...xf(28, 0), ...xf(64, -14), ...xf(64, 14)], true);
+          g.fill({ color: 0xf5d0fe, alpha: 0.22 });
+        }
         g.beginPath();
-        g.poly([...xf(off - 9, -7.8), ...xf(off + 9, -7.8), ...xf(off + 9, 7.8), ...xf(off - 9, 7.8)], true);
-        g.fill(v.brokenDown ? 0x3b151a : this.palette.vehicleBody);
-        g.stroke({ width: 2.6, color: v.brokenDown ? 0xef4444 : col });
+        g.poly([...xf(-26, -7.5), ...xf(18, -7.5), ...xf(33, 0), ...xf(18, 7.5), ...xf(-26, 7.5)], true);
+        g.fill(v.brokenDown ? 0x3b151a : 0xfaf5ff);
+        g.stroke({ width: 3, color: v.brokenDown ? 0xef4444 : col });
+        g.beginPath();
+        g.moveTo(...xf(-22, 0)).lineTo(...xf(23, 0));
+        g.stroke({ width: 3.6, color: col });
+        g.beginPath();
+        g.poly([...xf(12, -4.5), ...xf(24, -2.5), ...xf(24, 2.5), ...xf(12, 4.5)], true);
+        g.fill(0x0f172a);
+      } else if (v.variantId === 'shinkansen-n700s') {
+        // Aerodynamic white Shinkansen bullet
+        if (!v.brokenDown) {
+          g.beginPath();
+          g.poly([...xf(26, 0), ...xf(56, -13), ...xf(56, 13)], true);
+          g.fill({ color: 0xe0f2fe, alpha: 0.24 });
+        }
+        g.beginPath();
+        g.poly([...xf(-24, -7.5), ...xf(14, -7.5), ...xf(28, 0), ...xf(14, 7.5), ...xf(-24, 7.5)], true);
+        g.fill(v.brokenDown ? 0x3b151a : 0xf8fafc);
+        g.stroke({ width: 2.8, color: v.brokenDown ? 0xef4444 : col });
+        g.beginPath();
+        g.moveTo(...xf(-20, 0)).lineTo(...xf(18, 0));
+        g.stroke({ width: 3.2, color: col });
+      } else {
+        // Stadler FLIRT / KISS 3-car elevated regional EMU consist
+        for (const off of [-20, 0, 20]) {
+          g.beginPath();
+          g.poly([...xf(off - 9, -7.8), ...xf(off + 9, -7.8), ...xf(off + 9, 7.8), ...xf(off - 9, 7.8)], true);
+          g.fill(v.brokenDown ? 0x3b151a : this.palette.vehicleBody);
+          g.stroke({ width: 2.6, color: v.brokenDown ? 0xef4444 : col });
+        }
+        g.beginPath();
+        g.poly([...xf(12, -3.5), ...xf(26, -3.5), ...xf(26, 3.5), ...xf(12, 3.5)], true);
+        g.fill(col);
       }
-      g.beginPath();
-      g.poly([...xf(12, -3.5), ...xf(26, -3.5), ...xf(26, 3.5), ...xf(12, 3.5)], true);
-      g.fill(col);
-    } else if (v.mode === 'maglev') {
-      // Elevated Maglev skytrain: soft levitation glow + sleek twin-ended bullet fuselage
-      if (!v.brokenDown) {
-        g.beginPath();
-        g.poly([...xf(-30, -10), ...xf(32, -10), ...xf(38, 0), ...xf(32, 10), ...xf(-30, 10)], true);
-        g.fill({ color: col, alpha: 0.24 });
-        g.beginPath();
-        g.poly([...xf(28, 0), ...xf(64, -14), ...xf(64, 14)], true);
-        g.fill({ color: 0xf5d0fe, alpha: 0.22 });
-      }
-      g.beginPath();
-      g.poly([...xf(-26, -7.5), ...xf(18, -7.5), ...xf(33, 0), ...xf(18, 7.5), ...xf(-26, 7.5)], true);
-      g.fill(v.brokenDown ? 0x3b151a : 0xfaf5ff);
-      g.stroke({ width: 3, color: v.brokenDown ? 0xef4444 : col });
-      g.beginPath();
-      g.moveTo(...xf(-22, 0));
-      g.lineTo(...xf(23, 0));
-      g.stroke({ width: 3.6, color: col });
-      g.beginPath();
-      g.poly([...xf(12, -4.5), ...xf(24, -2.5), ...xf(24, 2.5), ...xf(12, 4.5)], true);
-      g.fill(0x0f172a);
-    } else if (v.mode === 'hsr') {
-      if (!v.brokenDown) {
-        g.beginPath();
-        g.poly([...xf(26, 0), ...xf(56, -13), ...xf(56, 13)], true);
-        g.fill({ color: 0xe0f2fe, alpha: 0.24 });
-      }
-      g.beginPath();
-      g.poly([...xf(-24, -7.5), ...xf(14, -7.5), ...xf(28, 0), ...xf(14, 7.5), ...xf(-24, 7.5)], true);
-      g.fill(v.brokenDown ? 0x3b151a : 0xf8fafc);
-      g.stroke({ width: 2.8, color: v.brokenDown ? 0xef4444 : col });
-      g.beginPath();
-      g.moveTo(...xf(-20, 0));
-      g.lineTo(...xf(18, 0));
-      g.stroke({ width: 3.2, color: col });
     } else if (v.mode === 'metro') {
       for (const off of [-15, 0, 15]) {
         g.beginPath();
@@ -2304,11 +2631,18 @@ export class WorldStage {
         g.poly([...xf(15, 0), ...xf(38, -10), ...xf(38, 10)], true);
         g.fill({ color: 0xfff4d6, alpha: 0.18 });
       }
-      const halfL = v.variantId === 'metrolink-artic' ? 16 : 12.5;
+      const isBiArtic = v.variantId === 'hess-lightram-25';
+      const isArtic = v.variantId === 'mercedes-citaro-g' || isBiArtic;
+      const halfL = isBiArtic ? 19 : isArtic ? 16 : 12.5;
       g.beginPath();
       g.poly([...xf(-halfL, -7.5), ...xf(halfL, -7.5), ...xf(halfL, 7.5), ...xf(-halfL, 7.5)], true);
       g.fill(v.brokenDown ? 0x3b151a : this.palette.vehicleBody);
       g.stroke({ width: 2.8, color: v.brokenDown ? 0xef4444 : col });
+      if (isArtic) {
+        g.beginPath();
+        g.moveTo(...xf(0, -6.5)).lineTo(...xf(0, 6.5));
+        g.stroke({ width: 2.2, color: 0x334155 });
+      }
 
       const fillLen = Math.max(4, (halfL * 2 - 6) * loadPct);
       g.beginPath();

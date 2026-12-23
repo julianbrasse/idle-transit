@@ -12,85 +12,87 @@ export function CityMiniMap({
   preserveAspectRatio = 'xMidYMid slice',
 }: CityMiniMapProps) {
   if (cityId === 'vespera-bay') {
+    // 3600x2600 Coastal Estuary + Harbor Island + SE Airport Peninsula
     return (
       <svg viewBox="0 0 240 120" preserveAspectRatio={preserveAspectRatio} className={className} aria-hidden="true">
         <rect width="240" height="120" fill="#060D17" />
-        <path d="M0 0 H116 C126 24 114 48 122 68 C118 82 95 85 78 96 C55 108 26 112 0 120 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
-        <path d="M104 86 C120 78 144 82 149 94 C149 108 130 115 110 110 C98 104 97 92 104 86 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
-        <path d="M158 0 H240 V120 H188 C176 102 162 82 164 62 C156 42 162 20 158 0 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.5" />
-        <line x1="118" y1="38" x2="160" y2="38" stroke="#577CA8" strokeWidth="3.5" />
-        <line x1="106" y1="74" x2="115" y2="86" stroke="#577CA8" strokeWidth="3" />
-        <line x1="147" y1="95" x2="173" y2="90" stroke="#577CA8" strokeWidth="3" />
-        <circle cx="129" cy="18" r="2.2" fill="#10B981" />
-        <circle cx="133" cy="64" r="2.2" fill="#EF4444" />
-        <path d="M49 78 L86 55 L86 24" fill="none" stroke="#22D3EE" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx="86" cy="55" r="5" fill="#0B131F" stroke="#22D3EE" strokeWidth="2.5" />
-        <circle cx="49" cy="78" r="3.5" fill="#0B131F" stroke="#22D3EE" strokeWidth="2" />
-        <circle cx="86" cy="24" r="3.5" fill="#0B131F" stroke="#22D3EE" strokeWidth="2" />
+        {/* West Peninsula */}
+        <path d="M0 0 H108 C113 24 105 46 110 66 C103 82 78 96 42 110 L0 120 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.4" />
+        {/* East Highlands */}
+        <path d="M135 0 H240 V82 L190 74 C166 68 144 60 135 42 C131 24 137 12 135 0 Z" fill="#132234" stroke="#2D4F78" strokeWidth="1.4" />
+        {/* Harbor Island */}
+        <path d="M88 78 C102 69 128 69 144 79 C148 92 134 106 108 106 C88 104 82 90 88 78 Z" fill="#15283E" stroke="#365E8A" strokeWidth="1.4" />
+        {/* SE Airport Peninsula */}
+        <path d="M162 84 H224 L234 98 L228 114 H164 L156 100 Z" fill="#172A40" stroke="#365E8A" strokeWidth="1.4" />
+        {/* Runways */}
+        <line x1="170" y1="101" x2="220" y2="101" stroke="#64748B" strokeWidth="2.5" strokeDasharray="4 2" />
+        {/* 6 bridges */}
+        <line x1="104" y1="26" x2="137" y2="26" stroke="#577CA8" strokeWidth="2.6" />
+        <line x1="106" y1="46" x2="141" y2="46" stroke="#577CA8" strokeWidth="2.6" />
+        <line x1="85" y1="77" x2="96" y2="81" stroke="#577CA8" strokeWidth="2.2" />
+        <line x1="142" y1="87" x2="164" y2="91" stroke="#577CA8" strokeWidth="2.4" />
+        <line x1="147" y1="58" x2="135" y2="74" stroke="#577CA8" strokeWidth="2.2" />
+        <line x1="192" y1="70" x2="192" y2="84" stroke="#577CA8" strokeWidth="2.6" />
+        {/* Diagonal Boulevard + Main route */}
+        <path d="M49 68 L81 48 L58 29" fill="none" stroke="#22D3EE" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="81" cy="48" r="4.5" fill="#0B131F" stroke="#22D3EE" strokeWidth="2.2" />
+        <circle cx="196" cy="101" r="3.4" fill="#FBBF24" stroke="#060D17" strokeWidth="1.2" />
       </svg>
     );
   }
   if (cityId === 'montclair-basin') {
-    // Swiss Alpine Horseshoe Glacial Lake opening east + Chapel Islet
+    // 3600x2600 Swiss Alpine Horseshoe Lake + Chapel & Glacier Islets + NE Euro-Rail
     return (
       <svg viewBox="0 0 240 120" preserveAspectRatio={preserveAspectRatio} className={className} aria-hidden="true">
         <rect width="240" height="120" fill="#08192A" />
-        {/* Glacial lake shimmer */}
-        <ellipse cx="188" cy="61" rx="76" ry="30" fill="#0F3352" opacity="0.7" />
-        {/* C-shaped Alpine Mainland */}
+        <ellipse cx="182" cy="60" rx="78" ry="34" fill="#0F3352" opacity="0.65" />
         <path
-          d="M0 0 H240 V38 L188 35 C140 34 102 38 82 52 C74 58 74 66 84 74 C106 84 148 85 194 86 L240 87 V120 H0 Z"
+          d="M0 0 H240 V34 L188 29 C144 28 102 32 82 46 C70 54 70 68 84 76 C106 86 150 86 196 87 L240 89 V120 H0 Z"
           fill="#1B2836"
           stroke="#54738C"
-          strokeWidth="1.5"
+          strokeWidth="1.4"
         />
-        {/* Contour ridges */}
-        <path d="M6 12 H78 C84 22 44 26 8 28 Z" fill="#25384B" stroke="#4C6E8A" strokeWidth="0.9" opacity="0.8" />
-        <path d="M160 8 H234 V22 C196 24 166 18 160 8 Z" fill="#25384B" stroke="#4C6E8A" strokeWidth="0.9" opacity="0.8" />
         {/* Chapel Islet */}
-        <path d="M150 57 C158 51 180 51 189 58 C191 65 182 72 166 72 C154 71 148 64 150 57 Z" fill="#1B2836" stroke="#54738C" strokeWidth="1.5" />
-        {/* Lake bridges */}
-        <line x1="114" y1="39" x2="114" y2="82" stroke="#86AECF" strokeWidth="2.8" />
-        <line x1="170" y1="34" x2="170" y2="54" stroke="#86AECF" strokeWidth="2.8" />
-        <line x1="170" y1="71" x2="170" y2="86" stroke="#86AECF" strokeWidth="2.8" />
-        <line x1="208" y1="34" x2="208" y2="87" stroke="#86AECF" strokeWidth="2.8" />
-        {/* Cable ridge + main line */}
-        <path d="M56 16 L170 16" fill="none" stroke="#C084FC" strokeWidth="2.2" strokeDasharray="4 3" />
-        <path d="M114 25 L114 60 L56 60 L114 96" fill="none" stroke="#38BDF8" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx="56" cy="60" r="5" fill="#0A141F" stroke="#38BDF8" strokeWidth="2.5" />
-        <circle cx="114" cy="25" r="3" fill="#0A141F" stroke="#38BDF8" strokeWidth="2" />
-        <circle cx="114" cy="96" r="3" fill="#0A141F" stroke="#38BDF8" strokeWidth="2" />
-        <circle cx="170" cy="62" r="2.8" fill="#0A141F" stroke="#38BDF8" strokeWidth="1.8" />
+        <path d="M128 50 C140 44 162 44 170 53 C172 63 160 70 142 70 C128 68 124 58 128 50 Z" fill="#1E3042" stroke="#5E85A3" strokeWidth="1.3" />
+        {/* Glacier Point Islet */}
+        <path d="M192 50 C204 44 222 47 227 57 C226 67 212 72 198 69 C189 65 187 56 192 50 Z" fill="#1E3042" stroke="#5E85A3" strokeWidth="1.3" />
+        {/* 5 lake crossings */}
+        <line x1="112" y1="32" x2="112" y2="82" stroke="#86AECF" strokeWidth="2.6" />
+        <line x1="149" y1="28" x2="149" y2="48" stroke="#86AECF" strokeWidth="2.2" />
+        <line x1="149" y1="68" x2="149" y2="86" stroke="#86AECF" strokeWidth="2.2" />
+        <line x1="209" y1="29" x2="209" y2="49" stroke="#86AECF" strokeWidth="2.3" />
+        <line x1="209" y1="68" x2="209" y2="87" stroke="#86AECF" strokeWidth="2.3" />
+        {/* Cable + Bus */}
+        <path d="M32 12 L176 12" fill="none" stroke="#38BDF8" strokeWidth="2" strokeDasharray="4 3" />
+        <path d="M112 18 L57 59 L112 101" fill="none" stroke="#22D3EE" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="57" cy="59" r="4.5" fill="#0A141F" stroke="#38BDF8" strokeWidth="2.2" />
+        <circle cx="221" cy="11" r="3.4" fill="#FBBF24" stroke="#08192A" strokeWidth="1.2" />
       </svg>
     );
   }
-  // Aurelia Crossing — Warm Venetian Diagonal S-Curve + Twin Islands
+  // Aurelia Crossing — 3600x2600 3-island Diagonal Lagoon + Cruise Port
   return (
     <svg viewBox="0 0 240 120" preserveAspectRatio={preserveAspectRatio} className={className} aria-hidden="true">
       <rect width="240" height="120" fill="#071A21" />
-      {/* Lagoon shallow bands */}
-      <path d="M36 0 C54 34 86 48 134 62 C180 76 212 96 240 112" fill="none" stroke="#0E3B42" strokeWidth="36" />
-      {/* NE Mainland */}
-      <path d="M46 0 H240 V98 C206 82 178 62 152 46 C126 36 94 32 70 22 C56 14 50 6 46 0 Z" fill="#2A211D" stroke="#6F5847" strokeWidth="1.5" />
-      {/* SW Mainland */}
-      <path d="M0 0 H14 C22 26 38 48 58 66 C80 82 114 90 158 96 C192 100 220 110 236 120 H0 Z" fill="#2A211D" stroke="#6F5847" strokeWidth="1.5" />
-      {/* Historic Old Island */}
-      <path d="M68 48 C82 37 110 38 124 50 C123 64 108 70 92 69 C76 66 66 57 68 48 Z" fill="#322621" stroke="#8C6E57" strokeWidth="1.5" />
-      {/* Diamond Delta Island */}
-      <path d="M142 66 C158 56 180 58 189 72 C186 85 166 89 148 83 C138 78 137 70 142 66 Z" fill="#322621" stroke="#8C6E57" strokeWidth="1.5" />
-      {/* 7 bridges */}
-      <line x1="79" y1="26" x2="94" y2="41" stroke="#A6886D" strokeWidth="2.5" />
-      <line x1="46" y1="53" x2="70" y2="53" stroke="#A6886D" strokeWidth="2.5" />
-      <line x1="94" y1="67" x2="94" y2="85" stroke="#A6886D" strokeWidth="2.5" />
-      <line x1="119" y1="60" x2="144" y2="67" stroke="#A6886D" strokeWidth="2.5" />
-      <line x1="166" y1="50" x2="166" y2="62" stroke="#A6886D" strokeWidth="2.5" />
-      <line x1="166" y1="82" x2="166" y2="95" stroke="#A6886D" strokeWidth="2.5" />
-      <line x1="208" y1="68" x2="208" y2="104" stroke="#A6886D" strokeWidth="2.5" />
-      {/* Amber route across twin islands */}
-      <path d="M122 22 L94 53 L46 70 L166 71" fill="none" stroke="#F59E0B" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="94" cy="53" r="5" fill="#140F0D" stroke="#FBBF24" strokeWidth="2.5" />
-      <circle cx="122" cy="22" r="3" fill="#140F0D" stroke="#F59E0B" strokeWidth="2" />
-      <circle cx="166" cy="71" r="3" fill="#140F0D" stroke="#F59E0B" strokeWidth="2" />
+      <path d="M32 0 C64 38 118 58 240 104" fill="none" stroke="#0E3B42" strokeWidth="38" />
+      <path d="M46 0 H240 V94 C204 78 176 58 148 44 C122 33 90 28 68 18 Z" fill="#2A211D" stroke="#6F5847" strokeWidth="1.4" />
+      <path d="M0 0 H16 C22 24 38 48 58 66 C80 82 114 90 158 96 C192 100 220 110 238 120 H0 Z" fill="#2A211D" stroke="#6F5847" strokeWidth="1.4" />
+      {/* 3 islands */}
+      <path d="M64 44 C78 35 104 36 116 48 C114 60 98 66 82 64 C68 60 60 52 64 44 Z" fill="#322621" stroke="#8C6E57" strokeWidth="1.3" />
+      <path d="M128 56 C144 48 166 50 174 63 C172 74 152 78 136 73 C126 68 124 61 128 56 Z" fill="#322621" stroke="#8C6E57" strokeWidth="1.3" />
+      <path d="M184 72 C198 66 216 70 220 82 C216 92 198 94 186 88 C178 83 178 76 184 72 Z" fill="#322621" stroke="#8C6E57" strokeWidth="1.3" />
+      {/* Bridges */}
+      <line x1="69" y1="20" x2="83" y2="37" stroke="#A6886D" strokeWidth="2.2" />
+      <line x1="44" y1="50" x2="64" y2="50" stroke="#A6886D" strokeWidth="2.2" />
+      <line x1="89" y1="62" x2="89" y2="84" stroke="#A6886D" strokeWidth="2.2" />
+      <line x1="113" y1="55" x2="128" y2="61" stroke="#A6886D" strokeWidth="2.2" />
+      <line x1="152" y1="44" x2="152" y2="52" stroke="#A6886D" strokeWidth="2.2" />
+      <line x1="152" y1="75" x2="152" y2="100" stroke="#A6886D" strokeWidth="2.2" />
+      <line x1="203" y1="80" x2="203" y2="104" stroke="#A6886D" strokeWidth="2.2" />
+      {/* Amber route + Cruise Port marker */}
+      <path d="M112 20 L89 50 L42 85" fill="none" stroke="#F59E0B" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="89" cy="50" r="4.5" fill="#140F0D" stroke="#FBBF24" strokeWidth="2.2" />
+      <circle cx="117" cy="103" r="3.4" fill="#FBBF24" stroke="#140F0D" strokeWidth="1.2" />
     </svg>
   );
 }

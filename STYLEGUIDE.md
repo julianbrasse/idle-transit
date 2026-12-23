@@ -79,8 +79,11 @@ Every visual element serves immediate gameplay readability:
 - **Interactive Living World (~55–60%):** Full-bleed PixiJS v8 canvas with subtle floating zoom/recenter cluster & station inspector toast.
 - **Command Console (~40%):**
   1. Three side-by-side bottleneck cards (`Concourses` | `Fleet` | `Hub`) with live `riders/min`, automatic `BOTTLENECK` badge, and 1-tap upgrade button.
-  2. Full-width tactile **Hold-to-Dispatch Surge** bar.
-  3. Five-button compact action dock (`Place`, `Lines`, `Dispatch`, `Cities`, `Company`).
+  2. Full-width tactile **Hold to Boost** bar.
+  3. Six-button compact action dock (`Place`, `Lines`, `R&D`, `Goals`, `Crew`, `Cities`) — keeping 11px labels on a crisp single row at `390px`.
+  4. Top bar includes clickable **BP** Research pill (`#top-bp-btn`) and compact `Population / Tourism` metrics inside Company HQ, Cities, and Gateway Station Inspector.
+  5. **International Gateways** render with golden double rings, cardinal diamonds, and `INTL LOCKED` / `INTL L1–L5` tags over custom Airport, Cruise Port, or Euro-Rail vector footprints.
+  6. **Collapsible Lines Modal** uses mode filter chips, compact accordion cards, 4 line upgrades (`Signals`, `Cabin`, `Board`, `Depot`), and 1-tap `Map ↔ Details` switching.
 
 ### 4.2 Auto-Expand Placement Mode
 When placing a station, the bottom Command Console gracefully compresses into a compact confirmation/cancel tray (`~15%`), expanding the live map to **`~85%`** for effortless magnetic street snapping and catchment inspection.

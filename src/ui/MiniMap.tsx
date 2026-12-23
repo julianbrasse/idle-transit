@@ -50,17 +50,47 @@ export function MiniMap({ city, viewport, onPanTo }: MiniMapProps) {
             />
           );
         })}
-        {city.stations.map((st) => (
-          <circle
-            key={st.id}
-            cx={st.pos.x}
-            cy={st.pos.y}
-            r={st.isHub ? 52 : st.crisisActive ? 48 : 34}
-            fill={st.crisisActive ? '#EF4444' : st.isHub ? '#FFFFFF' : 'var(--text-primary)'}
+        {def.landmarks.map((lm) => (
+          <polygon
+            key={lm.id}
+            points={`${lm.pos.x},${lm.pos.y - 42} ${lm.pos.x + 42},${lm.pos.y} ${lm.pos.x},${lm.pos.y + 42} ${lm.pos.x - 42},${lm.pos.y}`}
+            fill="rgba(56, 189, 248, 0.55)"
             stroke="var(--bg-ocean)"
-            strokeWidth="14"
+            strokeWidth="10"
           />
         ))}
+        {city.stations.map((st) =>
+          st.isInternationalGateway ? (
+            <g key={st.id}>
+              <circle
+                cx={st.pos.x}
+                cy={st.pos.y}
+                r={76}
+                fill="rgba(251, 191, 36, 0.25)"
+                stroke="#FBBF24"
+                strokeWidth="22"
+              />
+              <circle
+                cx={st.pos.x}
+                cy={st.pos.y}
+                r={36}
+                fill="#FBBF24"
+                stroke="var(--bg-ocean)"
+                strokeWidth="12"
+              />
+            </g>
+          ) : (
+            <circle
+              key={st.id}
+              cx={st.pos.x}
+              cy={st.pos.y}
+              r={st.isHub ? 62 : st.crisisActive ? 54 : 38}
+              fill={st.crisisActive ? '#EF4444' : st.isHub ? '#FFFFFF' : 'var(--text-primary)'}
+              stroke="var(--bg-ocean)"
+              strokeWidth="14"
+            />
+          )
+        )}
         <rect
           x={Math.max(0, viewport.x)}
           y={Math.max(0, viewport.y)}

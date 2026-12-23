@@ -13,7 +13,9 @@ import {
   IconMove,
   IconPlus,
   IconRecenter,
+  IconResearch,
   IconReset,
+  IconSliders,
   IconStation,
   IconUsers,
   IconWarning,
@@ -22,6 +24,7 @@ import {
 
 interface CommandConsoleProps {
   city: CityState;
+  blueprints: number;
   placementMode: boolean;
   placementLineId?: string;
   relocatingStationName: string | null;
@@ -41,7 +44,9 @@ interface CommandConsoleProps {
   onResetRouteWaypoints: () => void;
   onToggleLoop: () => void;
   onAddStopOnEditedLine: () => void;
+  onOpenLineDetails: (lineId: string) => void;
   onOpenLines: () => void;
+  onOpenResearch: () => void;
   onOpenContracts: () => void;
   onOpenDispatchers: () => void;
   onOpenCities: () => void;
@@ -49,6 +54,7 @@ interface CommandConsoleProps {
 
 export function CommandConsole({
   city,
+  blueprints,
   placementMode,
   placementLineId,
   relocatingStationName,
@@ -68,7 +74,9 @@ export function CommandConsole({
   onResetRouteWaypoints,
   onToggleLoop,
   onAddStopOnEditedLine,
+  onOpenLineDetails,
   onOpenLines,
+  onOpenResearch,
   onOpenContracts,
   onOpenDispatchers,
   onOpenCities,
@@ -112,6 +120,16 @@ export function CommandConsole({
           </div>
 
           <div className="placement-actions">
+            <button
+              id="route-edit-details-btn"
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => onOpenLineDetails(routeEditLine.id)}
+              title="Open line upgrades, fleet & fare details"
+            >
+              <IconSliders size={14} />
+              Details
+            </button>
             <button
               id="route-edit-loop-btn"
               type="button"
@@ -254,7 +272,7 @@ export function CommandConsole({
             <span className="section-label">How Placement Works</span>
             <div>Warm glowing heat zones highlight uncovered high-demand districts.</div>
             <div>Pick a target line chip above, then click anywhere on solid land to lock the pin.</div>
-            <div>Bus/Tram magnetically snap near roads; Ferry snaps to harbor shorelines; Cable/Rail/HSR span directly.</div>
+            <div>Bus/Tram magnetically snap near roads; Ferry snaps to harbor shorelines; Cable/Elevated span directly.</div>
           </div>
         </div>
       </section>
@@ -415,7 +433,7 @@ export function CommandConsole({
           className="dock-btn primary"
           onClick={onEnterPlacement}
         >
-          <IconStation size={18} strokeWidth={2.2} />
+          <IconStation size={17} strokeWidth={2.2} />
           <span>Place</span>
         </button>
         <button
@@ -425,8 +443,22 @@ export function CommandConsole({
           onClick={onOpenLines}
         >
           <span className="dock-badge">{totalVehicles}</span>
-          <IconLines size={18} strokeWidth={2.1} />
+          <IconLines size={17} strokeWidth={2.1} />
           <span>Lines</span>
+        </button>
+        <button
+          id="dock-research-btn"
+          type="button"
+          className="dock-btn"
+          onClick={onOpenResearch}
+        >
+          {blueprints > 0 && (
+            <span className="dock-badge" style={{ background: 'var(--signal-cyan)', color: '#031A26' }}>
+              {blueprints}
+            </span>
+          )}
+          <IconResearch size={17} strokeWidth={2.1} />
+          <span>R&amp;D</span>
         </button>
         <button
           id="dock-contracts-btn"
@@ -437,7 +469,7 @@ export function CommandConsole({
           {readyContractsCount > 0 && (
             <span className="dock-badge gold">{readyContractsCount}</span>
           )}
-          <IconContracts size={18} strokeWidth={2.1} />
+          <IconContracts size={17} strokeWidth={2.1} />
           <span>Goals</span>
         </button>
         <button
@@ -451,7 +483,7 @@ export function CommandConsole({
               {readyDispatcherCount}
             </span>
           )}
-          <IconUsers size={18} strokeWidth={2.1} />
+          <IconUsers size={17} strokeWidth={2.1} />
           <span>Crew</span>
         </button>
         <button
@@ -460,7 +492,7 @@ export function CommandConsole({
           className="dock-btn"
           onClick={onOpenCities}
         >
-          <IconCity size={18} strokeWidth={2.1} />
+          <IconCity size={17} strokeWidth={2.1} />
           <span>Cities</span>
         </button>
       </nav>

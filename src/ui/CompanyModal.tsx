@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ACHIEVEMENTS, MASTERPLAN_UPGRADES, getMasterplanCost } from '../sim/catalog';
+import { ACHIEVEMENTS, MASTERPLAN_UPGRADES } from '../sim/catalog';
 import { getCityDef } from '../sim/cities';
 import {
   canPrestigeCity,
@@ -9,7 +9,7 @@ import {
   getPrestigeBlueprintReward,
 } from '../sim/engine';
 import { parseGameState, serializeGameState } from '../sim/storage';
-import type { GameState, MasterplanUpgradeId } from '../sim/types';
+import type { GameState } from '../sim/types';
 import {
   IconAnalytics,
   IconClose,
@@ -27,7 +27,7 @@ import {
 interface CompanyModalProps {
   state: GameState;
   onClose: () => void;
-  onBuyMasterplan: (id: MasterplanUpgradeId) => void;
+  onOpenResearch: () => void;
   onTriggerPrestige: () => void;
   onToggleTheme: () => void;
   onImportSave: (imported: GameState) => void;
@@ -56,7 +56,7 @@ function Sparkline({ values, color }: { values: number[]; color: string }) {
 export function CompanyModal({
   state,
   onClose,
-  onBuyMasterplan,
+  onOpenResearch,
   onTriggerPrestige,
   onToggleTheme,
   onImportSave,
@@ -78,7 +78,12 @@ export function CompanyModal({
   const topLineEntry = Object.entries(city.analytics?.lineEarnings ?? {}).sort((a, b) => b[1] - a[1])[0];
   const topLine = topLineEntry ? city.lines.find((l) => l.id === topLineEntry[0]) : city.lines[0];
   const prestigeReady = canPrestigeCity(city);
-  const prestigeBp = getPrestigeBlueprintReward(city);
+  const prestigeBp = getPrestigeBlueprintReward(city, company);
+  const totalRanks = MASTERPLAN_UPGRADES.reduce(
+    (s, d) => s + (company.masterplanRanks[d.id] ?? 0),
+    0
+  );
+  const maxRanks = MASTERPLAN_UPGRADES.reduce((s, d) => s + d.maxRank, 0);
 
   const handleExportFile = () => {
     const json = serializeGameState(state);
@@ -150,7 +155,7 @@ export function CompanyModal({
         className="modal-sheet"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
-        aria-label="Company HQ and Masterplan Research"
+        aria-label="Company HQ and Analytics"
       >
         <div className="modal-header">
           <div className="modal-title">
@@ -232,6 +237,18 @@ export function CompanyModal({
             />
             <div className="analytics-grid">
               <div className="analytics-cell">
+                <span className="stat-name">Population</span>
+                <span className="mono" style={{ fontWeight: 800, color: 'var(--text-primary)' }}>
+                  {Math.round(city.population ?? 120000).toLocaleString()}
+                </span>
+              </div>
+              <div className="analytics-cell">
+                <span className="stat-name">Tourism Index</span>
+                <span className="mono" style={{ fontWeight: 800, color: 'var(--signal-gold)' }}>
+                  {Math.round(city.tourismIndex ?? 25)}% · GW L{city.gatewayLevel ?? 0}
+                </span>
+              </div>
+              <div className="analytics-cell">
                 <span className="stat-name">Interchange Bonus</span>
                 <span className="mono" style={{ fontWeight: 800, color: 'var(--signal-emerald)' }}>
                   +{city.telemetry.interchangeBonusPct ?? 0}%
@@ -258,6 +275,29 @@ export function CompanyModal({
             </div>
           </div>
 
+          {/* Research Tree Shortcut Card */}
+          <div className="panel-block" style={{ borderColor: 'rgba(34, 211, 238, 0.35)' }}>
+            <div className="panel-row">
+              <div style={{ minWidth: 0 }}>
+                <div className="section-label" style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--signal-cyan)' }}>
+                  <IconResearch size={14} />
+                  R&amp;D Tree &amp; Real-World Fleet
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                  {totalRanks}/{maxRanks} Masterplan ranks · {(company.unlockedVariantIds ?? []).length}/24 vehicle models unlocked
+                </div>
+              </div>
+              <button
+                id="company-open-research-btn"
+                type="button"
+                className="btn-primary btn-sm"
+                onClick={onOpenResearch}
+              >
+                Open R&amp;D
+              </button>
+            </div>
+          </div>
+
           {/* Optional Civic Charter Expansion (Prestige) */}
           <div className="panel-block" id="hq-prestige-panel" style={{ borderColor: prestigeReady ? 'var(--signal-gold)' : 'var(--border-steel)' }}>
             <div className="panel-row">
@@ -270,11 +310,11 @@ export function CompanyModal({
               </span>
             </div>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              Reset only {cityDef.name} to advance to Tier {(city.charterTier ?? 0) + 1} (+25% permanent fares here). Keeps all other cities, Blueprints, Research, and Achievements.
+              Reset only {cityDef.name} to advance to Tier {(city.charterTier ?? 0) + 1} (+25% permanent fares here). Keeps all other cities, unlocked models, Blueprints, Research, Gateway unlock, and Achievements.
             </div>
             {!confirmPrestige ? (
               <button
-                id="prestige-start-btn"
+                id="company-prestige-start-btn"
                 type="button"
                 className={prestigeReady ? 'btn-amber btn-sm' : 'btn-secondary btn-sm'}
                 disabled={!prestigeReady}
@@ -287,7 +327,7 @@ export function CompanyModal({
             ) : (
               <div style={{ display: 'flex', gap: 8 }}>
                 <button
-                  id="prestige-confirm-btn"
+                  id="company-prestige-confirm-btn"
                   type="button"
                   className="btn-amber btn-sm"
                   style={{ flex: 1 }}
@@ -307,55 +347,6 @@ export function CompanyModal({
                 </button>
               </div>
             )}
-          </div>
-
-          {/* Spendable Masterplan Research Tree */}
-          <div className="panel-block">
-            <div className="section-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <IconResearch size={14} />
-              Masterplan Research (Permanent Across All Cities)
-            </div>
-            {MASTERPLAN_UPGRADES.map((def) => {
-              const rank = company.masterplanRanks[def.id] ?? 0;
-              const maxed = rank >= def.maxRank;
-              const cost = getMasterplanCost(def, rank);
-              const canBuy = !maxed && company.blueprints >= cost;
-              return (
-                <div
-                  key={def.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    padding: '7px 0',
-                    borderBottom: '1px solid var(--border-steel)',
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 800, fontSize: 13 }}>
-                      {def.name}{' '}
-                      <span className="mono" style={{ fontSize: 12, color: 'var(--signal-cyan)' }}>
-                        R{rank}/{def.maxRank}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                      {def.perRankLabel} · {def.description}
-                    </div>
-                  </div>
-                  <button
-                    id={`mp-buy-${def.id}`}
-                    type="button"
-                    className={canBuy ? 'btn-amber btn-sm' : 'btn-secondary btn-sm'}
-                    style={{ flex: '0 0 auto' }}
-                    disabled={!canBuy}
-                    onClick={() => onBuyMasterplan(def.id)}
-                  >
-                    {maxed ? 'MAX' : `${cost} BP`}
-                  </button>
-                </div>
-              );
-            })}
           </div>
 
           <div className="panel-block">

@@ -336,19 +336,11 @@ export function buildCorridorPath(
       if (wp) rawPoints.push({ ...wp });
       rawPoints.push({ ...b });
     }
-  } else if (mode === 'rail' || mode === 'hsr' || mode === 'maglev') {
+  } else if (mode === 'elevated') {
     rawPoints.push({ ...stops[0] });
     for (let i = 0; i < legCount; i++) {
       const b = stops[(i + 1) % stops.length];
-      rawPoints.push(
-        ...buildCurvedWaterArc(
-          stops[i],
-          b,
-          segmentWaypoints[i],
-          mode === 'maglev' ? 0.06 : mode === 'hsr' ? 0.08 : 0.05,
-          mode === 'maglev' ? 42 : mode === 'hsr' ? 48 : 26
-        )
-      );
+      rawPoints.push(...buildCurvedWaterArc(stops[i], b, segmentWaypoints[i], 0.06, 40));
       rawPoints.push({ ...b });
     }
   } else if (mode === 'metro') {
@@ -545,8 +537,9 @@ export function samplePolyline(
 export function computeEffectiveDemand(
   pos: Vec2,
   baseDemandPerMin: number,
-  otherStations: Array<{ pos: Vec2; isHub: boolean }>
-): { effectiveDemandPerMin: number; overlapCount: number } {
+  otherStations: Array<{ pos: Vec2; isHub: boolean }>,
+  cityDef?: CityDef
+): { effectiveDemandPerMin: number; overlapCount: number; landmarkBonusPct: number } {
   let overlapWeight = 1;
   let overlapCount = 0;
   for (const s of otherStations) {
@@ -557,9 +550,21 @@ export function computeEffectiveDemand(
       overlapWeight += (s.isHub ? 0.4 : 0.65) * factor;
     }
   }
+  let lmMult = 1;
+  if (cityDef?.landmarks) {
+    for (const lm of cityDef.landmarks) {
+      if (dist(pos, lm.pos) <= lm.radius) {
+        lmMult += lm.demandBonus;
+      }
+    }
+  }
   return {
-    effectiveDemandPerMin: Math.max(5, Math.round((baseDemandPerMin / overlapWeight) * 10) / 10),
+    effectiveDemandPerMin: Math.max(
+      4,
+      Math.round(((baseDemandPerMin * lmMult) / overlapWeight) * 10) / 10
+    ),
     overlapCount,
+    landmarkBonusPct: Math.round((lmMult - 1) * 100),
   };
 }
 
@@ -592,29 +597,30 @@ export function evaluateStationPlacement(
   if (mode === 'ferry') {
     const sh = snapToShoreline(cityDef, { x: worldX, y: worldY });
     snappedPos = sh.pos;
-    onValidSurface = sh.snapDist < 170;
-  } else if (mode === 'metro' || mode === 'hsr') {
+    onValidSurface = sh.snapDist < 190;
+  } else if (mode === 'metro' || mode === 'elevated') {
     const clamped = clampToPlayBounds(cityDef, { x: worldX, y: worldY });
     snappedPos = { x: Math.round(clamped.x), y: Math.round(clamped.y) };
     onValidSurface = findLandPolygonIndex(cityDef, snappedPos) !== -1;
-  } else if (mode === 'cable' || mode === 'rail') {
-    const sn = snapToRoadNetwork(cityDef, { x: worldX, y: worldY }, 38);
+  } else if (mode === 'cable') {
+    const sn = snapToRoadNetwork(cityDef, { x: worldX, y: worldY }, 40);
     snappedPos = sn.pos;
     onValidSurface = findLandPolygonIndex(cityDef, snappedPos) !== -1;
   } else {
-    // Allow building ANYWHERE on solid land across the huge map; snap magnetically when near a road!
-    const sn = snapToRoadNetwork(cityDef, { x: worldX, y: worldY }, 56);
+    // Allow building ANYWHERE on solid land across the huge 3600x2600 map; snap magnetically when near a road!
+    const sn = snapToRoadNetwork(cityDef, { x: worldX, y: worldY }, 58);
     snappedPos = sn.pos;
     onValidSurface = findLandPolygonIndex(cityDef, snappedPos) !== -1;
   }
 
   const district = findDistrictAt(cityDef, snappedPos);
-  const baseDemandPerMin = Math.round(((district?.demandDensity ?? 1.08) * 14) * 10) / 10;
+  const baseDemandPerMin = Math.round((district?.demandDensity ?? 1.0) * 14 * 10) / 10;
   const otherStations = cityState.stations.filter((s) => s.id !== ignoreStationId);
   const { effectiveDemandPerMin, overlapCount } = computeEffectiveDemand(
     snappedPos,
     baseDemandPerMin,
-    otherStations.map((s) => ({ pos: s.pos, isHub: s.isHub }))
+    otherStations.map((s) => ({ pos: s.pos, isHub: s.isHub })),
+    cityDef
   );
 
   // Preview appending new stop at end of targetLine while preserving order!
@@ -686,28 +692,24 @@ export function generateStationName(
         ? ['Gondola', 'Peak', 'Ridge', 'Vista', 'Lift', 'Overlook', 'Station']
         : mode === 'metro'
           ? ['Underground', 'Tube', 'Subway', 'Concourse', 'Tunnel Gate', 'Terminal', 'Deep']
-          : mode === 'rail'
-            ? ['Regional', 'Junction', 'Central', 'Station', 'Yard', 'Parkway', 'Depot']
-            : mode === 'hsr'
-              ? ['Express', 'Grand Terminal', 'Concourse', 'Central', 'Hub', 'Gateway']
-              : mode === 'maglev'
-                ? ['Skyway', 'Viaduct', 'Maglev Hub', 'Aero Gate', 'Sky Deck', 'Terminus']
-                : [
-                  'Square',
-                  'Plaza',
-                  'Crossing',
-                  'Commons',
-                  'Terrace',
-                  'Gate',
-                  'Arcade',
-                  'Corner',
-                  'Point',
-                  'Park',
-                  'Loop',
-                  'Station',
-                  'Yard',
-                  'Row',
-                ];
+          : mode === 'elevated'
+            ? ['Express', 'Viaduct', 'Skyway', 'Grand Terminal', 'Concourse', 'Junction', 'Central']
+            : [
+                'Square',
+                'Plaza',
+                'Crossing',
+                'Commons',
+                'Terrace',
+                'Gate',
+                'Arcade',
+                'Corner',
+                'Point',
+                'Park',
+                'Loop',
+                'Station',
+                'Yard',
+                'Row',
+              ];
   const base = districtName.split(' ')[0];
   for (const s of suffixes) {
     const candidate = `${base} ${s}`;

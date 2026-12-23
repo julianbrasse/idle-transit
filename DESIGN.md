@@ -204,7 +204,20 @@ Based on first hands-on playtesting, v2 adds and upgrades:
   - 1-tap **`Connect Nearest`** rescue button inside `StationInspector` for unserved orphan stations + serving line upgrade level summary.
   - **`Claim All`** button in `ContractsModal` when 2+ charters are ready + completion counter badge.
   - **18 witty city-specific Gazette dispatches** (`buildFlavorArticle`) triggered periodically on civic event completions.
-  - **Desktop Keyboard Shortcuts** (`Esc`, `Space` hold-to-boost ignoring inputs, `H` heatmap, `M` mini-map, `P` place, `+`/`-`/`0` zoom/recenter) + live district/demand/cost floating pin pill during placement.
+  - **Desktop Keyboard Shortcuts** (`Esc`, `Space` hold-to-boost ignoring inputs, `H` heatmap, `M` Crew, `C`/`P` Create, `L` Lines, `R` R&D, `F` Fares & Stats, `WASD`/Arrows pan, `+`/`-`/`0` zoom/recenter) + live district/demand/cost floating pin pill during placement.
   - **Rich Sparse Audio (`src/audio/sfx.ts`):** Distinct event-only `playLineUpgrade()`, `playContractClaim()`, and `playCitySwitch()` chimes.
   - **OfflineModal Polish:** Elapsed time, Zero Offline Losses badge, and total ridership recap.
+
+---
+
+## 13. v8 Edge-to-Edge Islands, Exact Economy, Hold-Only Boost & Traffic
+
+- **True Edge-to-Edge Island Maps (`src/sim/cities.ts`):** All three cities are now fully bounded islands surrounded by deep water inside `[80..3520] × [80..2520]` with closed coastal ring roads, zero dead ends, zero dashed playable border cuts, stone bridge abutments, circular junction caps, and road-aligned rotated building parcels.
+- **Unlockable Districts (`5A`):** Each city begins with 4 core starter districts unlocked and 8 outer charter districts (`$500–$10,000`) unlockable from the map, Create tray, or `CityStatsModal`.
+- **Audited Exact Income & Per-Mode Fares:** Removed the invisible ambient cash trickle and cross-mode bus fare bug. Added atomic `hubPendingCash` escrow, Cities:Skylines-style per-mode fare steppers (`MODE_FARE_PRESETS`) with demand elasticity, rolling 15s `actualCashPerSec` vs. `projectedCashPerSec`, and `roundNiceCost()` clean pricing.
+- **Hold-Only Boost (`1A`):** Brief taps (`<180ms`) yield `0%`. Holding the button (or desktop **`Space`**) ramps smoothly to `+100%` (up to `+300%` with `dispatch-overdrive` R&D), boosting both fare income and speed/hub clearing; sustains a `25%` floor when energy depletes.
+- **Traffic & Dedicated Lanes (`4A`):** Dynamic `trafficIndex` (`15–95`) slows surface `bus`/`tram` up to `40%`; `ferry`/`cable`/`metro`/`elevated` are immune. Per-line `lanes` upgrade (Lv 1–2 immediate, Lv 3–4 via `dedicated-lanes` R&D) paints priority shoulder stripes and reduces traffic delay.
+- **R&D Mode Unlocks & Unified Create Flow:** `Tram`, `Ferry`, `Cable`, `Metro`, and `Rail` unlock globally via BP + Cash in `ResearchModal`. Dock `Create` (`+ Station` | `+ New Line`) lets players place stations or draw custom-coded/colored lines (`B1`, `T1`, `R1`) directly on the map.
+- **Crew Hiring, Interchanges & Ambient Gazette:** All 4 crew must be hired (`$600–$2,500`) and promoted Lv `1–5` (`+15%` passive, `-10%` cooldown/lv). Multi-line stations upgrade `interchangeLevel` (`0–5`, `+15%` transfer fare bonus, `+20` cap). Gazette emits witty ambient stories and R&D hints every `40–60s`.
+- **Save Schema v8:** `idle-transit.save.v8` migrates cleanly from `v7` and earlier saves, rescuing out-of-bounds stations onto valid island land.
 

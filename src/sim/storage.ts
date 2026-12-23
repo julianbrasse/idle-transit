@@ -1,5 +1,6 @@
 import {
   DISPATCHERS,
+  createDefaultModeFarePrices,
   createEmptyMasterplanRanks,
   getStarterUnlockedVariantIds,
   getVariantsForMode,
@@ -21,8 +22,9 @@ import {
 } from './placement';
 import type { CityId, EmblemId, GameState, TransitMode, Vec2 } from './types';
 
-export const SAVE_STORAGE_KEY = 'idle-transit.save.v7';
+export const SAVE_STORAGE_KEY = 'idle-transit.save.v8';
 const LEGACY_STORAGE_KEYS = [
+  'idle-transit.save.v7',
   'idle-transit.save.v6',
   'idle-transit.save.v5',
   'idle-transit.save.v4',
@@ -126,7 +128,7 @@ export function parseGameState(raw: string): GameState | null {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown> & Partial<GameState>;
     const ver = Number(parsed?.schemaVersion);
-    if (!parsed || ver < 1 || ver > 7 || !Number.isFinite(ver)) {
+    if (!parsed || ver < 1 || ver > 8 || !Number.isFinite(ver)) {
       return null;
     }
     if (!parsed.cities || !parsed.cities['vespera-bay'] || !parsed.cities['aurelia-crossing']) {
@@ -142,6 +144,16 @@ export function parseGameState(raw: string): GameState | null {
         ...createEmptyMasterplanRanks(),
         ...(parsed.company.masterplanRanks ?? {}),
       };
+      if (!Array.isArray(parsed.company.unlockedTechModes) || parsed.company.unlockedTechModes.length === 0) {
+        const inferred = new Set<TransitMode>(['bus']);
+        for (const def of CITY_LIST) {
+          const c = parsed.cities[def.id];
+          if (c && Array.isArray(c.unlockedModes)) {
+            for (const m of c.unlockedModes) inferred.add(mapLegacyMode(m));
+          }
+        }
+        parsed.company.unlockedTechModes = Array.from(inferred);
+      }
       const starters = getStarterUnlockedVariantIds();
       if (!Array.isArray(parsed.company.unlockedVariantIds)) {
         parsed.company.unlockedVariantIds = [...starters];
@@ -177,7 +189,7 @@ export function parseGameState(raw: string): GameState | null {
       );
     }
 
-    // For pre-v7 saves, cleanly rebuild city maps onto the expanded 3600x2600 organic layouts
+    // For pre-v7 saves, cleanly rebuild city maps onto the v8 true-island layouts
     // while carrying forward company identity, blueprints, achievements, research, cash, and charter tier.
     if (ver < 7) {
       for (const def of CITY_LIST) {
@@ -198,16 +210,16 @@ export function parseGameState(raw: string): GameState | null {
           fresh.dronesCollected = old.dronesCollected ?? 0;
           fresh.contractsCompletedCount = old.contractsCompletedCount ?? 0;
           fresh.seedGrantReceived = Boolean(old.seedGrantReceived);
-          fresh.morale = Math.max(60, Math.min(100, old.morale ?? 78));
+          fresh.morale = Math.max(60, Math.min(100, old.morale ?? 75));
           fresh.population = 120000 + Math.round((old.lifetimeRiders ?? 0) * 12);
           fresh.tourismIndex = 25;
-          fresh.gatewayLevel = 0;
-          fresh.transfersSentTotal = 0;
+          fresh.gatewayLevel = old.gatewayLevel ?? 0;
+          fresh.transfersSentTotal = old.transfersSentTotal ?? 0;
         }
         parsed.cities[def.id] = fresh;
         recomputeCityTelemetry(fresh, parsed.company ?? null);
       }
-      parsed.schemaVersion = 7;
+      parsed.schemaVersion = 8;
       return parsed as GameState;
     }
 
@@ -224,6 +236,25 @@ export function parseGameState(raw: string): GameState | null {
       if (typeof c.population !== 'number') c.population = 120000;
       if (typeof c.tourismIndex !== 'number') c.tourismIndex = 25;
       if (typeof c.transfersSentTotal !== 'number') c.transfersSentTotal = 0;
+      if (typeof c.hubPendingCash !== 'number') c.hubPendingCash = (c.hubQueue ?? 0) * 4;
+      if (typeof c.trafficIndex !== 'number') c.trafficIndex = 45;
+      if (typeof c.surgeHoldElapsedSec !== 'number') c.surgeHoldElapsedSec = 0;
+      if (typeof c.surgeBoostPct !== 'number') c.surgeBoostPct = 0;
+      if (typeof c.ambientGazetteTimer !== 'number') c.ambientGazetteTimer = 35;
+      if (!Array.isArray(c.incomeLedger)) c.incomeLedger = [];
+      if (!c.modeFarePrices || typeof c.modeFarePrices !== 'object') {
+        c.modeFarePrices = createDefaultModeFarePrices();
+      } else {
+        c.modeFarePrices = { ...createDefaultModeFarePrices(), ...c.modeFarePrices };
+      }
+      if (!Array.isArray(c.unlockedDistrictIds) || c.unlockedDistrictIds.length === 0) {
+        const dSet = new Set(def.districts.filter((d) => d.starterUnlocked).map((d) => d.id));
+        for (const s of c.stations) {
+          if (s.isInternationalGateway && (c.gatewayLevel ?? 0) < 1) continue;
+          if (s.districtId) dSet.add(s.districtId);
+        }
+        c.unlockedDistrictIds = Array.from(dSet);
+      }
       if (c.activeCivicEvent === undefined) c.activeCivicEvent = null;
       if (typeof c.nextCivicEventTimer !== 'number') c.nextCivicEventTimer = 28;
       if (!c.analytics) c.analytics = createEmptyAnalytics();
@@ -236,20 +267,46 @@ export function parseGameState(raw: string): GameState | null {
         if (!existing) {
           c.dispatchers.push({
             id: dd.id,
+            hired: false,
+            level: 1,
             activeRemainingSec: 0,
             cooldownRemainingSec: 0,
             assignedTargetId: null,
           });
-        } else if (existing.assignedTargetId === undefined) {
-          existing.assignedTargetId = null;
+        } else {
+          if (typeof existing.hired !== 'boolean') {
+            existing.hired = Boolean(
+              existing.assignedTargetId ||
+                existing.activeRemainingSec > 0 ||
+                existing.cooldownRemainingSec > 0
+            );
+          }
+          if (typeof existing.level !== 'number' || existing.level < 1) {
+            existing.level = 1;
+          }
+          if (existing.assignedTargetId === undefined) {
+            existing.assignedTargetId = null;
+          }
         }
       }
       if (typeof c.hubCapacity === 'number' && c.hubCapacity > 0 && typeof c.hubQueue === 'number') {
-        c.hubQueue = Math.min(c.hubCapacity * 2.5, Math.max(0, c.hubQueue));
+        const maxQ = c.hubCapacity * 2.5;
+        if (c.hubQueue > maxQ) {
+          c.hubPendingCash = (c.hubPendingCash ?? 0) * (maxQ / c.hubQueue);
+          c.hubQueue = maxQ;
+        } else if (c.hubQueue < 0) {
+          c.hubQueue = 0;
+          c.hubPendingCash = 0;
+        }
       }
       for (const s of c.stations) {
-        if (typeof s.buildCostPaid !== 'number') s.buildCostPaid = 220;
-        if (!s.isHub && !s.isInternationalGateway && findLandPolygonIndex(def, s.pos) === -1) {
+        if (typeof s.buildCostPaid !== 'number') s.buildCostPaid = 250;
+        if (typeof s.interchangeLevel !== 'number') s.interchangeLevel = 0;
+        if (s.isHub) {
+          s.pos = { ...def.hubPos };
+        } else if (s.isInternationalGateway) {
+          s.pos = { ...def.gateway.pos };
+        } else if (findLandPolygonIndex(def, s.pos) === -1) {
           s.pos = rescueStationOntoLand(def, s.pos);
           const distDef = findDistrictAt(def, s.pos);
           if (distDef) {
@@ -261,13 +318,14 @@ export function parseGameState(raw: string): GameState | null {
       for (const l of c.lines) {
         l.mode = mapLegacyMode(l.mode);
         l.variantId = mapLegacyVariant(l.variantId, l.mode);
-        if (!l.fareClass) l.fareClass = 'standard';
         if (typeof l.isLoop !== 'boolean') l.isLoop = false;
         if (typeof l.loadFactor !== 'number') l.loadFactor = 0.4;
         if (!l.segmentWaypoints) l.segmentWaypoints = {};
         if (!Array.isArray(l.edgeKeys)) l.edgeKeys = [];
         if (!l.upgrades) l.upgrades = createEmptyLineUpgrades();
         if (typeof l.upgrades.depot !== 'number') l.upgrades.depot = 0;
+        if (typeof l.upgrades.lanes !== 'number') l.upgrades.lanes = 0;
+        if (typeof l.upgrades.capacity !== 'number') l.upgrades.capacity = 0;
         const stops = l.stopIds
           .map((id) => c.stations.find((s) => s.id === id)?.pos)
           .filter((p): p is Vec2 => Boolean(p));
@@ -291,7 +349,7 @@ export function parseGameState(raw: string): GameState | null {
       recomputeCityTelemetry(c, parsed.company ?? null);
     }
 
-    parsed.schemaVersion = 7;
+    parsed.schemaVersion = 8;
     return parsed as GameState;
   } catch {
     return null;

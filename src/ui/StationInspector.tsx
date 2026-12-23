@@ -3,7 +3,9 @@ import {
   CRISIS_GRACE_SEC,
   GATEWAY_MAX_LEVEL,
   GATEWAY_UPGRADE_COSTS,
+  MAX_INTERCHANGE_LEVEL,
   getVariantById,
+  roundNiceCost,
 } from '../sim/catalog';
 import { getCityDef } from '../sim/cities';
 import {
@@ -30,6 +32,7 @@ import {
   IconTrash,
   IconWarning,
 } from './Icons';
+import { Badge, Button, IconButton } from './kit';
 
 interface StationInspectorProps {
   company: CompanyState;
@@ -37,6 +40,7 @@ interface StationInspectorProps {
   station: StationState;
   onClose: () => void;
   onBoostPlatform: (stationId: string) => void;
+  onUpgradeInterchange: (stationId: string) => void;
   onEmergencyRelief: (stationId: string) => void;
   onMoveStation: (stationId: string) => void;
   onDeleteStation: (stationId: string) => void;
@@ -55,6 +59,7 @@ export function StationInspector({
   station,
   onClose,
   onBoostPlatform,
+  onUpgradeInterchange,
   onEmergencyRelief,
   onMoveStation,
   onDeleteStation,
@@ -86,8 +91,12 @@ export function StationInspector({
   const fillPct = station.isHub
     ? Math.min(100, Math.round((city.hubQueue / Math.max(1, city.hubCapacity)) * 100))
     : Math.min(100, Math.round((station.queue / Math.max(1, station.capacity)) * 100));
-  const boostCost = Math.round(145 * Math.pow(1.65, station.localBoostLevel));
+  const boostCost = roundNiceCost(150 * Math.pow(1.65, station.localBoostLevel));
   const servingLines = getLinesServingStation(city, station.id);
+  const isInterchange = servingLines.length >= 2;
+  const icLvl = station.interchangeLevel ?? 0;
+  const icMaxed = icLvl >= MAX_INTERCHANGE_LEVEL;
+  const icCost = roundNiceCost(400 * Math.pow(1.75, icLvl));
   const icMult = getStationInterchangeMult(city, station.id);
   const primaryLine = servingLines[0] ?? city.lines.find((l) => l.id === station.lineId) ?? city.lines[0];
   const primaryVar = primaryLine ? getVariantById(primaryLine.variantId) : null;
@@ -98,8 +107,8 @@ export function StationInspector({
   const lineCap = primaryLine ? getLineVehicleCap(primaryLine, company) : 3;
   const lineAtCap = lineUnitsCount >= lineCap;
   const lineUpg = primaryLine?.upgrades;
-  const lineUpgTotal = lineUpg ? lineUpg.speed + lineUpg.capacity + lineUpg.dwell + (lineUpg.depot ?? 0) : 0;
-  const refund = Math.round(Math.max(80, station.buildCostPaid * 0.5));
+  const lineUpgTotal = lineUpg ? lineUpg.capacity + (lineUpg.lanes ?? 0) + (lineUpg.depot ?? 0) : 0;
+  const refund = roundNiceCost(Math.max(80, station.buildCostPaid * 0.5));
   const servingLabel =
     servingLines.length > 0 ? servingLines.map((l) => l.code).join(', ') : primaryLine?.code ?? '-';
 
@@ -156,21 +165,21 @@ export function StationInspector({
               ? `${gwKindLabel} · ${gwLvl === 0 ? 'Locked' : `Active Lv ${gwLvl}/${GATEWAY_MAX_LEVEL}`}`
               : station.isHub
                 ? `Central Interchange Hub · Lines ${servingLabel}`
-                : `${station.districtName} · ${servingLines.length > 1 ? 'Interchange ' : 'Line '}${servingLabel}`}
+                : `${station.districtName} · ${isInterchange ? 'Interchange ' : 'Line '}${servingLabel}`}
           </div>
         </div>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close inspector">
+        <IconButton size="sm" onClick={onClose} aria-label="Close inspector">
           <IconClose size={15} />
-        </button>
+        </IconButton>
       </div>
 
       {isGw && (
         <div className="gateway-panel" id="gateway-inspector-panel">
           <div className="gateway-panel-row">
-            <span className="mono" style={{ display: 'flex', alignItems: 'center', gap: 5, fontWeight: 900, color: 'var(--signal-gold)', fontSize: 12 }}>
-              {gwLvl === 0 ? <IconLock size={13} /> : <IconGlobe size={13} />}
+            <Badge tone="gold">
+              {gwLvl === 0 ? <IconLock size={12} /> : <IconGlobe size={12} />}{' '}
               {gwLvl === 0 ? 'MULTI-CITY LOCKED' : `GATEWAY LV ${gwLvl}/${GATEWAY_MAX_LEVEL}`}
-            </span>
+            </Badge>
             <span className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
               Pop <strong>{Math.round(city.population ?? 120000).toLocaleString()}</strong> · Tourism <strong>{Math.round(city.tourismIndex ?? 25)}%</strong>
             </span>
@@ -180,20 +189,20 @@ export function StationInspector({
               ? 'Commission this gateway to unlock switching across all 3 cities, boost tourism fares, and enable inter-city cash wires.'
               : `Wire limit: ${formatMoney(transferLimit)} · Sent: ${formatMoney(city.transfersSentTotal ?? 0)}. Each level adds +15K Pop, +8% Tourism & higher wire caps.`}
           </div>
-          <button
+          <Button
             id="gateway-upgrade-btn"
-            type="button"
-            className={gwMaxed ? 'btn-secondary btn-sm' : 'btn-amber btn-sm'}
+            variant={gwMaxed ? 'surface' : 'accent'}
+            size="sm"
+            fullWidth
             disabled={gwMaxed || city.cash < gwCost}
             onClick={onUpgradeGateway}
-            style={{ width: '100%' }}
           >
             {gwMaxed
               ? 'Gateway Max Level'
               : gwLvl === 0
                 ? `Commission Gateway (${formatMoney(gwCost)})`
                 : `Upgrade to Lv ${gwLvl + 1} (${formatMoney(gwCost)})`}
-          </button>
+          </Button>
         </div>
       )}
 
@@ -222,9 +231,9 @@ export function StationInspector({
           </span>
         )}
         {icMult > 1.0 && (
-          <span style={{ color: 'var(--signal-emerald)', fontWeight: 800 }}>
-            Interchange +{Math.round((icMult - 1) * 100)}%
-          </span>
+          <Badge tone="emerald">
+            Transfer +{Math.round((icMult - 1) * 100)}%
+          </Badge>
         )}
         {primaryLine && (
           <span>
@@ -247,19 +256,18 @@ export function StationInspector({
       {!station.isHub && !isGw && servingLines.length === 0 && (
         <div className="orphan-warning-box" id="orphan-station-warning">
           <span>Unserved station — earning reduced demand until linked.</span>
-          <button
+          <Button
             id="connect-nearest-line-btn"
-            type="button"
-            className="btn-amber btn-sm"
-            style={{ padding: '4px 9px', fontSize: 11, flexShrink: 0 }}
+            variant="accent"
+            size="sm"
             onClick={() => onConnectNearest(station.id)}
           >
             Connect Nearest
-          </button>
+          </Button>
         </div>
       )}
 
-      {/* Multi-line membership toggles: add or remove this station from ANY line */}
+      {/* Multi-line membership toggles */}
       <div className="inspector-lines-row" aria-label="Lines serving this station">
         <span className="section-label" style={{ fontSize: 11, marginRight: 2 }}>
           Lines
@@ -267,129 +275,143 @@ export function StationInspector({
         {city.lines
           .filter((ln) => (station.isDock ? ln.mode === 'ferry' : ln.mode !== 'ferry'))
           .map((ln) => {
-          const isMember = ln.stopIds.includes(station.id);
-          const canRemove = !isMember || ln.stopIds.length > 2;
-          return (
-            <button
-              key={ln.id}
-              id={`station-line-toggle-${ln.code}`}
-              type="button"
-              className={`line-toggle-chip ${isMember ? 'active' : ''}`}
-              style={
-                isMember
-                  ? { borderColor: ln.color, background: `${ln.color}26`, color: 'var(--text-primary)' }
-                  : undefined
-              }
-              disabled={isMember && !canRemove}
-              onClick={() => onToggleLineMembership(ln.id, station.id, !isMember)}
-              title={
-                isMember
-                  ? canRemove
-                    ? `Remove ${station.name} from ${ln.code}`
-                    : `${ln.code} needs at least 2 stops`
-                  : `Add ${station.name} to ${ln.code}`
-              }
-            >
-              <span className="line-toggle-dot" style={{ background: ln.color }} />
-              {isMember ? <IconCheck size={12} strokeWidth={2.6} /> : <IconPlus size={12} strokeWidth={2.6} />}
-              {ln.code}
-            </button>
-          );
-        })}
+            const isMember = ln.stopIds.includes(station.id);
+            const canRemove = !isMember || ln.stopIds.length > 2;
+            return (
+              <button
+                key={ln.id}
+                id={`station-line-toggle-${ln.code}`}
+                type="button"
+                className={`line-toggle-chip ${isMember ? 'active' : ''}`}
+                style={
+                  isMember
+                    ? { borderColor: ln.color, background: `${ln.color}26`, color: 'var(--text-primary)' }
+                    : undefined
+                }
+                disabled={isMember && !canRemove}
+                onClick={() => onToggleLineMembership(ln.id, station.id, !isMember)}
+                title={
+                  isMember
+                    ? canRemove
+                      ? `Remove ${station.name} from ${ln.code}`
+                      : `${ln.code} needs at least 2 stops`
+                    : `Add ${station.name} to ${ln.code}`
+                }
+              >
+                <span className="line-toggle-dot" style={{ background: ln.color }} />
+                {isMember ? <IconCheck size={12} strokeWidth={2.6} /> : <IconPlus size={12} strokeWidth={2.6} />}
+                {ln.code}
+              </button>
+            );
+          })}
       </div>
 
       <div className="inspector-actions">
         {primaryLine && (
-          <button
+          <Button
             id="inspector-deploy-unit-btn"
-            type="button"
-            className="btn-primary btn-sm"
+            variant="primary"
+            size="sm"
+            icon={<IconPlus size={14} />}
             disabled={lineAtCap || city.cash < lineUnitCost}
             onClick={() => onDeployVehicleOnLine(primaryLine.id, station.id)}
             title={lineAtCap ? `${primaryLine.code} at cap (${lineUnitsCount}/${lineCap}). Upgrade Depot.` : undefined}
           >
-            <IconPlus size={14} />
             {lineAtCap ? `Full (${lineUnitsCount}/${lineCap})` : `Unit (${formatMoney(lineUnitCost)})`}
-          </button>
+          </Button>
         )}
 
         {primaryLine && (
-          <button
+          <Button
             id="inspector-edit-route-btn"
-            type="button"
-            className="btn-secondary btn-sm"
+            variant="surface"
+            size="sm"
+            icon={<IconEditRoute size={13} />}
             onClick={() => onEditLine(primaryLine.id)}
           >
-            <IconEditRoute size={13} />
             Map {primaryLine.code}
-          </button>
+          </Button>
         )}
 
         {primaryLine && (
-          <button
+          <Button
             id="inspector-line-details-btn"
-            type="button"
-            className="btn-secondary btn-sm"
+            variant="surface"
+            size="sm"
+            icon={<IconSliders size={13} />}
             onClick={() => onOpenLineDetails(primaryLine.id)}
           >
-            <IconSliders size={13} />
             Details
-          </button>
+          </Button>
+        )}
+
+        {isInterchange && (
+          <Button
+            id="inspector-interchange-btn"
+            variant={!icMaxed && city.cash >= icCost ? 'accent' : 'surface'}
+            size="sm"
+            disabled={icMaxed || city.cash < icCost}
+            onClick={() => onUpgradeInterchange(station.id)}
+            title="Interchange upgrade adds +15% transfer fare bonus and +20 platform capacity"
+          >
+            {icMaxed
+              ? `Interchange MAX (Lv ${MAX_INTERCHANGE_LEVEL})`
+              : `Interchange Lv ${icLvl + 1}/${MAX_INTERCHANGE_LEVEL} (+15% · ${formatMoney(icCost)})`}
+          </Button>
         )}
 
         {!station.isHub && !isGw && (
           <>
-            <button
+            <Button
               id="inspector-expand-btn"
-              type="button"
-              className="btn-secondary btn-sm"
+              variant="surface"
+              size="sm"
               disabled={city.cash < boostCost}
               onClick={() => onBoostPlatform(station.id)}
             >
-              +{12} Cap ({formatMoney(boostCost)})
-            </button>
+              +12 Cap ({formatMoney(boostCost)})
+            </Button>
 
-            <button
+            <Button
               id="inspector-move-btn"
-              type="button"
-              className="btn-secondary btn-sm"
+              variant="surface"
+              size="sm"
+              icon={<IconMove size={13} />}
               onClick={() => onMoveStation(station.id)}
             >
-              <IconMove size={13} />
               Move
-            </button>
+            </Button>
 
             {!confirmDelete ? (
-              <button
+              <Button
                 id="inspector-delete-btn"
-                type="button"
-                className="btn-secondary btn-sm"
-                style={{ color: 'var(--signal-coral)' }}
+                variant="surface"
+                size="sm"
+                icon={<IconTrash size={13} />}
                 onClick={() => setConfirmDelete(true)}
               >
-                <IconTrash size={13} />
                 Delete
-              </button>
+              </Button>
             ) : (
-              <button
+              <Button
                 id="inspector-confirm-delete-btn"
-                type="button"
-                className="btn-danger btn-sm"
+                variant="danger"
+                size="sm"
                 onClick={() => onDeleteStation(station.id)}
               >
                 Confirm (+{formatMoney(refund)})
-              </button>
+              </Button>
             )}
 
             {(station.crisisActive || station.alertLevel === 'critical' || fillPct >= 75) && (
-              <button
-                type="button"
-                className="btn-danger btn-sm"
+              <Button
+                variant="danger"
+                size="sm"
+                icon={<IconWarning size={13} />}
                 onClick={() => onEmergencyRelief(station.id)}
               >
-                <IconWarning size={13} />
                 Free Relief
-              </button>
+              </Button>
             )}
           </>
         )}

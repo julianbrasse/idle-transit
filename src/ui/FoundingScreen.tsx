@@ -1,23 +1,24 @@
 import { useState } from 'react';
 import {
-  COMPANY_NAME_PRESETS,
   EMBLEM_OPTIONS,
-  LIVERY_COLORS,
+  TRANSIT_COLORS,
+  generateRandomIdentity,
   getVariantsForMode,
 } from '../sim/catalog';
 import { CITY_LIST } from '../sim/cities';
 import type { CityId, EmblemId, FoundingConfig } from '../sim/types';
 import { CityMiniMap } from './CityMiniMap';
 import { IconBus, IconEmblem, IconTram } from './Icons';
+import { Button, ColorSwatchPicker } from './kit';
 
 interface FoundingScreenProps {
   onLaunch: (config: FoundingConfig) => void;
 }
 
 export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
-  const [companyName, setCompanyName] = useState(COMPANY_NAME_PRESETS[0]);
+  const [companyName, setCompanyName] = useState('Northstar Transit Co.');
   const [emblem, setEmblem] = useState<EmblemId>('compass');
-  const [liveryColor, setLiveryColor] = useState(LIVERY_COLORS[0].hex);
+  const [liveryColor, setLiveryColor] = useState(TRANSIT_COLORS[0].hex);
   const [cityId, setCityId] = useState<CityId>('vespera-bay');
   const [mode, setMode] = useState<'bus' | 'tram'>('bus');
   const [variantId, setVariantId] = useState('solaris-urbino-12');
@@ -30,9 +31,11 @@ export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
     setVariantId(list[0]?.id ?? 'solaris-urbino-12');
   };
 
-  const handleRandomName = () => {
-    const idx = Math.floor(Math.random() * COMPANY_NAME_PRESETS.length);
-    setCompanyName(COMPANY_NAME_PRESETS[idx]);
+  const handleRandomIdentity = () => {
+    const id = generateRandomIdentity();
+    setCompanyName(id.name);
+    setEmblem(id.emblem);
+    setLiveryColor(id.liveryColor);
   };
 
   return (
@@ -49,9 +52,9 @@ export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
         <section className="panel-block">
           <div className="panel-row">
             <span className="section-label">Authority Identity</span>
-            <button type="button" className="btn-secondary btn-sm" onClick={handleRandomName}>
+            <Button id="randomize-identity-btn" variant="surface" size="sm" onClick={handleRandomIdentity}>
               Randomize
-            </button>
+            </Button>
           </div>
           <input
             id="company-name-input"
@@ -63,7 +66,7 @@ export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
             placeholder="Transit Authority Name"
             aria-label="Company Name"
           />
-          <div className="panel-row" style={{ flexWrap: 'wrap', gap: 12 }}>
+          <div className="panel-row" style={{ flexWrap: 'wrap', gap: 12, alignItems: 'flex-start' }}>
             <div>
               <div className="section-label" style={{ marginBottom: 6 }}>Emblem</div>
               <div className="emblem-row">
@@ -81,21 +84,13 @@ export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
                 ))}
               </div>
             </div>
-            <div>
-              <div className="section-label" style={{ marginBottom: 6 }}>Livery</div>
-              <div className="swatch-row">
-                {LIVERY_COLORS.map((sw) => (
-                  <button
-                    key={sw.id}
-                    type="button"
-                    className={`swatch-btn ${liveryColor === sw.hex ? 'selected' : ''}`}
-                    onClick={() => setLiveryColor(sw.hex)}
-                    aria-label={sw.label}
-                  >
-                    <span style={{ background: sw.hex }} />
-                  </button>
-                ))}
-              </div>
+            <div style={{ flex: '1 1 200px' }}>
+              <div className="section-label" style={{ marginBottom: 6 }}>Livery (12 colors)</div>
+              <ColorSwatchPicker
+                idPrefix="founding-color"
+                value={liveryColor}
+                onChange={setLiveryColor}
+              />
             </div>
           </div>
         </section>
@@ -138,7 +133,7 @@ export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
               onClick={() => handleModeChange('bus')}
             >
               <IconBus size={18} />
-              City Bus (B1)
+              Bus (B1)
             </button>
             <button
               type="button"
@@ -147,7 +142,7 @@ export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
               onClick={() => handleModeChange('tram')}
             >
               <IconTram size={18} />
-              Tram / LRT (T1)
+              Tram (T1)
             </button>
           </div>
 

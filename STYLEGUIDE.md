@@ -168,3 +168,14 @@ When placing a station, the bottom Command Console gracefully compresses into a 
 - **Montclair Basin:** Deep sapphire glacial lake, slate-granite alpine slopes, snowline contour rims, & multi-tier conifer pine clusters (dark) / classic Swiss Federal topo map with pale ice-blue ridges (light).
 - **Hub Compass Crown & Crew Auras:** Central Hubs wear 4 cardinal compass crown ticks for instant orientation; corridors with assigned or active Crew Managers shimmer softly with an emerald transit aura.
 
+---
+
+## 13. v8 Reusable UI Kit, Compact Console & Unified 12-Color Palette
+
+- **Reusable UI Kit (`src/ui/kit/index.tsx` & `src/styles/kit.css`):** Standardized `Button` (4 strict variants: `primary | accent | surface | danger`), `IconButton`, `Modal`, `Card`, `Badge`, `SegmentedTabs`, `ColorSwatchPicker`, and `StatBar`.
+- **Unified 12-Color Palette (`TRANSIT_COLORS`):** One shared 12-color swatch set across Company Founding, Company Livery, Line Creation, and Lines Modal; `Randomize` rolls Name + Emblem + Color together.
+- **Streamlined TopBar:** Removed the city name pill to eliminate clutter. Treasury pill (`#top-stats-btn`) opens `CityStatsModal` (`Fares & Finance` tab), and the Happiness dial (`#top-morale-btn`) pairs a dynamic `Smile`/`Meh`/`Frown` face icon with the numeric score to open `City & Happiness`.
+- **Slim 1-Row City Upgrades Bar (`3A`):** Replaced tall stacked bottleneck cards on mobile with a compact single-row 3-stage strip (`Concourse` | `Fleet` | `Hub`), freeing ~100px of vertical map space.
+- **Desktop Keyboard Controls:** Hold `Space` for Boost (showing a subtle `Space` keycap badge on `>= 960px`), `C`/`P` Create, `L` Lines, `R` R&D, `F` Fares & Stats, `M` Crew, `H` Heatmap, `WASD`/Arrows pan, `+/-` zoom, `0` recenter, `Esc` cancel/close.
+
+

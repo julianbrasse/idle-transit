@@ -1,5 +1,6 @@
 import type {
   AchievementDef,
+  ColorOption,
   ContractDef,
   DispatcherDef,
   EmblemId,
@@ -10,33 +11,90 @@ import type {
   VariantDef,
 } from './types';
 
+export function roundNiceCost(raw: number): number {
+  if (raw <= 0) return 0;
+  if (raw < 200) return Math.round(raw / 10) * 10;
+  if (raw < 1000) return Math.round(raw / 25) * 25;
+  if (raw < 5000) return Math.round(raw / 50) * 50;
+  if (raw < 25000) return Math.round(raw / 100) * 100;
+  return Math.round(raw / 500) * 500;
+}
+
 export const CRISIS_GRACE_SEC = 12;
 export const OVERDRAFT_FLOOR = -5000;
 export const MIN_STATION_SPACING = 84;
 export const CATCHMENT_RADIUS = 175;
-export const RELOCATION_COST = 80;
-export const NEW_LINE_COST = 900;
+export const RELOCATION_COST = 75;
+export const NEW_LINE_COST = 600;
 export const CORPORATE_SEED_GRANT_AMOUNT = 1500;
 export const CORPORATE_SEED_GRANT_MIN_BALANCE = 2500;
 
 export const BASE_LINE_VEHICLE_CAP = 3;
 export const MAX_LINE_DEPOT_LEVEL = 5;
 export const MAX_LINES_PER_MODE = 12;
-export const VEHICLE_COST_SCALE = 1.42;
+export const MAX_LINE_LANE_LEVEL = 4;
+export const MAX_LINE_CAPACITY_LEVEL = 8;
+export const MAX_DISPATCHER_LEVEL = 5;
+export const MAX_INTERCHANGE_LEVEL = 5;
+export const VEHICLE_COST_SCALE = 1.4;
 export const MAX_VARIANT_RANK = 5;
 
-export const GATEWAY_UPGRADE_COSTS = [2500, 7500, 22000, 60000, 150000];
+export const GATEWAY_UPGRADE_COSTS = [2500, 7500, 20000, 60000, 150000];
 export const GATEWAY_TRANSFER_LIMITS = [0, 3000, 10000, 30000, 90000, 250000];
 export const GATEWAY_MAX_LEVEL = 5;
 
+export const MODE_TECH_UNLOCK: Record<TransitMode, { bp: number; cash: number }> = {
+  bus: { bp: 0, cash: 0 },
+  tram: { bp: 1, cash: 1000 },
+  ferry: { bp: 2, cash: 2000 },
+  cable: { bp: 2, cash: 2500 },
+  metro: { bp: 4, cash: 5000 },
+  elevated: { bp: 6, cash: 10000 },
+};
+
+export const MODE_BASE_LINE_COST: Record<TransitMode, number> = {
+  bus: 600,
+  tram: 1000,
+  ferry: 1400,
+  cable: 1600,
+  metro: 2500,
+  elevated: 4500,
+};
+
 export const MODE_UNLOCK_COST: Record<TransitMode, number> = {
   bus: 0,
-  tram: 1200,
-  ferry: 2400,
-  cable: 2800,
-  metro: 5200,
-  elevated: 11000,
+  tram: 1000,
+  ferry: 2000,
+  cable: 2500,
+  metro: 5000,
+  elevated: 10000,
 };
+
+export const MODE_FARE_PRESETS: Record<
+  TransitMode,
+  {
+    prices: number[];
+    defaultPrice: number;
+  }
+> = {
+  bus: { prices: [0, 2, 3, 4, 5, 6], defaultPrice: 4 },
+  tram: { prices: [0, 4, 5, 6, 8, 10], defaultPrice: 6 },
+  ferry: { prices: [0, 5, 6, 8, 10, 12], defaultPrice: 8 },
+  cable: { prices: [0, 5, 6, 8, 10, 12], defaultPrice: 8 },
+  metro: { prices: [0, 6, 8, 10, 12, 15], defaultPrice: 10 },
+  elevated: { prices: [0, 10, 12, 15, 18, 22], defaultPrice: 15 },
+};
+
+export function createDefaultModeFarePrices(): Record<TransitMode, number> {
+  return {
+    bus: MODE_FARE_PRESETS.bus.defaultPrice,
+    tram: MODE_FARE_PRESETS.tram.defaultPrice,
+    ferry: MODE_FARE_PRESETS.ferry.defaultPrice,
+    cable: MODE_FARE_PRESETS.cable.defaultPrice,
+    metro: MODE_FARE_PRESETS.metro.defaultPrice,
+    elevated: MODE_FARE_PRESETS.elevated.defaultPrice,
+  };
+}
 
 export const MODE_ORDER: TransitMode[] = [
   'bus',
@@ -47,18 +105,24 @@ export const MODE_ORDER: TransitMode[] = [
   'elevated',
 ];
 
-export const LINE_COLOR_PALETTE: string[] = [
-  '#22D3EE',
-  '#F59E0B',
-  '#14B8A6',
-  '#A855F7',
-  '#F43F5E',
-  '#E879F9',
-  '#10B981',
-  '#38BDF8',
-  '#FB923C',
-  '#84CC16',
+// Single unified 12-color swatch palette shared across Company Livery, Lines, and Founding Screen
+export const TRANSIT_COLORS: ColorOption[] = [
+  { id: 'cyan', label: 'Cyan', hex: '#22D3EE' },
+  { id: 'sky', label: 'Sky', hex: '#38BDF8' },
+  { id: 'cobalt', label: 'Cobalt', hex: '#60A5FA' },
+  { id: 'indigo', label: 'Indigo', hex: '#818CF8' },
+  { id: 'violet', label: 'Violet', hex: '#A855F7' },
+  { id: 'magenta', label: 'Magenta', hex: '#E879F9' },
+  { id: 'rose', label: 'Rose', hex: '#F43F5E' },
+  { id: 'coral', label: 'Coral', hex: '#FB7185' },
+  { id: 'orange', label: 'Orange', hex: '#FB923C' },
+  { id: 'amber', label: 'Amber', hex: '#F59E0B' },
+  { id: 'lime', label: 'Lime', hex: '#84CC16' },
+  { id: 'emerald', label: 'Emerald', hex: '#10B981' },
 ];
+
+export const LIVERY_COLORS = TRANSIT_COLORS;
+export const LINE_COLOR_PALETTE: string[] = TRANSIT_COLORS.map((c) => c.hex);
 
 export const MODE_META: Record<
   TransitMode,
@@ -73,89 +137,97 @@ export const MODE_META: Record<
     color: string;
     altColors: string[];
     fareBonus: number;
+    isSurfaceRoad: boolean;
     tagline: string;
   }
 > = {
   bus: {
-    label: 'City Bus',
+    label: 'Bus',
     shortLabel: 'Bus',
     unitPlural: 'buses',
     unitSingular: 'bus',
     codePrefix: 'B',
     lineCode: 'B1',
-    lineName: 'Crosstown Surface Bus',
+    lineName: 'B1',
     color: '#22D3EE',
-    altColors: ['#22D3EE', '#38BDF8', '#06B6D4', '#0284C7'],
+    altColors: ['#22D3EE', '#38BDF8', '#60A5FA', '#10B981'],
     fareBonus: 1.0,
-    tagline: 'Flexible arterial road network with angled bridge crossings.',
+    isSurfaceRoad: true,
+    tagline: 'Flexible arterial road buses — affected by street traffic unless given priority lanes.',
   },
   tram: {
-    label: 'Tram / Light Rail',
+    label: 'Tram',
     shortLabel: 'Tram',
     unitPlural: 'trams',
     unitSingular: 'tram',
     codePrefix: 'T',
     lineCode: 'T1',
-    lineName: 'Civic Light Rail',
+    lineName: 'T1',
     color: '#F59E0B',
-    altColors: ['#F59E0B', '#FB923C', '#EAB308', '#D97706'],
-    fareBonus: 1.28,
-    tagline: 'High-capacity street rail with priority along boulevards.',
+    altColors: ['#F59E0B', '#FB923C', '#84CC16', '#E879F9'],
+    fareBonus: 1.35,
+    isSurfaceRoad: true,
+    tagline: 'High-capacity street rail along boulevards. Priority lanes unlock full speed.',
   },
   ferry: {
-    label: 'Harbor Ferry',
+    label: 'Ferry',
     shortLabel: 'Ferry',
     unitPlural: 'ferries',
     unitSingular: 'ferry',
     codePrefix: 'F',
     lineCode: 'F1',
-    lineName: 'Harbor Water Shuttle',
-    color: '#14B8A6',
-    altColors: ['#14B8A6', '#2DD4BF', '#0EA5E9', '#0D9488'],
-    fareBonus: 1.42,
-    tagline: 'Waterfront dock snapping — slices straight across bays & lakes.',
+    lineName: 'F1',
+    color: '#10B981',
+    altColors: ['#10B981', '#22D3EE', '#38BDF8', '#84CC16'],
+    fareBonus: 1.5,
+    isSurfaceRoad: false,
+    tagline: 'Waterfront dock shuttles crossing straight over bays and lakes — zero traffic.',
   },
   cable: {
-    label: 'Alpine Cable Car',
+    label: 'Cable',
     shortLabel: 'Cable',
     unitPlural: 'cabins',
     unitSingular: 'cabin',
     codePrefix: 'C',
     lineCode: 'C1',
-    lineName: 'Ridge Aerial Gondola',
+    lineName: 'C1',
     color: '#38BDF8',
-    altColors: ['#38BDF8', '#818CF8', '#60A5FA', '#0EA5E9'],
-    fareBonus: 1.38,
-    tagline: 'Direct aerial cables gliding smoothly over hills and water.',
+    altColors: ['#38BDF8', '#818CF8', '#60A5FA', '#22D3EE'],
+    fareBonus: 1.45,
+    isSurfaceRoad: false,
+    tagline: 'Aerial cabins gliding directly over ridges and water — zero traffic.',
   },
   metro: {
-    label: 'Underground Metro',
+    label: 'Metro',
     shortLabel: 'Metro',
     unitPlural: 'trains',
     unitSingular: 'train',
     codePrefix: 'M',
     lineCode: 'M1',
-    lineName: 'Subterranean Rapid Line',
+    lineName: 'M1',
     color: '#F43F5E',
-    altColors: ['#F43F5E', '#FB7185', '#EC4899', '#E11D48'],
-    fareBonus: 1.75,
-    tagline: 'Deep tunnels bypassing surface streets & bridges completely.',
+    altColors: ['#F43F5E', '#FB7185', '#A855F7', '#F59E0B'],
+    fareBonus: 1.9,
+    isSurfaceRoad: false,
+    tagline: 'Deep underground rapid lines completely immune to street traffic.',
   },
   elevated: {
-    label: 'Elevated / Express Rail',
-    shortLabel: 'Elevated',
+    label: 'Rail',
+    shortLabel: 'Rail',
     unitPlural: 'trains',
     unitSingular: 'train',
-    codePrefix: 'E',
-    lineCode: 'E1',
-    lineName: 'Elevated Express Spine',
+    codePrefix: 'R',
+    lineCode: 'R1',
+    lineName: 'R1',
     color: '#E879F9',
-    altColors: ['#E879F9', '#C084FC', '#A855F7', '#9333EA'],
-    fareBonus: 2.55,
-    tagline: 'Grade-separated viaduct & high-speed express rail from FLIRT to SCMaglev.',
+    altColors: ['#E879F9', '#A855F7', '#818CF8', '#FB7185'],
+    fareBonus: 2.8,
+    isSurfaceRoad: false,
+    tagline: 'Grade-separated viaduct & high-speed express rail — zero traffic.',
   },
 };
 
+/** @deprecated Kept for legacy save migration only. */
 export const FARE_CLASSES: Record<
   FareClass,
   {
@@ -173,9 +245,9 @@ export const FARE_CLASSES: Record<
     label: 'Economy',
     shortLabel: 'Eco',
     fareMult: 0.82,
-    demandMult: 1.28,
-    moraleDriftPerSec: 0.12,
-    summary: '-18% fare · +28% riders · boosts Morale',
+    demandMult: 1.25,
+    moraleDriftPerSec: 0.1,
+    summary: 'Legacy',
   },
   standard: {
     id: 'standard',
@@ -184,26 +256,18 @@ export const FARE_CLASSES: Record<
     fareMult: 1.0,
     demandMult: 1.0,
     moraleDriftPerSec: 0,
-    summary: 'Balanced fare yield & ridership',
+    summary: 'Legacy',
   },
   executive: {
     id: 'executive',
     label: 'Executive',
     shortLabel: 'Exec',
-    fareMult: 1.55,
-    demandMult: 0.78,
-    moraleDriftPerSec: -0.04,
-    summary: '+55% fare · -22% volume · stricter trust',
+    fareMult: 1.5,
+    demandMult: 0.8,
+    moraleDriftPerSec: -0.05,
+    summary: 'Legacy',
   },
 };
-
-export const LIVERY_COLORS = [
-  { id: 'cyan', label: 'Signal Cyan', hex: '#22D3EE' },
-  { id: 'amber', label: 'Tram Amber', hex: '#F59E0B' },
-  { id: 'emerald', label: 'Transit Emerald', hex: '#10B981' },
-  { id: 'sky', label: 'Harbor Sky', hex: '#38BDF8' },
-  { id: 'coral', label: 'Metro Coral', hex: '#FB7185' },
-];
 
 export const EMBLEM_OPTIONS: Array<{ id: EmblemId; label: string }> = [
   { id: 'compass', label: 'Compass' },
@@ -214,6 +278,19 @@ export const EMBLEM_OPTIONS: Array<{ id: EmblemId; label: string }> = [
   { id: 'navigation', label: 'Vector' },
 ];
 
+export const COMPANY_NAME_PREFIXES = [
+  'Northstar', 'Meridian', 'Vespera', 'Helios', 'Harborline', 'Alpenway',
+  'Solstice', 'Azure', 'Compass', 'Ironbridge', 'Crestline', 'Civic',
+  'Bluewater', 'Aurora', 'Summit', 'Crossroads', 'Keystone', 'Horizon',
+  'Beacon', 'Starlight', 'Coastline', 'Veridian',
+];
+
+export const COMPANY_NAME_SUFFIXES = [
+  'Transit Co.', 'Civic Lines', 'Metro Works', 'Urban Rail', 'Mobility',
+  'Transit', 'Network', 'Express', 'Transport Group', 'Commuter Co.',
+  'Railways', 'Waylines', 'Transit Auth.', 'Corridors',
+];
+
 export const COMPANY_NAME_PRESETS = [
   'Northstar Transit Co.',
   'Meridian Civic Lines',
@@ -221,7 +298,35 @@ export const COMPANY_NAME_PRESETS = [
   'Helios Urban Rail',
   'Harborline Mobility',
   'Alpenway Transit',
+  'Bluewater Waylines',
+  'Solstice Express',
+  'Ironbridge Rail',
+  'Aurora Commuter Co.',
+  'Summit Transport Group',
+  'Crestline Transit Auth.',
+  'Veridian Urban Rail',
+  'Compass Civic Lines',
+  'Horizon Mobility',
+  'Beacon Metro Works',
+  'Coastline Express',
+  'Starlight Transit',
 ];
+
+export function generateRandomIdentity(): {
+  name: string;
+  emblem: EmblemId;
+  liveryColor: string;
+} {
+  const usePreset = Math.random() < 0.35;
+  const name = usePreset
+    ? COMPANY_NAME_PRESETS[Math.floor(Math.random() * COMPANY_NAME_PRESETS.length)]
+    : `${COMPANY_NAME_PREFIXES[Math.floor(Math.random() * COMPANY_NAME_PREFIXES.length)]} ${
+        COMPANY_NAME_SUFFIXES[Math.floor(Math.random() * COMPANY_NAME_SUFFIXES.length)]
+      }`;
+  const emblem = EMBLEM_OPTIONS[Math.floor(Math.random() * EMBLEM_OPTIONS.length)].id;
+  const liveryColor = TRANSIT_COLORS[Math.floor(Math.random() * TRANSIT_COLORS.length)].hex;
+  return { name, emblem, liveryColor };
+}
 
 export const VEHICLE_VARIANTS: VariantDef[] = [
   // Bus (4 real-world models: 2 starters, 2 BP+Cash unlocks)
@@ -610,7 +715,7 @@ export function getStarterUnlockedVariantIds(): string[] {
 }
 
 export function getVariantUpgradeCost(v: VariantDef, currentRank: number): number {
-  return Math.round(v.vehicleCost * 1.35 * Math.pow(1.65, currentRank));
+  return roundNiceCost(v.vehicleCost * 1.4 * Math.pow(1.65, currentRank));
 }
 
 export const DISPATCHERS: DispatcherDef[] = [
@@ -619,19 +724,23 @@ export const DISPATCHERS: DispatcherDef[] = [
     name: 'Marta Vance',
     title: 'Corridor Chief',
     description: '+80% fleet speed and -50% stop dwell time for 25s.',
-    passiveLabel: 'Assigned Line: +20% speed · -15% dwell',
+    passiveLabel: 'Line: +20% speed · -15% dwell',
     durationSec: 25,
     cooldownSec: 70,
+    hireCost: 600,
+    upgradeBaseCost: 500,
     effectKind: 'fleet-surge',
   },
   {
     id: 'kenji-sato',
     name: 'Kenji Sato',
     title: 'Hub Director',
-    description: '+110% Hub clearing and freezes overcrowding buildup for 20s.',
+    description: '+100% Hub clearing and freezes overcrowding buildup for 20s.',
     passiveLabel: 'Hub: +30% clear & +25% cap · Line: +25% transfer',
     durationSec: 20,
     cooldownSec: 75,
+    hireCost: 1200,
+    upgradeBaseCost: 900,
     effectKind: 'hub-lockdown',
   },
   {
@@ -639,19 +748,23 @@ export const DISPATCHERS: DispatcherDef[] = [
     name: 'Elena Rostova',
     title: 'Fleet Engineer',
     description: 'Instantly repairs all stalled units + zero breakdowns for 35s.',
-    passiveLabel: 'Assigned Line: -50% wear & auto-repair',
+    passiveLabel: 'Line: -50% wear & auto-repair',
     durationSec: 35,
     cooldownSec: 80,
+    hireCost: 1800,
+    upgradeBaseCost: 1200,
     effectKind: 'fleet-repair-shield',
   },
   {
     id: 'devon-brooks',
     name: 'Devon Brooks',
     title: 'Revenue Director',
-    description: '+65% fare yield and 2x Interchange transfer bonus for 25s.',
+    description: '+60% fare yield and 2x Interchange transfer bonus for 25s.',
     passiveLabel: 'Line: +25% fares · Hub: +20% transfer bonus',
     durationSec: 25,
     cooldownSec: 85,
+    hireCost: 2500,
+    upgradeBaseCost: 1600,
     effectKind: 'fare-audit',
   },
 ];
@@ -669,21 +782,21 @@ export const CIVIC_EVENT_TEMPLATES: Array<{
   {
     id: 'ev-waterfront-fest',
     title: 'Waterfront Night Market',
-    description: 'Late-evening festival crowds surge across the district. +45% local demand, +35% city fares.',
-    demandMult: 1.45,
-    fareMult: 1.35,
+    description: 'Evening festival crowds surge across the district. +40% local demand, +30% city fares.',
+    demandMult: 1.4,
+    fareMult: 1.3,
     durationSec: 45,
-    rewardCashBase: 650,
+    rewardCashBase: 600,
     rewardBlueprints: 1,
   },
   {
     id: 'ev-tech-summit',
     title: 'Civic Tech Summit',
-    description: 'Visiting delegates pack transit corridors. +35% local demand, +55% executive fare yield.',
-    demandMult: 1.35,
-    fareMult: 1.55,
+    description: 'Visiting delegates pack transit corridors. +30% local demand, +50% fare yield.',
+    demandMult: 1.3,
+    fareMult: 1.5,
     durationSec: 40,
-    rewardCashBase: 820,
+    rewardCashBase: 800,
     rewardBlueprints: 1,
   },
   {
@@ -693,17 +806,17 @@ export const CIVIC_EVENT_TEMPLATES: Array<{
     demandMult: 1.5,
     fareMult: 1.4,
     durationSec: 50,
-    rewardCashBase: 740,
-    rewardBlueprints: 2,
+    rewardCashBase: 750,
+    rewardBlueprints: 1,
   },
   {
     id: 'ev-heritage-parade',
     title: 'Heritage Transit Parade',
-    description: 'Citizens celebrate public rail history. +25% local demand, +45% bonus fares city-wide.',
+    description: 'Citizens celebrate public rail history. +25% local demand, +40% bonus fares city-wide.',
     demandMult: 1.25,
-    fareMult: 1.45,
+    fareMult: 1.4,
     durationSec: 45,
-    rewardCashBase: 680,
+    rewardCashBase: 650,
     rewardBlueprints: 1,
   },
 ];
@@ -717,10 +830,10 @@ export const MASTERPLAN_UPGRADES: MasterplanUpgradeDef[] = [
     prereqIds: [],
     name: 'Deep Platforms',
     description: 'Permanently expands station capacity across all cities.',
-    maxRank: 8,
+    maxRank: 6,
     baseCost: 1,
     costStep: 1,
-    perRankLabel: '+18% Cap',
+    perRankLabel: '+20% Cap',
   },
   {
     id: 'fleet-speed',
@@ -729,10 +842,22 @@ export const MASTERPLAN_UPGRADES: MasterplanUpgradeDef[] = [
     prereqIds: [],
     name: 'Signal Priority',
     description: 'Automated green-wave timing boosts all vehicle speeds.',
-    maxRank: 8,
+    maxRank: 6,
     baseCost: 1,
     costStep: 1,
-    perRankLabel: '+12% Speed',
+    perRankLabel: '+15% Speed',
+  },
+  {
+    id: 'dedicated-lanes',
+    branch: 'operations',
+    tier: 1,
+    prereqIds: [],
+    name: 'Dedicated Lanes',
+    description: 'Cuts city road traffic worldwide and unlocks Lv 3–4 Priority Lanes on Bus & Tram lines.',
+    maxRank: 4,
+    baseCost: 1,
+    costStep: 1,
+    perRankLabel: '-15% Traffic',
   },
   {
     id: 'hub-clearing',
@@ -741,10 +866,10 @@ export const MASTERPLAN_UPGRADES: MasterplanUpgradeDef[] = [
     prereqIds: ['platform-cap'],
     name: 'Contactless Gates',
     description: 'Accelerates Central Interchange clearing rates worldwide.',
-    maxRank: 8,
-    baseCost: 1,
+    maxRank: 6,
+    baseCost: 2,
     costStep: 1,
-    perRankLabel: '+16% Hub',
+    perRankLabel: '+20% Hub',
   },
   {
     id: 'line-fleet-cap',
@@ -759,16 +884,28 @@ export const MASTERPLAN_UPGRADES: MasterplanUpgradeDef[] = [
     perRankLabel: '+1 Max Unit/Line',
   },
   {
+    id: 'dispatch-overdrive',
+    branch: 'operations',
+    tier: 2,
+    prereqIds: ['fleet-speed'],
+    name: 'Dispatch Overdrive',
+    description: 'Raises Hold-to-Boost ceiling and expands boost battery reserves.',
+    maxRank: 4,
+    baseCost: 2,
+    costStep: 2,
+    perRankLabel: '+50% Max Boost',
+  },
+  {
     id: 'interchange-flow',
     branch: 'operations',
     tier: 3,
     prereqIds: ['hub-clearing'],
     name: 'Seamless Transfers',
     description: 'Amplifies rider unloading & fare bonus at shared Interchange stops.',
-    maxRank: 6,
-    baseCost: 2,
+    maxRank: 5,
+    baseCost: 3,
     costStep: 2,
-    perRankLabel: '+15% Transfers',
+    perRankLabel: '+20% Transfers',
   },
   {
     id: 'express-routing',
@@ -776,11 +913,11 @@ export const MASTERPLAN_UPGRADES: MasterplanUpgradeDef[] = [
     tier: 3,
     prereqIds: ['line-fleet-cap'],
     name: 'Express Viaducts',
-    description: 'Boosts fare yield & speed on Metro & Elevated Express corridors.',
-    maxRank: 6,
+    description: 'Boosts fare yield & speed on Metro & Rail corridors.',
+    maxRank: 5,
     baseCost: 3,
     costStep: 2,
-    perRankLabel: '+12% Rapid',
+    perRankLabel: '+15% Rapid',
   },
   {
     id: 'night-shift',
@@ -789,10 +926,10 @@ export const MASTERPLAN_UPGRADES: MasterplanUpgradeDef[] = [
     prereqIds: ['platform-cap'],
     name: 'Night-Shift Crews',
     description: 'Boosts safe offline earnings across all cities.',
-    maxRank: 8,
+    maxRank: 6,
     baseCost: 2,
     costStep: 1,
-    perRankLabel: '+15% Offline',
+    perRankLabel: '+20% Offline',
   },
 
   // Branch 2: Civic & Global Expansion
@@ -802,8 +939,8 @@ export const MASTERPLAN_UPGRADES: MasterplanUpgradeDef[] = [
     tier: 1,
     prereqIds: [],
     name: 'Civic Charter',
-    description: 'Raises base fare yield and eases Morale pressure.',
-    maxRank: 8,
+    description: 'Raises base fare yield worldwide and boosts baseline Happiness.',
+    maxRank: 6,
     baseCost: 1,
     costStep: 1,
     perRankLabel: '+10% Fares',
@@ -815,10 +952,10 @@ export const MASTERPLAN_UPGRADES: MasterplanUpgradeDef[] = [
     prereqIds: [],
     name: 'Airspace Radar',
     description: 'Increases aerial courier drone frequency & payout.',
-    maxRank: 6,
+    maxRank: 5,
     baseCost: 1,
     costStep: 1,
-    perRankLabel: '+20% Drones',
+    perRankLabel: '+25% Drones',
   },
   {
     id: 'tourism-promo',
@@ -866,6 +1003,8 @@ export function createEmptyMasterplanRanks(): Record<MasterplanUpgradeId, number
     'hub-clearing': 0,
     'interchange-flow': 0,
     'express-routing': 0,
+    'dedicated-lanes': 0,
+    'dispatch-overdrive': 0,
     'night-shift': 0,
     'civic-charter': 0,
     'drone-radar': 0,
@@ -884,46 +1023,46 @@ export const CONTRACT_TEMPLATES: ContractDef[] = [
     id: 'ct-deploy-1',
     kind: 'vehicles',
     title: 'Expand the Fleet',
-    description: 'Deploy 1 additional vehicle onto any corridor.',
+    description: 'Deploy 1 additional vehicle onto any line.',
     target: 1,
-    rewardCash: 480,
+    rewardCash: 500,
     rewardBlueprints: 1,
   },
   {
     id: 'ct-station-1',
     kind: 'stations',
     title: 'New District Stop',
-    description: 'Build 1 new station anywhere on the map.',
+    description: 'Build 1 new station anywhere in unlocked districts.',
     target: 1,
-    rewardCash: 560,
+    rewardCash: 550,
     rewardBlueprints: 1,
   },
   {
     id: 'ct-upgrades-1',
     kind: 'upgrades',
     title: 'Balance the Pipeline',
-    description: 'Purchase 3 stage upgrades (Concourse, Fleet, or Hub).',
+    description: 'Purchase 3 city upgrades (Concourse, Fleet, or Hub).',
     target: 3,
-    rewardCash: 520,
+    rewardCash: 600,
     rewardBlueprints: 1,
   },
   {
     id: 'ct-riders-1',
     kind: 'riders',
     title: 'Morning Rush Charter',
-    description: 'Carry 120 riders across your active city.',
-    target: 120,
-    rewardCash: 720,
+    description: 'Carry 150 riders across your active city.',
+    target: 150,
+    rewardCash: 750,
     rewardBlueprints: 1,
   },
   {
     id: 'ct-morale-1',
     kind: 'morale',
     title: 'Trusted Commute',
-    description: 'Lift local Civic Morale to 86% or higher.',
-    target: 86,
-    rewardCash: 680,
-    rewardBlueprints: 2,
+    description: 'Lift local Happiness to 80% or higher.',
+    target: 80,
+    rewardCash: 700,
+    rewardBlueprints: 1,
   },
   {
     id: 'ct-drone-1',
@@ -931,15 +1070,15 @@ export const CONTRACT_TEMPLATES: ContractDef[] = [
     title: 'Airspace Audit',
     description: 'Intercept 1 courier or golden drone flying overhead.',
     target: 1,
-    rewardCash: 620,
+    rewardCash: 600,
     rewardBlueprints: 1,
   },
   {
     id: 'ct-riders-2',
     kind: 'riders',
     title: 'Regional Commuter Surge',
-    description: 'Carry 400 riders across your network.',
-    target: 400,
+    description: 'Carry 500 riders across your network.',
+    target: 500,
     rewardCash: 1500,
     rewardBlueprints: 2,
   },
@@ -949,7 +1088,7 @@ export const CONTRACT_TEMPLATES: ContractDef[] = [
     title: 'Cross-Town Expansion',
     description: 'Build 2 new stations to widen coverage.',
     target: 2,
-    rewardCash: 1350,
+    rewardCash: 1400,
     rewardBlueprints: 2,
   },
 ];
@@ -1007,27 +1146,27 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     id: 'continental-authority',
     name: 'Continental Authority',
     description: 'Operate active networks in all 3 cities.',
-    bonusFarePct: 8,
+    bonusFarePct: 10,
     blueprintReward: 3,
     condition: { kind: 'cities-active', target: 3 },
   },
   {
     id: 'civic-darling',
     name: 'Exemplary Service',
-    description: 'Reach 92% local Civic Morale in any city.',
+    description: 'Reach 90% local Happiness in any city.',
     bonusFarePct: 5,
     blueprintReward: 2,
-    condition: { kind: 'morale-peak', target: 92 },
+    condition: { kind: 'morale-peak', target: 90 },
   },
 ];
 
 export const UPGRADE_COSTS = {
-  concourseBase: 140,
-  concourseScale: 1.54,
-  fleetBase: 165,
-  fleetScale: 1.56,
+  concourseBase: 150,
+  concourseScale: 1.55,
+  fleetBase: 200,
+  fleetScale: 1.6,
   hubBase: 150,
-  hubScale: 1.52,
-  stationBase: 260,
-  stationScale: 1.38,
+  hubScale: 1.55,
+  stationBase: 250,
+  stationScale: 1.4,
 };

@@ -8,32 +8,43 @@ import {
   CORPORATE_SEED_GRANT_MIN_BALANCE,
   CRISIS_GRACE_SEC,
   DISPATCHERS,
-  FARE_CLASSES,
   GATEWAY_MAX_LEVEL,
   GATEWAY_TRANSFER_LIMITS,
   GATEWAY_UPGRADE_COSTS,
   MASTERPLAN_UPGRADES,
+  MAX_DISPATCHER_LEVEL,
+  MAX_INTERCHANGE_LEVEL,
   MAX_LINES_PER_MODE,
+  MAX_LINE_CAPACITY_LEVEL,
   MAX_LINE_DEPOT_LEVEL,
+  MAX_LINE_LANE_LEVEL,
   MAX_VARIANT_RANK,
+  MIN_STATION_SPACING,
+  MODE_BASE_LINE_COST,
+  MODE_FARE_PRESETS,
   MODE_META,
+  MODE_TECH_UNLOCK,
   MODE_UNLOCK_COST,
   NEW_LINE_COST,
   OVERDRAFT_FLOOR,
   UPGRADE_COSTS,
   VEHICLE_COST_SCALE,
+  createDefaultModeFarePrices,
   createEmptyMasterplanRanks,
   getMasterplanCost,
   getStarterUnlockedVariantIds,
   getVariantById,
   getVariantUpgradeCost,
   getVariantsForMode,
+  roundNiceCost,
 } from './catalog';
 import { CITY_LIST, getCityDef } from './cities';
 import {
+  buildAmbientGazetteArticle,
   buildCharterPrestigeArticle,
   buildCivicEventArticle,
   buildCrisisArticle,
+  buildDistrictUnlockedArticle,
   buildDroneArticle,
   buildFlavorArticle,
   buildFoundingArticle,
@@ -48,9 +59,11 @@ import {
   dist,
   evaluateStationPlacement,
   findDistrictAt,
+  findLandPolygonIndex,
   generateStationName,
   getStationPlacementCost,
   samplePolyline,
+  snapToShoreline,
 } from './placement';
 import type {
   BottleneckStage,
@@ -61,12 +74,14 @@ import type {
   CompanyState,
   ContractState,
   DispatcherDef,
+  DraftLineStop,
   DroneState,
   FareClass,
   FoundingConfig,
   GameState,
   LineUpgrades,
   MasterplanUpgradeId,
+  MoraleFactor,
   OfflineReport,
   RushPhase,
   StationState,
@@ -90,6 +105,7 @@ export interface SimEvent {
     | 'crisis-entered'
     | 'dispatcher'
     | 'mode-unlocked'
+    | 'district-unlocked'
     | 'line-created'
     | 'contract-claimed'
     | 'civic-event'
@@ -102,6 +118,7 @@ export interface SimEvent {
     | 'variant-unlocked'
     | 'variant-upgraded'
     | 'gateway-upgraded'
+    | 'interchange-upgraded'
     | 'transfer-sent'
     | 'error';
   message?: string;
@@ -120,18 +137,31 @@ export function createEmptyAnalytics(): CityAnalytics {
 }
 
 export function createEmptyLineUpgrades(): LineUpgrades {
-  return { speed: 0, capacity: 0, dwell: 0, depot: 0 };
+  return { capacity: 0, lanes: 0, depot: 0 };
+}
+
+export function getNewLineCost(city: CityState, mode: TransitMode): number {
+  const existing = city.lines.filter((l) => l.mode === mode).length;
+  const base = MODE_BASE_LINE_COST[mode] ?? NEW_LINE_COST;
+  return roundNiceCost(base * Math.pow(1.45, existing));
 }
 
 export function getLineUpgradeCost(
   line: TransitLineState,
-  kind: 'speed' | 'capacity' | 'dwell' | 'depot'
+  kind: 'capacity' | 'lanes' | 'depot' | 'speed' | 'dwell'
 ): number {
   const lvl = line.upgrades?.[kind] ?? 0;
-  const base = kind === 'depot' ? 340 : kind === 'capacity' ? 200 : kind === 'speed' ? 180 : 160;
-  const scale = kind === 'depot' ? 1.62 : 1.48;
+  const base = kind === 'depot' ? 350 : kind === 'lanes' ? 300 : kind === 'capacity' ? 225 : 200;
+  const scale = kind === 'depot' ? 1.65 : kind === 'lanes' ? 1.75 : 1.55;
   const modeMult = Math.max(1, MODE_META[line.mode].fareBonus * 0.85);
-  return Math.round(base * modeMult * Math.pow(scale, lvl));
+  return roundNiceCost(base * modeMult * Math.pow(scale, lvl));
+}
+
+export function getMaxLineLaneLevel(company: CompanyState | null, mode: TransitMode): number {
+  if (!MODE_META[mode].isSurfaceRoad) return MAX_LINE_LANE_LEVEL;
+  const techRank = company?.masterplanRanks?.['dedicated-lanes'] ?? 0;
+  // Lv 1..2 open right away; Lv 3..4 require Dedicated Lanes R&D!
+  return techRank >= 1 ? MAX_LINE_LANE_LEVEL : 2;
 }
 
 export function getVariantEffectiveStats(
@@ -140,9 +170,9 @@ export function getVariantEffectiveStats(
 ): { capacity: number; speedMult: number; reliability: number; rank: number } {
   const rank = company?.variantRanks?.[variant.id] ?? 0;
   return {
-    capacity: Math.round(variant.capacity * (1 + rank * 0.14)),
-    speedMult: Math.round(variant.speedMult * (1 + rank * 0.08) * 100) / 100,
-    reliability: Math.min(99, Math.round((variant.reliability + rank * 1.2) * 10) / 10),
+    capacity: Math.round(variant.capacity * (1 + rank * 0.15)),
+    speedMult: Math.round(variant.speedMult * (1 + rank * 0.1) * 100) / 100,
+    reliability: Math.min(99, Math.round((variant.reliability + rank * 1.5) * 10) / 10),
     rank,
   };
 }
@@ -154,7 +184,7 @@ export function getLineEffectiveCapacity(
 ): number {
   const capLvl = line.upgrades?.capacity ?? 0;
   const vRank = company?.variantRanks?.[line.variantId] ?? 0;
-  return Math.round(variantCap * (1 + vRank * 0.14) * (1 + capLvl * 0.15));
+  return Math.round(variantCap * (1 + vRank * 0.15) * (1 + capLvl * 0.2));
 }
 
 export function getLineVehicleCap(
@@ -172,14 +202,14 @@ export function getVehicleDeployCost(
   variant: VariantDef
 ): number {
   const existing = city.vehicles.filter((v) => v.lineId === line.id).length;
-  return Math.round(variant.vehicleCost * Math.pow(VEHICLE_COST_SCALE, existing));
+  return roundNiceCost(variant.vehicleCost * Math.pow(VEHICLE_COST_SCALE, existing));
 }
 
 export function getCityTransferLimit(city: CityState, company: CompanyState | null): number {
   const lvl = Math.min(GATEWAY_MAX_LEVEL, Math.max(0, city.gatewayLevel ?? 0));
   const base = GATEWAY_TRANSFER_LIMITS[lvl] ?? 0;
   const mult = getMasterplanBonus(company, 'treasury-clearing', 0.5);
-  return Math.round(base * mult);
+  return roundNiceCost(base * mult);
 }
 
 export function getCityPopTourismMult(city: CityState): number {
@@ -192,6 +222,34 @@ export function getCityPopTourismMult(city: CityState): number {
 
 export function isCitySwitchingUnlocked(state: GameState): boolean {
   return Object.values(state.cities).some((c) => (c.gatewayLevel ?? 0) >= 1);
+}
+
+export function getDispatcherUpgradeCost(def: DispatcherDef, level: number): number {
+  return roundNiceCost(def.upgradeBaseCost * Math.pow(1.75, Math.max(0, level - 1)));
+}
+
+export function getMaxSurgeBoostPct(company: CompanyState | null): number {
+  return 100 + (company?.masterplanRanks?.['dispatch-overdrive'] ?? 0) * 50;
+}
+
+export function getMaxSurgeEnergy(company: CompanyState | null): number {
+  return 100 + (company?.masterplanRanks?.['dispatch-overdrive'] ?? 0) * 25;
+}
+
+export function getModeFareElasticity(mode: TransitMode, price: number): number {
+  const defPrice = MODE_FARE_PRESETS[mode].defaultPrice;
+  if (price <= 0) return 1.45;
+  const r = price / Math.max(1, defPrice);
+  if (r < 1) return Math.round((1 + (1 - r) * 0.45) * 100) / 100;
+  return Math.round(Math.max(0.55, 1 - (r - 1) * 0.42) * 100) / 100;
+}
+
+export function getLineTrafficSpeedMult(city: CityState, line: TransitLineState): number {
+  if (!MODE_META[line.mode].isSurfaceRoad) return 1.0;
+  const traffic = Math.max(0, Math.min(100, city.trafficIndex ?? 35));
+  const laneLvl = line.upgrades?.lanes ?? 0;
+  const protection = Math.min(1, laneLvl * 0.25);
+  return Math.max(0.55, 1 - (traffic / 100) * 0.4 * (1 - protection));
 }
 
 export function getLineManagerPassive(
@@ -212,17 +270,18 @@ export function getLineManagerPassive(
   let wearMult = 1;
   let autoRepairRate = 0;
   for (const dr of city.dispatchers) {
-    if (dr.assignedTargetId !== lineId) continue;
+    if (!dr.hired || dr.assignedTargetId !== lineId) continue;
+    const scale = 1 + (Math.max(1, dr.level ?? 1) - 1) * 0.15;
     if (dr.id === 'marta-vance') {
-      speedMult *= 1.2;
-      dwellMult *= 0.85;
+      speedMult *= 1 + 0.2 * scale;
+      dwellMult *= Math.max(0.5, 1 - 0.15 * scale);
     } else if (dr.id === 'kenji-sato') {
-      transferBonusMult *= 1.25;
+      transferBonusMult *= 1 + 0.25 * scale;
     } else if (dr.id === 'elena-rostova') {
-      wearMult *= 0.5;
-      autoRepairRate += 1.6;
+      wearMult *= Math.max(0.15, 1 - 0.5 * Math.min(1.4, scale));
+      autoRepairRate += 1.6 * scale;
     } else if (dr.id === 'devon-brooks') {
-      fareMult *= 1.25;
+      fareMult *= 1 + 0.25 * scale;
     }
   }
   return { speedMult, dwellMult, fareMult, transferBonusMult, wearMult, autoRepairRate };
@@ -237,12 +296,13 @@ export function getHubManagerPassive(city: CityState): {
   let capMult = 1;
   let cityTransferMult = 1;
   for (const dr of city.dispatchers) {
-    if (dr.assignedTargetId !== 'hub') continue;
+    if (!dr.hired || dr.assignedTargetId !== 'hub') continue;
+    const scale = 1 + (Math.max(1, dr.level ?? 1) - 1) * 0.15;
     if (dr.id === 'kenji-sato') {
-      clearMult *= 1.3;
-      capMult *= 1.25;
+      clearMult *= 1 + 0.3 * scale;
+      capMult *= 1 + 0.25 * scale;
     } else if (dr.id === 'devon-brooks') {
-      cityTransferMult *= 1.2;
+      cityTransferMult *= 1 + 0.2 * scale;
     }
   }
   return { clearMult, capMult, cityTransferMult };
@@ -285,10 +345,12 @@ export function getRushPhaseInfo(hour: number): {
 export function getStationInterchangeMult(city: CityState, stationId: string): number {
   const serving = city.lines.filter((l) => l.stopIds.includes(stationId));
   if (serving.length < 2) return 1.0;
+  const st = city.stations.find((s) => s.id === stationId);
+  const icLvl = st?.interchangeLevel ?? 0;
   const extraLines = Math.min(3, serving.length - 1);
-  let mult = 1 + extraLines * 0.22;
-  const hasSurface = serving.some((l) => !isRapidMode(l.mode));
-  const hasRapid = serving.some((l) => isRapidMode(l.mode));
+  let mult = 1 + extraLines * 0.2 + icLvl * 0.15;
+  const hasSurface = serving.some((l) => MODE_META[l.mode].isSurfaceRoad);
+  const hasRapid = serving.some((l) => !MODE_META[l.mode].isSurfaceRoad);
   if (hasSurface && hasRapid) mult += 0.25;
   return Math.round(mult * 100) / 100;
 }
@@ -323,16 +385,16 @@ function getMasterplanBonus(company: CompanyState | null, id: MasterplanUpgradeI
 export function getUpgradeCost(stage: BottleneckStage, level: number): number {
   const n = Math.max(0, level - 1);
   if (stage === 'concourse') {
-    return Math.round(UPGRADE_COSTS.concourseBase * Math.pow(UPGRADE_COSTS.concourseScale, n));
+    return roundNiceCost(UPGRADE_COSTS.concourseBase * Math.pow(UPGRADE_COSTS.concourseScale, n));
   }
   if (stage === 'fleet') {
-    return Math.round(UPGRADE_COSTS.fleetBase * Math.pow(UPGRADE_COSTS.fleetScale, n));
+    return roundNiceCost(UPGRADE_COSTS.fleetBase * Math.pow(UPGRADE_COSTS.fleetScale, n));
   }
-  return Math.round(UPGRADE_COSTS.hubBase * Math.pow(UPGRADE_COSTS.hubScale, n));
+  return roundNiceCost(UPGRADE_COSTS.hubBase * Math.pow(UPGRADE_COSTS.hubScale, n));
 }
 
 export function getMoraleMultiplier(morale: number): number {
-  return Math.max(0.65, Math.min(1.28, 0.65 + (morale / 100) * 0.63));
+  return Math.round(Math.max(0.75, Math.min(1.25, 0.75 + (morale / 100) * 0.5)) * 100) / 100;
 }
 
 export function getAchievementFareMultiplier(company: CompanyState | null): number {
@@ -481,6 +543,7 @@ export function rebuildAllLines(cityDef: CityDef, city: CityState): void {
 function recomputeStationDemands(city: CityState, cityDef?: CityDef): void {
   const def = cityDef ?? getCityDef(city.cityId);
   const popTourismDemandScale = 0.8 + 0.2 * Math.min(2.2, getCityPopTourismMult(city));
+  const fares = city.modeFarePrices ?? createDefaultModeFarePrices();
   for (const st of city.stations) {
     if (st.isHub) {
       st.effectiveDemandPerMin = 0;
@@ -489,13 +552,14 @@ function recomputeStationDemands(city: CityState, cityDef?: CityDef): void {
     const servingLines = getLinesServingStation(city, st.id);
     const fareMult =
       servingLines.length > 0
-        ? servingLines.reduce((s, l) => s + FARE_CLASSES[l.fareClass].demandMult, 0) / servingLines.length
+        ? servingLines.reduce((s, l) => s + getModeFareElasticity(l.mode, fares[l.mode] ?? MODE_FARE_PRESETS[l.mode].defaultPrice), 0) /
+          servingLines.length
         : 1;
     const others = city.stations
       .filter((o) => o.id !== st.id)
       .map((o) => ({ pos: o.pos, isHub: o.isHub }));
     const { effectiveDemandPerMin } = computeEffectiveDemand(st.pos, st.baseDemandPerMin, others, def);
-    const gwScale = st.isInternationalGateway ? 1 + (city.gatewayLevel ?? 0) * 0.22 : 1;
+    const gwScale = st.isInternationalGateway ? 1 + (city.gatewayLevel ?? 0) * 0.25 : 1;
     st.effectiveDemandPerMin =
       Math.round(effectiveDemandPerMin * fareMult * popTourismDemandScale * gwScale * 10) / 10;
   }
@@ -587,12 +651,13 @@ export function createInitialCityState(
   const meta = MODE_META[mode];
   const variant = getVariantById(variantId);
 
+  const starterDistricts = cityDef.districts.filter((d) => d.starterUnlocked).map((d) => d.id);
   const city: CityState = {
     cityId: cityDef.id,
     founded,
-    cash: (founded ? 950 : 800) + charterTier * 280,
+    cash: (founded ? 1000 : 800) + charterTier * 300,
     overdraftFloor: OVERDRAFT_FLOOR,
-    morale: 78,
+    morale: 75,
     lifetimeRiders: 0,
     lifetimeCashEarned: 0,
     lifetimeFinesPaid: 0,
@@ -604,8 +669,11 @@ export function createInitialCityState(
     fleetLevel: 1,
     hubLevel: 1,
     hubQueue: 4,
-    hubCapacity: 115,
+    hubPendingCash: 16,
+    hubCapacity: 120,
     unlockedModes: [mode],
+    unlockedDistrictIds: starterDistricts,
+    modeFarePrices: createDefaultModeFarePrices(),
     stations: [],
     lines: [],
     vehicles: [],
@@ -614,40 +682,54 @@ export function createInitialCityState(
     contractSeq: 0,
     dispatchers: DISPATCHERS.map((d) => ({
       id: d.id,
+      hired: false,
+      level: 1,
       activeRemainingSec: 0,
       cooldownRemainingSec: 0,
       assignedTargetId: null,
     })),
-    droneSpawnTimer: 14,
+    droneSpawnTimer: 16,
     surgeHolding: false,
+    surgeHoldElapsedSec: 0,
     surgeEnergy: 100,
+    surgeBoostPct: 0,
     surgeMultiplier: 1.0,
     goldenBoostRemainingSec: 0,
+    trafficIndex: 48,
     clockHour: 7.5,
     charterTier,
     activeCivicEvent: null,
-    nextCivicEventTimer: 28,
+    nextCivicEventTimer: 32,
+    ambientGazetteTimer: 30,
+    incomeLedger: [],
     analytics: createEmptyAnalytics(),
     gazette: [],
     gazetteEdition: 1,
     lastCrisisHeadlineAtMs: 0,
-    lastSafeBackgroundCashPerSec: 12,
+    lastSafeBackgroundCashPerSec: 8,
     telemetry: {
       concourseRate: 30,
       fleetRate: 34,
-      hubRate: 44,
+      hubRate: 48,
       demandRate: 28,
-      bottleneckStage: 'concourse',
-      grossCashPerSec: 12,
+      bottleneckStage: 'fleet',
+      grossCashPerSec: 8,
+      projectedCashPerSec: 8,
+      actualCashPerSec: 8,
       finesPerSec: 0,
-      netCashPerSec: 12,
-      avgLoadFactor: 0.45,
+      netCashPerSec: 8,
+      avgLoadFactor: 0.4,
       crisisStationCount: 0,
       congestedStationCount: 0,
       brokenVehicleCount: 0,
       totalQueue: 0,
       totalCapacity: 120,
-      moraleMultiplier: getMoraleMultiplier(78),
+      moraleMultiplier: getMoraleMultiplier(75),
+      moraleTarget: 75,
+      moraleFactors: [{ label: 'Base service', delta: 70 }],
+      trafficIndex: 48,
+      globalFareMult: 1,
+      fareBreakdown: [],
       totalVehicles: 2,
       interchangeBonusPct: 0,
       rushPhase: 'morning-rush',
@@ -814,6 +896,7 @@ export function createNewGame(config: FoundingConfig, nowMs: number = Date.now()
     blueprints: 2,
     totalBlueprintsEarned: 2,
     masterplanRanks: createEmptyMasterplanRanks(),
+    unlockedTechModes: config.startingMode === 'tram' ? ['bus', 'tram'] : ['bus'],
     unlockedVariantIds: getStarterUnlockedVariantIds(),
     variantRanks: {},
     theme: 'dark',
@@ -836,7 +919,7 @@ export function createNewGame(config: FoundingConfig, nowMs: number = Date.now()
   }
 
   const state: GameState = {
-    schemaVersion: 7,
+    schemaVersion: 8,
     company,
     activeCityId: config.startingCityId,
     cities,
@@ -858,62 +941,172 @@ function getDispatcherActive(city: CityState, kind: DispatcherDef['effectKind'])
   return Boolean(rt && rt.activeRemainingSec > 0);
 }
 
-function getAverageFarePerRider(city: CityState, company: CompanyState | null): number {
-  const bestModeMult = Math.max(...city.unlockedModes.map((m) => MODE_META[m].fareBonus), 1);
-  const avgClassMult =
-    city.lines.length > 0
-      ? city.lines.reduce((s, l) => s + FARE_CLASSES[l.fareClass].fareMult, 0) / city.lines.length
-      : 1;
-  const levelBonus = 1 + (city.hubLevel - 1) * 0.1 + (city.concourseLevel - 1) * 0.05;
+export function getGlobalFareBreakdown(
+  city: CityState,
+  company: CompanyState | null
+): { totalMult: number; factors: Array<{ label: string; mult: number }> } {
+  const factors: Array<{ label: string; mult: number }> = [];
   const moraleMult = getMoraleMultiplier(city.morale);
+  factors.push({ label: 'Happiness', mult: moraleMult });
+
   const achMult = getAchievementFareMultiplier(company);
+  if (achMult > 1.001) factors.push({ label: 'Achievements', mult: Math.round(achMult * 100) / 100 });
+
   const mpMult = getMasterplanBonus(company, 'civic-charter', 0.1);
-  const goldenMult = city.goldenBoostRemainingSec > 0 ? 2.0 : 1.0;
+  if (mpMult > 1.001) factors.push({ label: 'Civic Charter R&D', mult: Math.round(mpMult * 100) / 100 });
+
   const prestigeMult = 1 + (city.charterTier ?? 0) * 0.25;
-  const tourismFareMult = 1 + Math.max(0, (city.tourismIndex ?? 25) - 25) / 220;
-  const fareAuditActive = getDispatcherActive(city, 'fare-audit');
-  const auditMult = fareAuditActive ? 1.65 : 1.0;
+  if (prestigeMult > 1.001) factors.push({ label: `Charter T${city.charterTier}`, mult: Math.round(prestigeMult * 100) / 100 });
+
+  const tourismFareMult = Math.round((1 + Math.max(0, (city.tourismIndex ?? 25) - 25) / 187.5) * 100) / 100;
+  if (tourismFareMult > 1.001) factors.push({ label: 'Tourism', mult: tourismFareMult });
+
+  const surgeMult = Math.round((1 + (city.surgeBoostPct ?? 0) / 100) * 100) / 100;
+  if (surgeMult > 1.001) factors.push({ label: `Dispatch Boost (+${Math.round(city.surgeBoostPct)}%)`, mult: surgeMult });
+
+  const goldenMult = city.goldenBoostRemainingSec > 0 ? 2.0 : 1.0;
+  if (goldenMult > 1.001) factors.push({ label: 'Golden Drone', mult: goldenMult });
+
+  const auditMult = getDispatcherActive(city, 'fare-audit') ? 1.6 : 1.0;
+  if (auditMult > 1.001) factors.push({ label: 'Fare Audit', mult: auditMult });
+
   const eventMult =
     city.activeCivicEvent?.status === 'active' ? city.activeCivicEvent.fareMult : 1.0;
-  const rawInterchangeBonus = getCityInterchangeBonusPct(city) / 100;
-  const interchangeMult = 1 + rawInterchangeBonus * (fareAuditActive ? 2.0 : 1.0);
-  return (
-    10 *
-    bestModeMult *
-    avgClassMult *
-    levelBonus *
-    moraleMult *
-    achMult *
-    mpMult *
-    goldenMult *
-    prestigeMult *
-    tourismFareMult *
-    auditMult *
-    eventMult *
-    interchangeMult
-  );
+  if (eventMult > 1.001) factors.push({ label: city.activeCivicEvent!.title, mult: eventMult });
+
+  const totalMult = factors.reduce((acc, f) => acc * f.mult, 1);
+  return { totalMult: Math.round(totalMult * 100) / 100, factors };
+}
+
+export function getLineTicketFare(
+  city: CityState,
+  company: CompanyState | null,
+  line: TransitLineState
+): number {
+  const fares = city.modeFarePrices ?? createDefaultModeFarePrices();
+  const basePrice = fares[line.mode] ?? MODE_FARE_PRESETS[line.mode].defaultPrice;
+  const { totalMult } = getGlobalFareBreakdown(city, company);
+  const lineMgr = getLineManagerPassive(city, line.id);
+  const expressMpMult = getMasterplanBonus(company, 'express-routing', 0.15);
+  const rapidMult = isRapidMode(line.mode) ? expressMpMult : 1;
+  return basePrice * totalMult * lineMgr.fareMult * rapidMult;
+}
+
+function getAverageFarePerRider(city: CityState, company: CompanyState | null): number {
+  if (city.lines.length === 0) {
+    return MODE_FARE_PRESETS.bus.defaultPrice * getGlobalFareBreakdown(city, company).totalMult;
+  }
+  const sum = city.lines.reduce((s, l) => s + getLineTicketFare(city, company, l), 0);
+  return sum / city.lines.length;
+}
+
+export function computeTrafficIndex(city: CityState, company: CompanyState | null): number {
+  const rush = getRushPhaseInfo(city.clockHour ?? 7.5);
+  const rushBase =
+    rush.phase === 'morning-rush'
+      ? 78
+      : rush.phase === 'evening-rush'
+        ? 82
+        : rush.phase === 'midday'
+          ? 48
+          : rush.phase === 'dawn'
+            ? 35
+            : 18;
+  const popAdd = Math.min(15, Math.max(0, ((city.population ?? 120000) - 120000) / 80000));
+  const relief = Math.min(35, city.stations.length * 1.8 + city.vehicles.length * 1.4);
+  const laneRank = company?.masterplanRanks?.['dedicated-lanes'] ?? 0;
+  const laneMult = Math.max(0.4, 1 - laneRank * 0.15);
+  return Math.max(15, Math.min(95, Math.round((rushBase + popAdd - relief) * laneMult)));
+}
+
+export function computeMoraleBreakdown(
+  city: CityState,
+  company: CompanyState | null
+): { target: number; factors: MoraleFactor[] } {
+  const factors: MoraleFactor[] = [{ label: 'Base service', delta: 70 }];
+  const nonHub = city.stations.filter((s) => !s.isHub);
+  const crisisCount = nonHub.filter((s) => s.crisisActive).length;
+  const congestedCount = nonHub.filter((s) => !s.crisisActive && (s.alertLevel === 'congested' || s.alertLevel === 'critical')).length;
+  const avgFill =
+    nonHub.length > 0
+      ? nonHub.reduce((s, st) => s + st.queue / Math.max(1, st.capacity), 0) / nonHub.length
+      : 0;
+
+  if (crisisCount > 0) {
+    factors.push({ label: `Crisis stops (${crisisCount})`, delta: -15 * crisisCount });
+  } else if (congestedCount > 0) {
+    factors.push({ label: `Busy platforms (${congestedCount})`, delta: -Math.min(16, congestedCount * 4) });
+  } else if (avgFill < 0.5) {
+    factors.push({ label: 'Short wait times', delta: 10 });
+  } else {
+    factors.push({ label: 'Steady queues', delta: 4 });
+  }
+
+  const interchanges = nonHub.filter((s) => getLinesServingStation(city, s.id).length >= 2).length;
+  if (interchanges > 0) {
+    factors.push({ label: `Interchanges (${interchanges})`, delta: Math.min(12, interchanges * 4) });
+  }
+
+  // Average ticket pricing effect vs default price
+  const fares = city.modeFarePrices ?? createDefaultModeFarePrices();
+  const activeModes = city.unlockedModes.length > 0 ? city.unlockedModes : ['bus' as TransitMode];
+  const avgPriceRatio =
+    activeModes.reduce(
+      (s, m) => s + (fares[m] ?? MODE_FARE_PRESETS[m].defaultPrice) / Math.max(1, MODE_FARE_PRESETS[m].defaultPrice),
+      0
+    ) / activeModes.length;
+  if (avgPriceRatio <= 0.05) factors.push({ label: 'Free fares', delta: 10 });
+  else if (avgPriceRatio < 0.9) factors.push({ label: 'Affordable fares', delta: 5 });
+  else if (avgPriceRatio > 1.3) factors.push({ label: 'Premium fares', delta: -12 });
+  else if (avgPriceRatio > 1.05) factors.push({ label: 'Higher fares', delta: -6 });
+
+  const traffic = city.trafficIndex ?? 40;
+  if (traffic >= 55) {
+    const tPenalty = -Math.min(10, Math.round((traffic - 50) / 4.5));
+    factors.push({ label: `Street traffic (${traffic}%)`, delta: tPenalty });
+  }
+
+  const broken = city.vehicles.filter((v) => v.brokenDown).length;
+  if (broken > 0) {
+    factors.push({ label: `Stalled units (${broken})`, delta: -5 * broken });
+  }
+
+  const charterRank = company?.masterplanRanks?.['civic-charter'] ?? 0;
+  if (charterRank > 0) {
+    factors.push({ label: 'Civic Charter R&D', delta: charterRank * 2 });
+  }
+
+  const rawTarget = factors.reduce((s, f) => s + f.delta, 0);
+  const target = Math.max(15, Math.min(100, Math.round(rawTarget)));
+  return { target, factors };
 }
 
 export function recomputeCityTelemetry(city: CityState, company: CompanyState | null): void {
   const martaActive = getDispatcherActive(city, 'fleet-surge');
   const kenjiActive = getDispatcherActive(city, 'hub-lockdown');
+  city.trafficIndex = computeTrafficIndex(city, company);
   const moraleMult = getMoraleMultiplier(city.morale);
-  const concourseMult = 1 + (city.concourseLevel - 1) * 0.22;
-  const fleetLevelMult = (1 + (city.fleetLevel - 1) * 0.24) * getMasterplanBonus(company, 'fleet-speed', 0.12);
-  const hubLevelMult = (1 + (city.hubLevel - 1) * 0.28) * getMasterplanBonus(company, 'hub-clearing', 0.16);
+  const { totalMult: globalFareMult, factors: fareBreakdown } = getGlobalFareBreakdown(city, company);
+  const { target: moraleTarget, factors: moraleFactors } = computeMoraleBreakdown(city, company);
+
+  const capMpMult = getMasterplanBonus(company, 'platform-cap', 0.2);
+  const concourseMult = (1 + (city.concourseLevel - 1) * 0.2) * capMpMult;
+  const fleetLevelMult = (1 + (city.fleetLevel - 1) * 0.15) * getMasterplanBonus(company, 'fleet-speed', 0.15);
+  const hubLevelMult = (1 + (city.hubLevel - 1) * 0.25) * getMasterplanBonus(company, 'hub-clearing', 0.2);
 
   const nonHubStations = city.stations.filter((s) => !s.isHub);
   const baseDemandRate = nonHubStations.reduce((sum, s) => sum + s.effectiveDemandPerMin, 0);
   const demandRate = baseDemandRate * (1 + (city.concourseLevel - 1) * 0.12);
   const concourseRate =
-    nonHubStations.reduce((sum, s) => sum + s.effectiveDemandPerMin * (1 + s.localBoostLevel * 0.22), 0) *
+    nonHubStations.reduce((sum, s) => sum + s.effectiveDemandPerMin * (1 + s.localBoostLevel * 0.2), 0) *
     concourseMult;
 
-  const surgeSpeedBoost = city.surgeMultiplier > 1.01 ? 1 + (city.surgeMultiplier - 1) * 0.65 : 1;
-  const expressMpMult = getMasterplanBonus(company, 'express-routing', 0.12);
+  const surgeSpeedBoost = 1 + ((city.surgeBoostPct ?? 0) / 100) * 0.75;
+  const expressMpMult = getMasterplanBonus(company, 'express-routing', 0.15);
   const hubMgr = getHubManagerPassive(city);
 
   let fleetRate = 0;
+  let projectedCashPerSec = 0;
   let loadSum = 0;
   let capSum = 0;
   let brokenVehicleCount = 0;
@@ -921,13 +1114,14 @@ export function recomputeCityTelemetry(city: CityState, company: CompanyState | 
   for (const line of city.lines) {
     let lLoad = 0;
     let lCap = 0;
+    let lineRidersPerMin = 0;
     const lVehs = city.vehicles.filter((v) => v.lineId === line.id);
     const variant = getVariantById(line.variantId);
     const vStats = getVariantEffectiveStats(variant, company);
     const lineMgr = getLineManagerPassive(city, line.id);
     const effCap = getLineEffectiveCapacity(line, variant.capacity, company);
-    const speedUpg = 1 + (line.upgrades?.speed ?? 0) * 0.12;
-    const dwellUpg = Math.max(0.35, 1 - (line.upgrades?.dwell ?? 0) * 0.1);
+    const laneSpeedBonus = !MODE_META[line.mode].isSurfaceRoad ? 1 + (line.upgrades?.lanes ?? 0) * 0.15 : 1;
+    const trafficSpeedMult = getLineTrafficSpeedMult(city, line);
     const rapidBonus = isRapidMode(line.mode) ? expressMpMult : 1;
     for (const v of lVehs) {
       if (v.brokenDown) {
@@ -940,7 +1134,8 @@ export function recomputeCityTelemetry(city: CityState, company: CompanyState | 
         130 *
         modeSpeed *
         vStats.speedMult *
-        speedUpg *
+        laneSpeedBonus *
+        trafficSpeedMult *
         rapidBonus *
         lineMgr.speedMult *
         fleetLevelMult *
@@ -951,13 +1146,17 @@ export function recomputeCityTelemetry(city: CityState, company: CompanyState | 
       const tripSec = Math.max(
         10,
         (line.totalLength * loopFactor) / Math.max(32, speedPxPerSec) +
-          (martaActive ? 3.2 : 6.0) * dwellUpg * lineMgr.dwellMult * Math.max(2, line.stopIds.length)
+          (martaActive ? 3.2 : 5.5) * lineMgr.dwellMult * Math.max(2, line.stopIds.length)
       );
       const tripsPerMin = 60 / tripSec;
-      fleetRate += effCap * tripsPerMin * 0.66;
+      const unitCapPerMin = effCap * tripsPerMin * 0.65;
+      lineRidersPerMin += unitCapPerMin;
+      fleetRate += unitCapPerMin;
       lLoad += v.passengers;
       lCap += effCap;
     }
+    const lineFare = getLineTicketFare(city, company, line);
+    projectedCashPerSec += (lineRidersPerMin / 60) * lineFare;
     line.loadFactor = lCap > 0 ? Math.max(0, Math.min(1, lLoad / lCap)) : 0;
     loadSum += lLoad;
     capSum += lCap;
@@ -967,8 +1166,8 @@ export function recomputeCityTelemetry(city: CityState, company: CompanyState | 
     48 *
     hubLevelMult *
     hubMgr.clearMult *
-    (kenjiActive ? 2.1 : 1.0) *
-    (city.surgeMultiplier > 1.01 ? 1 + (city.surgeMultiplier - 1) * 0.55 : 1);
+    (kenjiActive ? 2.0 : 1.0) *
+    surgeSpeedBoost;
 
   let bottleneckStage: BottleneckStage = 'concourse';
   if (fleetRate <= concourseRate && fleetRate <= hubRate) {
@@ -977,9 +1176,12 @@ export function recomputeCityTelemetry(city: CityState, company: CompanyState | 
     bottleneckStage = 'hub';
   }
 
-  const effectiveThroughputPerMin = Math.min(Math.max(demandRate, concourseRate * 0.72), fleetRate, hubRate);
-  const avgFare = getAverageFarePerRider(city, company);
-  const grossCashPerSec = (effectiveThroughputPerMin / 60) * avgFare;
+  // Rolling 15s actual earnings from real alighting + hub clearing
+  const ledger = city.incomeLedger ?? [];
+  const totalDt = ledger.reduce((s, e) => s + e.dt, 0);
+  const totalCash = ledger.reduce((s, e) => s + e.cash, 0);
+  const actualCashPerSec = totalDt > 0.5 ? totalCash / totalDt : projectedCashPerSec;
+  const grossCashPerSec = totalDt >= 6 ? actualCashPerSec : (projectedCashPerSec * (1 - totalDt / 6) + actualCashPerSec * (totalDt / 6));
 
   let finesPerSec = 0;
   let crisisStationCount = 0;
@@ -999,7 +1201,7 @@ export function recomputeCityTelemetry(city: CityState, company: CompanyState | 
   }
 
   const rush = getRushPhaseInfo(city.clockHour ?? 7.5);
-  city.lastSafeBackgroundCashPerSec = Math.max(4, grossCashPerSec);
+  city.lastSafeBackgroundCashPerSec = Math.max(3, Math.min(grossCashPerSec, Math.max(3, projectedCashPerSec)));
   city.telemetry = {
     concourseRate: Math.round(concourseRate * 10) / 10,
     fleetRate: Math.round(fleetRate * 10) / 10,
@@ -1007,6 +1209,8 @@ export function recomputeCityTelemetry(city: CityState, company: CompanyState | 
     demandRate: Math.round(demandRate * 10) / 10,
     bottleneckStage,
     grossCashPerSec: Math.round(grossCashPerSec * 10) / 10,
+    projectedCashPerSec: Math.round(projectedCashPerSec * 10) / 10,
+    actualCashPerSec: Math.round(actualCashPerSec * 10) / 10,
     finesPerSec: Math.round(finesPerSec * 10) / 10,
     netCashPerSec: Math.round((grossCashPerSec - finesPerSec) * 10) / 10,
     avgLoadFactor: capSum > 0 ? Math.max(0, Math.min(1, loadSum / capSum)) : 0,
@@ -1016,6 +1220,11 @@ export function recomputeCityTelemetry(city: CityState, company: CompanyState | 
     totalQueue: Math.round(totalQueue),
     totalCapacity: Math.round(totalCapacity),
     moraleMultiplier: Math.round(moraleMult * 100) / 100,
+    moraleTarget,
+    moraleFactors,
+    trafficIndex: city.trafficIndex,
+    globalFareMult,
+    fareBreakdown,
     totalVehicles: city.vehicles.length,
     interchangeBonusPct: getCityInterchangeBonusPct(city),
     rushPhase: rush.phase,
@@ -1127,9 +1336,11 @@ function tickCityActive(
   const cityDef = getCityDef(city.cityId);
   const company = state.company;
   const companyName = company?.name ?? 'Transit Authority';
-  const capMpMult = getMasterplanBonus(company, 'platform-cap', 0.18);
-  const speedMpMult = getMasterplanBonus(company, 'fleet-speed', 0.12);
-  const hubMpMult = getMasterplanBonus(company, 'hub-clearing', 0.16);
+  const capMpMult = getMasterplanBonus(company, 'platform-cap', 0.2);
+  const speedMpMult = getMasterplanBonus(company, 'fleet-speed', 0.15);
+  const hubMpMult = getMasterplanBonus(company, 'hub-clearing', 0.2);
+  let tickCashEarned = 0;
+  let tickRidersCompleted = 0;
 
   if (city.goldenBoostRemainingSec > 0) city.goldenBoostRemainingSec = Math.max(0, city.goldenBoostRemainingSec - dt);
   for (const dr of city.dispatchers) {
@@ -1137,28 +1348,58 @@ function tickCityActive(
     if (dr.cooldownRemainingSec > 0) dr.cooldownRemainingSec = Math.max(0, dr.cooldownRemainingSec - dt);
   }
 
+  // Periodic Cookie-Clicker / Egg-Inc style ambient Gazette news + R&D hints
+  city.ambientGazetteTimer = (city.ambientGazetteTimer ?? 40) - dt;
+  if (city.ambientGazetteTimer <= 0) {
+    city.ambientGazetteTimer = 40 + Math.random() * 20;
+    pushGazette(
+      city,
+      buildAmbientGazetteArticle(
+        city.cityId,
+        city.gazetteEdition + 1,
+        companyName,
+        company?.unlockedTechModes ?? ['bus'],
+        company?.masterplanRanks ?? createEmptyMasterplanRanks(),
+        nowMs
+      )
+    );
+  }
+
+  // Hold-ONLY Boost: brief taps (<180ms) yield 0% boost! Holding ramps smoothly to maxBoostPct (+100%..+300%)
+  // and settles at 25% of maxBoostPct (never 0%) when battery drains while still held.
+  const maxBoostPct = getMaxSurgeBoostPct(company);
+  const maxEnergy = getMaxSurgeEnergy(company);
+  const sustainFloor = Math.round(maxBoostPct * 0.25);
   if (city.surgeHolding) {
-    if (city.surgeEnergy > 1) {
-      city.surgeEnergy = Math.max(0, city.surgeEnergy - dt * 18);
-      city.surgeMultiplier = Math.min(2.6, city.surgeMultiplier + dt * 2.4);
-    } else {
-      // Sustained trickle boost while user keeps holding instead of forcibly cancelling!
-      city.surgeEnergy = Math.max(0, city.surgeEnergy - dt * 18);
-      city.surgeMultiplier = Math.max(1.35, city.surgeMultiplier - dt * 1.4);
+    city.surgeHoldElapsedSec = (city.surgeHoldElapsedSec ?? 0) + dt;
+    if (city.surgeHoldElapsedSec >= 0.18) {
+      if (city.surgeEnergy > 1) {
+        city.surgeEnergy = Math.max(0, city.surgeEnergy - dt * 13);
+        city.surgeBoostPct = Math.min(maxBoostPct, (city.surgeBoostPct ?? 0) + dt * (maxBoostPct * 0.72));
+      } else {
+        city.surgeEnergy = 0;
+        if ((city.surgeBoostPct ?? 0) > sustainFloor) {
+          city.surgeBoostPct = Math.max(sustainFloor, (city.surgeBoostPct ?? 0) - dt * (maxBoostPct * 0.5));
+        } else {
+          city.surgeBoostPct = Math.min(sustainFloor, (city.surgeBoostPct ?? 0) + dt * (maxBoostPct * 0.4));
+        }
+      }
     }
   } else {
-    city.surgeEnergy = Math.min(100, city.surgeEnergy + dt * 16);
-    city.surgeMultiplier = Math.max(1.0, city.surgeMultiplier - dt * 1.1);
+    city.surgeHoldElapsedSec = 0;
+    city.surgeEnergy = Math.min(maxEnergy, (city.surgeEnergy ?? 0) + dt * (15 + (maxEnergy - 100) * 0.12));
+    city.surgeBoostPct = Math.max(0, (city.surgeBoostPct ?? 0) - dt * 65);
   }
+  city.surgeMultiplier = Math.round((1 + (city.surgeBoostPct ?? 0) / 100) * 100) / 100;
 
   const martaActive = getDispatcherActive(city, 'fleet-surge');
   const kenjiActive = getDispatcherActive(city, 'hub-lockdown');
   const repairShieldActive = getDispatcherActive(city, 'fleet-repair-shield');
   const fareAuditActive = getDispatcherActive(city, 'fare-audit');
-  const concourseCapMult = (1 + (city.concourseLevel - 1) * 0.25) * capMpMult;
-  const fleetLevelMult = (1 + (city.fleetLevel - 1) * 0.24) * speedMpMult;
-  const hubLevelMult = (1 + (city.hubLevel - 1) * 0.28) * hubMpMult;
-  const surgeSpeedBoost = city.surgeMultiplier > 1.01 ? 1 + (city.surgeMultiplier - 1) * 0.65 : 1;
+  const concourseCapMult = (1 + (city.concourseLevel - 1) * 0.2) * capMpMult;
+  const fleetLevelMult = (1 + (city.fleetLevel - 1) * 0.15) * speedMpMult;
+  const hubLevelMult = (1 + (city.hubLevel - 1) * 0.25) * hubMpMult;
+  const surgeSpeedBoost = 1 + ((city.surgeBoostPct ?? 0) / 100) * 0.75;
 
   // Advance 24h day/night clock (~3 min per full cycle)
   city.clockHour = ((city.clockHour ?? 7.5) + (dt / 180) * 24) % 24;
@@ -1226,7 +1467,12 @@ function tickCityActive(
 
   for (const st of city.stations) {
     if (st.isHub) continue;
-    st.capacity = Math.round((46 + st.localBoostLevel * 12) * concourseCapMult);
+    const baseCap = st.isInternationalGateway
+      ? 92 + (city.gatewayLevel ?? 0) * 28
+      : 46;
+    st.capacity = Math.round(
+      (baseCap + st.localBoostLevel * 12 + (st.interchangeLevel ?? 0) * 20) * concourseCapMult
+    );
     const demandScale = 1 + (city.concourseLevel - 1) * 0.12;
     const distDef = cityDef.districts.find((d) => d.id === st.districtId);
     let phaseDistrictMult = rush.demandMult;
@@ -1298,16 +1544,16 @@ function tickCityActive(
     });
   }
 
-  const classMoraleDrift =
-    city.lines.reduce((s, l) => s + FARE_CLASSES[l.fareClass].moraleDriftPerSec, 0) /
-    Math.max(1, city.lines.length);
-  if (activeCrisisCount > 0) {
-    city.morale = Math.max(15, city.morale - dt * 0.65 * activeCrisisCount);
+  city.trafficIndex = computeTrafficIndex(city, company);
+  const { target: moraleTarget } = computeMoraleBreakdown(city, company);
+  const diff = moraleTarget - city.morale;
+  const maxStep = Math.max(0.4, Math.abs(diff) * 0.4) * dt * 1.4;
+  if (Math.abs(diff) <= maxStep) {
+    city.morale = moraleTarget;
   } else {
-    const anyCongested = city.stations.some((s) => !s.isHub && s.alertLevel === 'congested');
-    const recovery = (anyCongested ? 0.04 : 0.24) + classMoraleDrift;
-    city.morale = Math.max(15, Math.min(100, city.morale + dt * recovery));
+    city.morale = Math.max(15, Math.min(100, city.morale + Math.sign(diff) * maxStep));
   }
+  void activeCrisisCount;
 
   // Dynamic Population & Tourism growth (high morale + Gateway + Tourism Promo boost; never declines offline)
   const gwLvl = city.gatewayLevel ?? 0;
@@ -1344,12 +1590,13 @@ function tickCityActive(
     const stopProgresses = findStopProgresses(line, city.stations);
     const lineVehicles = city.vehicles.filter((v) => v.lineId === line.id);
 
-    const expressMpMult = getMasterplanBonus(company, 'express-routing', 0.12);
-    const transferMpMult = getMasterplanBonus(company, 'interchange-flow', 0.15);
+    const expressMpMult = getMasterplanBonus(company, 'express-routing', 0.15);
+    const transferMpMult = getMasterplanBonus(company, 'interchange-flow', 0.2);
     const hubMgr = getHubManagerPassive(city);
     const lineMgr = getLineManagerPassive(city, line.id);
-    const speedUpg = 1 + (line.upgrades?.speed ?? 0) * 0.12;
-    const dwellUpg = Math.max(0.35, 1 - (line.upgrades?.dwell ?? 0) * 0.1);
+    const laneSpeedBonus = !MODE_META[line.mode].isSurfaceRoad ? 1 + (line.upgrades?.lanes ?? 0) * 0.15 : 1;
+    const trafficSpeedMult = getLineTrafficSpeedMult(city, line);
+    const dwellUpg = 1.0;
     const rapidBonus = isRapidMode(line.mode) ? expressMpMult : 1;
 
     for (const v of lineVehicles) {
@@ -1371,7 +1618,18 @@ function tickCityActive(
               const freeSeats = Math.max(0, effCap - v.passengers);
               const boarded = Math.min(maxOutbound, freeSeats, Math.floor(city.hubQueue));
               if (boarded > 0) {
-                city.hubQueue = Math.max(0, city.hubQueue - boarded);
+                const prevQ = city.hubQueue;
+                const frac = prevQ > 0 ? Math.min(1, boarded / prevQ) : 0;
+                const payout = (city.hubPendingCash ?? 0) * frac;
+                city.hubQueue = Math.max(0, prevQ - boarded);
+                city.hubPendingCash = Math.max(0, (city.hubPendingCash ?? 0) - payout);
+                if (payout > 0) {
+                  city.cash += payout;
+                  city.lifetimeCashEarned += payout;
+                  tickCashEarned += payout;
+                }
+                city.lifetimeRiders += boarded;
+                tickRidersCompleted += boarded;
                 v.passengers += boarded;
                 v.lastBoardedCount = boarded;
                 v.lastBoardedTick = state.simTimeSec;
@@ -1398,7 +1656,8 @@ function tickCityActive(
         130 *
         modeSpeed *
         vStats.speedMult *
-        speedUpg *
+        laneSpeedBonus *
+        trafficSpeedMult *
         rapidBonus *
         lineMgr.speedMult *
         fleetLevelMult *
@@ -1491,66 +1750,60 @@ function tickCityActive(
               transferMpMult *
               lineMgr.transferBonusMult *
               hubMgr.cityTransferMult;
-          const lineFareBoost = lineMgr.fareMult * rapidBonus;
-          const avgFare = getAverageFarePerRider(city, company);
+          const lineFare = getLineTicketFare(city, company, line);
           const stopIdx = line.stopIds.indexOf(hitStop.stationId);
           const isTerminus =
             !isLoopActive && (stopIdx === 0 || stopIdx === line.stopIds.length - 1);
 
-          // Real destination alighting on arrival so freeSeats open up along the line!
+          // Exact per-rider fare accounting (no invisible ambient trickle, no cross-mode inflation!)
           if (st.isHub) {
             const unloaded = v.passengers;
             if (unloaded > 0) {
               v.passengers = 0;
-              city.hubQueue = Math.min(city.hubCapacity * 2.5, city.hubQueue + unloaded);
-              const instantBonus = Math.round(unloaded * avgFare * 0.28 * icBoost * lineFareBoost);
-              if (instantBonus > 0) {
-                city.cash += instantBonus;
-                city.lifetimeCashEarned += instantBonus;
-                city.analytics.lineEarnings[line.id] =
-                  (city.analytics.lineEarnings[line.id] ?? 0) + instantBonus;
-                events.push({ kind: 'fare-cleared', amount: instantBonus, pos: st.pos });
+              const maxHubQ = city.hubCapacity * 2.5;
+              const nextQ = city.hubQueue + unloaded;
+              const pendingAdd = unloaded * lineFare * icBoost;
+              city.hubQueue = Math.min(maxHubQ, nextQ);
+              city.hubPendingCash = (city.hubPendingCash ?? 0) + pendingAdd;
+              if (nextQ > maxHubQ) {
+                city.hubPendingCash *= maxHubQ / nextQ;
               }
+              city.analytics.lineEarnings[line.id] =
+                (city.analytics.lineEarnings[line.id] ?? 0) + pendingAdd;
+              events.push({ kind: 'fare-cleared', amount: Math.round(pendingAdd), pos: st.pos });
             }
           } else if (v.passengers > 0) {
-            let unloadFrac = 0.38;
-            let earnFactor = 0.26;
-            let ridersCredit = 0.4;
-            let hubFeedFrac = 0.1;
+            let unloadFrac = 0.4;
+            let stopMult = 1.0;
 
             if (isTerminus) {
               unloadFrac = 1.0;
-              earnFactor = 0.36;
-              ridersCredit = 1.0;
-              hubFeedFrac = 0.2;
+              stopMult = icMult > 1.0 ? icBoost : 1.0;
             } else if (st.isInternationalGateway && gwLvl >= 1) {
               unloadFrac = 0.72;
-              earnFactor = 0.46 * (1 + gwLvl * 0.12);
-              ridersCredit = 0.75;
-              hubFeedFrac = 0.18;
+              stopMult = (1 + gwLvl * 0.25) * (icMult > 1.0 ? icBoost : 1.0);
             } else if (icMult > 1.0) {
               unloadFrac = 0.55;
-              earnFactor = 0.34;
-              ridersCredit = 0.55;
-              hubFeedFrac = 0.28;
+              stopMult = icBoost;
             }
 
             const alighted =
               unloadFrac >= 0.99 ? v.passengers : Math.min(v.passengers, Math.ceil(v.passengers * unloadFrac));
             if (alighted > 0) {
               v.passengers = Math.max(0, v.passengers - alighted);
-              const fareEarn = Math.round(alighted * avgFare * earnFactor * icBoost * lineFareBoost);
+              const fareEarn = alighted * lineFare * stopMult;
               if (fareEarn > 0) {
                 city.cash += fareEarn;
                 city.lifetimeCashEarned += fareEarn;
-                city.lifetimeRiders += alighted * ridersCredit;
+                city.lifetimeRiders += alighted;
+                tickCashEarned += fareEarn;
+                tickRidersCompleted += alighted;
                 city.analytics.lineEarnings[line.id] =
                   (city.analytics.lineEarnings[line.id] ?? 0) + fareEarn;
                 if (isTerminus || st.isInternationalGateway) {
-                  events.push({ kind: 'fare-cleared', amount: fareEarn, pos: st.pos });
+                  events.push({ kind: 'fare-cleared', amount: Math.round(fareEarn), pos: st.pos });
                 }
               }
-              city.hubQueue = Math.min(city.hubCapacity * 2.5, city.hubQueue + alighted * hubFeedFrac);
             }
           }
         }
@@ -1559,30 +1812,41 @@ function tickCityActive(
   }
 
   const hubMgrFinal = getHubManagerPassive(city);
-  city.hubCapacity = Math.round((115 + (city.hubLevel - 1) * 35) * capMpMult * hubMgrFinal.capMult);
-  city.hubQueue = Math.min(city.hubCapacity * 2.5, city.hubQueue);
+  city.hubCapacity = Math.round((120 + (city.hubLevel - 1) * 40) * capMpMult * hubMgrFinal.capMult);
+  const maxHubQFinal = city.hubCapacity * 2.5;
+  if (city.hubQueue > maxHubQFinal) {
+    city.hubPendingCash = (city.hubPendingCash ?? 0) * (maxHubQFinal / city.hubQueue);
+    city.hubQueue = maxHubQFinal;
+  }
   const hubRatePerSec =
     (48 / 60) *
     hubLevelMult *
     hubMgrFinal.clearMult *
-    (kenjiActive ? 2.1 : 1.0) *
-    (city.surgeMultiplier > 1.01 ? 1 + (city.surgeMultiplier - 1) * 0.55 : 1);
-  const cleared = Math.min(city.hubQueue, hubRatePerSec * dt);
-  if (cleared > 0) {
-    city.hubQueue -= cleared;
-    const earned = cleared * getAverageFarePerRider(city, company);
-    city.cash += earned;
-    city.lifetimeCashEarned += earned;
+    (kenjiActive ? 2.0 : 1.0) *
+    surgeSpeedBoost;
+  const prevHubQ = city.hubQueue;
+  const cleared = Math.min(prevHubQ, hubRatePerSec * dt);
+  if (cleared > 0 && prevHubQ > 0) {
+    const frac = Math.min(1, cleared / prevHubQ);
+    const earned = (city.hubPendingCash ?? 0) * frac;
+    city.hubQueue = Math.max(0, prevHubQ - cleared);
+    city.hubPendingCash = Math.max(0, (city.hubPendingCash ?? 0) - earned);
+    if (earned > 0) {
+      city.cash += earned;
+      city.lifetimeCashEarned += earned;
+      tickCashEarned += earned;
+    }
     city.lifetimeRiders += cleared;
+    tickRidersCompleted += cleared;
   }
 
-  const ambientRate = Math.min(city.telemetry.fleetRate, city.telemetry.hubRate) * 0.14;
-  if (ambientRate > 0) {
-    const ambientRiders = (ambientRate / 60) * dt;
-    const ambientEarned = ambientRiders * getAverageFarePerRider(city, company);
-    city.cash += ambientEarned;
-    city.lifetimeCashEarned += ambientEarned;
-    city.lifetimeRiders += ambientRiders;
+  // Push exact rolling 15s income ledger for honest HUD $/s
+  if (!Array.isArray(city.incomeLedger)) city.incomeLedger = [];
+  city.incomeLedger.push({ dt, cash: tickCashEarned, riders: tickRidersCompleted });
+  let ledgerDt = city.incomeLedger.reduce((s, e) => s + e.dt, 0);
+  while (ledgerDt > 15 && city.incomeLedger.length > 1) {
+    const dropped = city.incomeLedger.shift()!;
+    ledgerDt -= dropped.dt;
   }
 
   const droneFreqMult = getMasterplanBonus(company, 'drone-radar', 0.2);
@@ -1698,8 +1962,10 @@ export function simulateOffline(
       }
     }
     city.surgeHolding = false;
+    city.surgeHoldElapsedSec = 0;
+    city.surgeBoostPct = 0;
     city.surgeMultiplier = 1;
-    city.surgeEnergy = 100;
+    city.surgeEnergy = getMaxSurgeEnergy(state.company);
 
     report.cityEarnings.push({
       cityId: cityDef.id,
@@ -1737,7 +2003,7 @@ export function placeStation(
 
   const existingNames = new Set(city.stations.map((s) => s.name));
   const newName = generateStationName(evalRes.districtName, existingNames, line.mode);
-  const capMpMult = getMasterplanBonus(state.company, 'platform-cap', 0.18);
+  const capMpMult = getMasterplanBonus(state.company, 'platform-cap', 0.2);
 
   const st: StationState = {
     id: makeStationId(city, 'stop'),
@@ -2008,7 +2274,7 @@ export function deleteStation(
     }
   }
 
-  const refund = Math.round(Math.max(80, st.buildCostPaid * 0.5));
+  const refund = roundNiceCost(Math.max(80, st.buildCostPaid * 0.5));
   city.stations.splice(stIdx, 1);
   city.cash += refund;
 
@@ -2245,20 +2511,37 @@ export function upgradeStage(
 
   city.cash -= cost;
   city.totalUpgradesPurchased += 1;
-  const capMpMult = getMasterplanBonus(state.company, 'platform-cap', 0.18);
+  const capMpMult = getMasterplanBonus(state.company, 'platform-cap', 0.2);
 
   if (stage === 'concourse') {
     city.concourseLevel += 1;
-    const capMult = (1 + (city.concourseLevel - 1) * 0.25) * capMpMult;
+    const capMult = (1 + (city.concourseLevel - 1) * 0.2) * capMpMult;
     for (const s of city.stations) {
-      if (!s.isHub) s.capacity = Math.round((46 + s.localBoostLevel * 12) * capMult);
+      if (!s.isHub) {
+        const baseCap = s.isInternationalGateway
+          ? 92 + (city.gatewayLevel ?? 0) * 28
+          : 46;
+        s.capacity = Math.round(
+          (baseCap + s.localBoostLevel * 12 + (s.interchangeLevel ?? 0) * 20) * capMult
+        );
+      }
     }
   } else if (stage === 'fleet') {
     city.fleetLevel += 1;
   } else {
     city.hubLevel += 1;
-    city.hubCapacity = Math.round((115 + (city.hubLevel - 1) * 35) * capMpMult);
-    city.hubQueue = Math.max(0, city.hubQueue - 20);
+    city.hubCapacity = Math.round((120 + (city.hubLevel - 1) * 40) * capMpMult);
+    const prevQ = city.hubQueue;
+    const flush = Math.min(prevQ, 20);
+    if (flush > 0 && prevQ > 0) {
+      const frac = Math.min(1, flush / prevQ);
+      const payout = (city.hubPendingCash ?? 0) * frac;
+      city.hubQueue = Math.max(0, prevQ - flush);
+      city.hubPendingCash = Math.max(0, (city.hubPendingCash ?? 0) - payout);
+      city.cash += payout;
+      city.lifetimeCashEarned += payout;
+      city.lifetimeRiders += flush;
+    }
   }
 
   recomputeCityTelemetry(city, state.company);
@@ -2383,17 +2666,344 @@ export function setLineVariant(
 }
 
 export function setLineFareClass(
+  _state: GameState,
+  _lineId: string,
+  _fareClass: FareClass
+): { ok: boolean; reason?: string; events: SimEvent[] } {
+  return { ok: false, reason: 'Adjust fares per mode in City Stats & Fares', events: [] };
+}
+
+export function setModeFarePrice(
+  state: GameState,
+  mode: TransitMode,
+  price: number
+): { ok: boolean; reason?: string; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const preset = MODE_FARE_PRESETS[mode];
+  if (!preset || !preset.prices.includes(price)) {
+    return { ok: false, reason: 'Invalid fare tier', events: [] };
+  }
+  if (!city.modeFarePrices) city.modeFarePrices = createDefaultModeFarePrices();
+  city.modeFarePrices[mode] = price;
+  recomputeStationDemands(city, getCityDef(state.activeCityId));
+  recomputeCityTelemetry(city, state.company);
+  return {
+    ok: true,
+    events: [{ kind: 'upgrade', message: `${MODE_META[mode].shortLabel} fare set to $${price}` }],
+  };
+}
+
+export function unlockDistrict(
+  state: GameState,
+  districtId: string,
+  nowMs: number = Date.now()
+): { ok: boolean; reason?: string; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const cityDef = getCityDef(state.activeCityId);
+  const district = cityDef.districts.find((d) => d.id === districtId);
+  if (!district) return { ok: false, reason: 'District not found', events: [] };
+  if (!Array.isArray(city.unlockedDistrictIds)) city.unlockedDistrictIds = [];
+  if (city.unlockedDistrictIds.includes(districtId)) return { ok: true, events: [] };
+  if (city.cash < district.unlockCost) {
+    return { ok: false, reason: `Need $${district.unlockCost.toLocaleString()} to unlock ${district.name}`, events: [] };
+  }
+  city.cash -= district.unlockCost;
+  city.unlockedDistrictIds.push(districtId);
+  recomputeStationDemands(city, cityDef);
+  recomputeCityTelemetry(city, state.company);
+  pushGazette(
+    city,
+    buildDistrictUnlockedArticle(
+      city.cityId,
+      city.gazetteEdition + 1,
+      state.company?.name ?? 'Transit Authority',
+      district.name,
+      nowMs
+    )
+  );
+  return {
+    ok: true,
+    events: [{ kind: 'district-unlocked', message: `Unlocked ${district.name}!`, pos: district.labelPos }],
+  };
+}
+
+export function unlockTechMode(
+  state: GameState,
+  mode: TransitMode,
+  nowMs: number = Date.now()
+): { ok: boolean; reason?: string; events: SimEvent[] } {
+  const company = state.company;
+  const city = state.cities[state.activeCityId];
+  const cityDef = getCityDef(state.activeCityId);
+  if (!company) return { ok: false, reason: 'No company', events: [] };
+  if (!Array.isArray(company.unlockedTechModes)) company.unlockedTechModes = ['bus'];
+  if (company.unlockedTechModes.includes(mode)) return { ok: true, events: [] };
+  const cost = MODE_TECH_UNLOCK[mode];
+  if (company.blueprints < cost.bp) {
+    return { ok: false, reason: `Need ${cost.bp} BP`, events: [] };
+  }
+  if (city.cash < cost.cash) {
+    return { ok: false, reason: `Need $${cost.cash.toLocaleString()}`, events: [] };
+  }
+  company.blueprints -= cost.bp;
+  city.cash -= cost.cash;
+  company.unlockedTechModes.push(mode);
+  if (!city.unlockedModes.includes(mode)) city.unlockedModes.push(mode);
+  recomputeCityTelemetry(city, company);
+  pushGazette(
+    city,
+    buildModeUnlockedArticle(
+      city.cityId,
+      city.gazetteEdition + 1,
+      company.name,
+      cityDef.name,
+      MODE_META[mode].label,
+      nowMs
+    )
+  );
+  return {
+    ok: true,
+    events: [{ kind: 'mode-unlocked', message: `Researched ${MODE_META[mode].label}! Create a line on the map.` }],
+  };
+}
+
+export function setLineCode(
   state: GameState,
   lineId: string,
-  fareClass: FareClass
-): { ok: boolean; events: SimEvent[] } {
+  rawNumber: string
+): { ok: boolean; reason?: string; events: SimEvent[] } {
   const city = state.cities[state.activeCityId];
   const line = city.lines.find((l) => l.id === lineId);
-  if (!line) return { ok: false, events: [] };
-  line.fareClass = fareClass;
-  recomputeStationDemands(city);
-  recomputeCityTelemetry(city, state.company);
-  return { ok: true, events: [{ kind: 'upgrade', message: `${line.code} set to ${FARE_CLASSES[fareClass].label} fares` }] };
+  if (!line) return { ok: false, reason: 'Line not found', events: [] };
+  const cleaned = rawNumber.replace(/[^0-9A-Za-z]/g, '').toUpperCase().slice(0, 4);
+  if (!cleaned) return { ok: false, reason: 'Enter a line number', events: [] };
+  const prefix = MODE_META[line.mode].codePrefix;
+  const code = cleaned.startsWith(prefix) ? cleaned : `${prefix}${cleaned}`;
+  if (city.lines.some((l) => l.id !== lineId && l.code.toUpperCase() === code)) {
+    return { ok: false, reason: `Line ${code} already exists`, events: [] };
+  }
+  line.code = code;
+  line.name = code;
+  return { ok: true, events: [{ kind: 'upgrade', message: `Line renamed to ${code}` }] };
+}
+
+export function createLineWithStops(
+  state: GameState,
+  opts: {
+    mode: TransitMode;
+    code?: string;
+    color?: string;
+    stops: DraftLineStop[];
+  },
+  nowMs: number = Date.now()
+): { ok: boolean; reason?: string; lineId?: string; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const cityDef = getCityDef(state.activeCityId);
+  const company = state.company;
+  const { mode, stops } = opts;
+  if (!company?.unlockedTechModes?.includes(mode)) {
+    return { ok: false, reason: `Research ${MODE_META[mode].label} in R&D first`, events: [] };
+  }
+  if (city.lines.filter((l) => l.mode === mode).length >= MAX_LINES_PER_MODE) {
+    return { ok: false, reason: `Max ${MAX_LINES_PER_MODE} ${MODE_META[mode].label} lines reached`, events: [] };
+  }
+  if (stops.length < 2) {
+    return { ok: false, reason: 'Select or place at least 2 stops', events: [] };
+  }
+
+  const meta = MODE_META[mode];
+  const existingModeCount = city.lines.filter((l) => l.mode === mode).length;
+  const fallbackCode = `${meta.codePrefix}${existingModeCount + 1}`;
+  const rawCode = (opts.code ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase().slice(0, 4);
+  const code = rawCode ? (rawCode.startsWith(meta.codePrefix) ? rawCode : `${meta.codePrefix}${rawCode}`) : fallbackCode;
+  if (city.lines.some((l) => l.code.toUpperCase() === code)) {
+    return { ok: false, reason: `Line ${code} already exists`, events: [] };
+  }
+
+  const newStopEntries = stops.filter((s) => !s.stationId);
+  const lineFee = getNewLineCost(city, mode);
+  let newStopsCost = 0;
+  for (let i = 0; i < newStopEntries.length; i++) {
+    newStopsCost += roundNiceCost(UPGRADE_COSTS.stationBase * Math.pow(UPGRADE_COSTS.stationScale, city.stationsPlacedCount + i));
+  }
+  const totalCost = lineFee + newStopsCost;
+  if (city.cash < totalCost) {
+    return { ok: false, reason: `Need $${totalCost.toLocaleString()}`, events: [] };
+  }
+
+  // Validate stops (dock/land separation, unlocked districts, solid land, spacing, maxStops)
+  const unlockedSet = new Set(city.unlockedDistrictIds ?? []);
+  const modeVariants = getVariantsForMode(mode);
+  const unlockedVars = new Set(company.unlockedVariantIds ?? getStarterUnlockedVariantIds());
+  const defaultVariant = modeVariants.find((v) => unlockedVars.has(v.id)) ?? modeVariants[0];
+  const resolvedPositions: Vec2[] = [];
+  let nonHubCount = 0;
+
+  for (const ds of stops) {
+    if (ds.stationId) {
+      const existingSt = city.stations.find((s) => s.id === ds.stationId);
+      if (!existingSt) return { ok: false, reason: 'Selected station no longer exists', events: [] };
+      if (mode === 'ferry' && !existingSt.isDock) {
+        return { ok: false, reason: 'Ferry lines can only use waterfront docks', events: [] };
+      }
+      if (mode !== 'ferry' && existingSt.isDock) {
+        return { ok: false, reason: 'Land lines cannot use ferry docks', events: [] };
+      }
+      if (!existingSt.isHub) nonHubCount += 1;
+      resolvedPositions.push(existingSt.pos);
+    } else {
+      let checkPos = ds.pos;
+      if (mode === 'ferry') {
+        const shore = snapToShoreline(cityDef, ds.pos);
+        if (shore.snapDist > 180) return { ok: false, reason: 'Place ferry docks along the shoreline', events: [] };
+        checkPos = shore.pos;
+      } else if (findLandPolygonIndex(cityDef, ds.pos) === -1) {
+        return { ok: false, reason: 'Stations must be placed on solid land', events: [] };
+      }
+      const distDef = findDistrictAt(cityDef, checkPos);
+      if (distDef && !unlockedSet.has(distDef.id)) {
+        return { ok: false, reason: `Unlock ${distDef.name} first`, events: [] };
+      }
+      const tooCloseExisting = city.stations.some((s) => dist(s.pos, checkPos) < MIN_STATION_SPACING);
+      const tooCloseDraft = resolvedPositions.some((p) => dist(p, checkPos) < MIN_STATION_SPACING);
+      if (tooCloseExisting || tooCloseDraft) {
+        return { ok: false, reason: 'Stops are too close together', events: [] };
+      }
+      nonHubCount += 1;
+      resolvedPositions.push(checkPos);
+    }
+  }
+
+  if (nonHubCount > defaultVariant.maxStops) {
+    return { ok: false, reason: `${defaultVariant.name} supports up to ${defaultVariant.maxStops} stops`, events: [] };
+  }
+
+  const color = opts.color && /^#[0-9a-fA-F]{6}$/.test(opts.color) ? opts.color : meta.color;
+  const lineId = makeLineId(city, mode, existingModeCount + 1);
+  const existingNames = new Set(city.stations.map((s) => s.name));
+  const capMpMult = getMasterplanBonus(company, 'platform-cap', 0.2);
+
+  const uniqueExistingCount = new Set(stops.filter((s) => s.stationId).map((s) => s.stationId)).size;
+  if (uniqueExistingCount + newStopEntries.length < 2) {
+    return { ok: false, reason: 'Pick at least 2 distinct stops', events: [] };
+  }
+
+  const stopIds: string[] = [];
+  let newStopIdx = 0;
+  for (let i = 0; i < stops.length; i++) {
+    const ds = stops[i];
+    if (ds.stationId) {
+      if (!stopIds.includes(ds.stationId)) stopIds.push(ds.stationId);
+      continue;
+    }
+    const pos = resolvedPositions[i];
+    const paidCost = roundNiceCost(
+      UPGRADE_COSTS.stationBase * Math.pow(UPGRADE_COSTS.stationScale, city.stationsPlacedCount + newStopIdx)
+    );
+    newStopIdx += 1;
+    const distDef = findDistrictAt(cityDef, pos);
+    const stName =
+      ds.name && !existingNames.has(ds.name)
+        ? ds.name
+        : generateStationName(distDef?.name ?? code, existingNames, mode);
+    existingNames.add(stName);
+    const st: StationState = {
+      id: makeStationId(city, mode === 'ferry' ? 'dock' : 'st'),
+      name: stName,
+      districtId: distDef?.id ?? cityDef.hubDistrictId,
+      districtName: distDef?.name ?? 'District',
+      pos: { x: Math.round(pos.x), y: Math.round(pos.y) },
+      isHub: false,
+      lineId,
+      queue: 4,
+      capacity: Math.round(46 * (1 + (city.concourseLevel - 1) * 0.2) * capMpMult),
+      baseDemandPerMin: Math.round((distDef?.demandDensity ?? 1.15) * 14 * 10) / 10,
+      effectiveDemandPerMin: 14,
+      catchmentRadius: CATCHMENT_RADIUS,
+      alertLevel: 'nominal',
+      crisisTimer: 0,
+      crisisActive: false,
+      finePerSec: 0,
+      localBoostLevel: 0,
+      buildCostPaid: paidCost,
+      isDock: mode === 'ferry',
+      isMetroPortal: mode === 'metro',
+    };
+    city.stations.push(st);
+    city.stationsPlacedCount += 1;
+    stopIds.push(st.id);
+  }
+
+  city.cash -= totalCost;
+  if (!city.unlockedModes.includes(mode)) city.unlockedModes.push(mode);
+
+  const line: TransitLineState = {
+    id: lineId,
+    code,
+    name: code,
+    mode,
+    color,
+    variantId: defaultVariant.id,
+    isLoop: false,
+    loadFactor: 0.25,
+    stopIds,
+    segmentWaypoints: {},
+    edgeKeys: [],
+    polyline: [],
+    segmentLengths: [],
+    totalLength: 1,
+    offsetPolyline: [],
+    offsetSegmentLengths: [],
+    offsetTotalLength: 1,
+    congested: false,
+    upgrades: createEmptyLineUpgrades(),
+  };
+
+  city.lines.push(line);
+  recomputeStationDemands(city, cityDef);
+  rebuildAllLines(cityDef, city);
+
+  const poly = line.offsetPolyline.length >= 2 ? line.offsetPolyline : line.polyline;
+  const lens = line.offsetPolyline.length >= 2 ? line.offsetSegmentLengths : line.segmentLengths;
+  const total = line.offsetPolyline.length >= 2 ? line.offsetTotalLength : line.totalLength;
+  const sampled = samplePolyline(poly, lens, total, 0.2);
+  city.vehicles.push({
+    id: makeVehicleId(city),
+    lineId,
+    mode,
+    variantId: defaultVariant.id,
+    segmentIndex: sampled.segmentIndex,
+    segmentProgress: 0.2,
+    direction: 1,
+    passengers: 0,
+    dwellTimer: 0,
+    pendingBoard: false,
+    reliability: defaultVariant.reliability,
+    brokenDown: false,
+    atStationId: null,
+    pos: sampled.pos,
+    angle: sampled.angle,
+    lastBoardedCount: 0,
+    lastBoardedTick: 0,
+  });
+
+  recomputeCityTelemetry(city, company);
+  pushGazette(
+    city,
+    buildStationOpenedArticle(
+      city.cityId,
+      city.gazetteEdition + 1,
+      company.name,
+      `Line ${code}`,
+      cityDef.name,
+      nowMs
+    )
+  );
+  return {
+    ok: true,
+    lineId,
+    events: [{ kind: 'line-created', message: `Opened ${code} (${stopIds.length} stops)` }],
+  };
 }
 
 export function unlockMode(
@@ -2440,7 +3050,7 @@ export function unlockMode(
     upgrades: createEmptyLineUpgrades(),
   };
 
-  const capMpMult = getMasterplanBonus(state.company, 'platform-cap', 0.18);
+  const capMpMult = getMasterplanBonus(state.company, 'platform-cap', 0.2);
   const existingNames = new Set(city.stations.map((s) => s.name));
 
   if (mode === 'ferry') {
@@ -2740,6 +3350,78 @@ export function buyMasterplanUpgrade(
   return { ok: true, events: [{ kind: 'masterplan', message: `${def.name} Rank ${rank + 1}` }] };
 }
 
+export function hireDispatcher(
+  state: GameState,
+  dispatcherId: DispatcherDef['id']
+): { ok: boolean; reason?: string; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const def = DISPATCHERS.find((d) => d.id === dispatcherId);
+  const rt = city.dispatchers.find((d) => d.id === dispatcherId);
+  if (!def || !rt) return { ok: false, reason: 'Crew member unavailable', events: [] };
+  if (rt.hired) return { ok: true, events: [] };
+  if (city.cash < def.hireCost) {
+    return { ok: false, reason: `Need $${def.hireCost.toLocaleString()} to hire ${def.name}`, events: [] };
+  }
+  city.cash -= def.hireCost;
+  rt.hired = true;
+  rt.level = 1;
+  recomputeCityTelemetry(city, state.company);
+  return { ok: true, events: [{ kind: 'dispatcher', message: `Hired ${def.name}!` }] };
+}
+
+export function upgradeDispatcher(
+  state: GameState,
+  dispatcherId: DispatcherDef['id']
+): { ok: boolean; reason?: string; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const def = DISPATCHERS.find((d) => d.id === dispatcherId);
+  const rt = city.dispatchers.find((d) => d.id === dispatcherId);
+  if (!def || !rt) return { ok: false, reason: 'Crew member unavailable', events: [] };
+  if (!rt.hired) return { ok: false, reason: `Hire ${def.name} first`, events: [] };
+  const lvl = Math.max(1, rt.level ?? 1);
+  if (lvl >= MAX_DISPATCHER_LEVEL) {
+    return { ok: false, reason: `${def.name} is at max level`, events: [] };
+  }
+  const cost = getDispatcherUpgradeCost(def, lvl);
+  if (city.cash < cost) {
+    return { ok: false, reason: `Need $${cost.toLocaleString()}`, events: [] };
+  }
+  city.cash -= cost;
+  rt.level = lvl + 1;
+  city.totalUpgradesPurchased += 1;
+  recomputeCityTelemetry(city, state.company);
+  return { ok: true, events: [{ kind: 'dispatcher', message: `${def.name} promoted to Lv ${rt.level}` }] };
+}
+
+export function upgradeInterchange(
+  state: GameState,
+  stationId: string
+): { ok: boolean; reason?: string; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const st = city.stations.find((s) => s.id === stationId);
+  if (!st) return { ok: false, reason: 'Station not found', events: [] };
+  if (getLinesServingStation(city, stationId).length < 2) {
+    return { ok: false, reason: 'Connect at least 2 lines to create an Interchange', events: [] };
+  }
+  const lvl = st.interchangeLevel ?? 0;
+  if (lvl >= MAX_INTERCHANGE_LEVEL) {
+    return { ok: false, reason: 'Interchange already at max level', events: [] };
+  }
+  const cost = roundNiceCost(400 * Math.pow(1.75, lvl));
+  if (city.cash < cost) {
+    return { ok: false, reason: `Need $${cost.toLocaleString()}`, events: [] };
+  }
+  city.cash -= cost;
+  st.interchangeLevel = lvl + 1;
+  st.capacity += 20;
+  city.totalUpgradesPurchased += 1;
+  recomputeCityTelemetry(city, state.company);
+  return {
+    ok: true,
+    events: [{ kind: 'interchange-upgraded', message: `${st.name} Interchange Lv ${st.interchangeLevel}`, pos: st.pos }],
+  };
+}
+
 export function triggerDispatcher(
   state: GameState,
   dispatcherId: DispatcherDef['id']
@@ -2748,11 +3430,13 @@ export function triggerDispatcher(
   const def = DISPATCHERS.find((d) => d.id === dispatcherId);
   const rt = city.dispatchers.find((d) => d.id === dispatcherId);
   if (!def || !rt) return { ok: false, reason: 'Dispatcher unavailable', events: [] };
+  if (!rt.hired) return { ok: false, reason: `Hire ${def.name} first`, events: [] };
   if (rt.activeRemainingSec > 0) return { ok: false, reason: 'Already active', events: [] };
   if (rt.cooldownRemainingSec > 0) return { ok: false, reason: `Cooling down (${Math.ceil(rt.cooldownRemainingSec)}s)`, events: [] };
 
-  rt.activeRemainingSec = def.durationSec;
-  rt.cooldownRemainingSec = def.cooldownSec;
+  const lvl = Math.max(1, rt.level ?? 1);
+  rt.activeRemainingSec = Math.round(def.durationSec * (1 + (lvl - 1) * 0.1));
+  rt.cooldownRemainingSec = Math.round(def.cooldownSec * Math.max(0.55, 1 - (lvl - 1) * 0.1));
   if (def.effectKind === 'hub-lockdown') {
     for (const s of city.stations) {
       if (!s.isHub) {
@@ -2776,6 +3460,9 @@ export function setSurgeHolding(state: GameState, holding: boolean): SimEvent[] 
   const city = state.cities[state.activeCityId];
   const wasHolding = city.surgeHolding;
   city.surgeHolding = holding;
+  if (!holding) {
+    city.surgeHoldElapsedSec = 0;
+  }
   if (holding && !wasHolding) {
     return [{ kind: 'surge-start' }];
   }
@@ -2880,11 +3567,18 @@ export function boostStationPlatform(
   const city = state.cities[state.activeCityId];
   const st = city.stations.find((s) => s.id === stationId);
   if (!st || st.isHub) return { ok: false, reason: 'Invalid station', cost: 0, events: [] };
-  const cost = Math.round(145 * Math.pow(1.65, st.localBoostLevel));
+  const cost = roundNiceCost(150 * Math.pow(1.65, st.localBoostLevel));
   if (city.cash < cost) return { ok: false, reason: `Need $${cost}`, cost, events: [] };
   city.cash -= cost;
   st.localBoostLevel += 1;
-  st.capacity = Math.round((46 + st.localBoostLevel * 12) * (1 + (city.concourseLevel - 1) * 0.25) * getMasterplanBonus(state.company, 'platform-cap', 0.18));
+  const baseCap = st.isInternationalGateway
+    ? 92 + (city.gatewayLevel ?? 0) * 28
+    : 46;
+  st.capacity = Math.round(
+    (baseCap + st.localBoostLevel * 12 + (st.interchangeLevel ?? 0) * 20) *
+      (1 + (city.concourseLevel - 1) * 0.2) *
+      getMasterplanBonus(state.company, 'platform-cap', 0.2)
+  );
   st.queue = Math.max(0, st.queue - 6);
   recomputeCityTelemetry(city, state.company);
   return { ok: true, cost, events: [{ kind: 'upgrade', message: `${st.name} platform expanded` }] };
@@ -2906,6 +3600,8 @@ export function switchCity(
   }
 
   state.cities[state.activeCityId].surgeHolding = false;
+  state.cities[state.activeCityId].surgeHoldElapsedSec = 0;
+  state.cities[state.activeCityId].surgeBoostPct = 0;
   state.cities[state.activeCityId].surgeMultiplier = 1;
 
   state.activeCityId = targetCityId;
@@ -3096,6 +3792,10 @@ export function upgradeInternationalGateway(
   }
   city.cash -= cost;
   city.gatewayLevel = currentLvl + 1;
+  if (!Array.isArray(city.unlockedDistrictIds)) city.unlockedDistrictIds = [];
+  if (!city.unlockedDistrictIds.includes(cityDef.gateway.districtId)) {
+    city.unlockedDistrictIds.push(cityDef.gateway.districtId);
+  }
   city.tourismIndex = Math.min(100, (city.tourismIndex ?? 25) + 8);
   city.population = (city.population ?? 120000) + 15000;
   city.totalUpgradesPurchased += 1;
@@ -3184,15 +3884,25 @@ export function renameStation(
 export function upgradeLine(
   state: GameState,
   lineId: string,
-  kind: 'speed' | 'capacity' | 'dwell' | 'depot'
+  kind: 'capacity' | 'lanes' | 'depot' | 'speed' | 'dwell'
 ): { ok: boolean; reason?: string; events: SimEvent[] } {
   const city = state.cities[state.activeCityId];
   const line = city.lines.find((l) => l.id === lineId);
   if (!line) return { ok: false, reason: 'Line not found', events: [] };
   if (!line.upgrades) line.upgrades = createEmptyLineUpgrades();
   if (typeof line.upgrades.depot !== 'number') line.upgrades.depot = 0;
-  const maxLvl = kind === 'depot' ? MAX_LINE_DEPOT_LEVEL : 10;
-  if (line.upgrades[kind] >= maxLvl) {
+  if (typeof line.upgrades.lanes !== 'number') line.upgrades.lanes = 0;
+  const maxLvl =
+    kind === 'depot'
+      ? MAX_LINE_DEPOT_LEVEL
+      : kind === 'lanes'
+        ? getMaxLineLaneLevel(state.company, line.mode)
+        : MAX_LINE_CAPACITY_LEVEL;
+  const curLvl = line.upgrades[kind] ?? 0;
+  if (curLvl >= maxLvl) {
+    if (kind === 'lanes' && MODE_META[line.mode].isSurfaceRoad && curLvl >= 2 && (state.company?.masterplanRanks?.['dedicated-lanes'] ?? 0) < 1) {
+      return { ok: false, reason: 'Research Dedicated Lanes in R&D for Lv 3–4', events: [] };
+    }
     return { ok: false, reason: `${line.code} ${kind} already maxed`, events: [] };
   }
   const cost = getLineUpgradeCost(line, kind);
@@ -3200,20 +3910,22 @@ export function upgradeLine(
     return { ok: false, reason: `Need $${cost.toLocaleString()}`, events: [] };
   }
   city.cash -= cost;
-  line.upgrades[kind] += 1;
+  line.upgrades[kind] = curLvl + 1;
   city.totalUpgradesPurchased += 1;
   recomputeCityTelemetry(city, state.company);
   const label =
-    kind === 'speed'
-      ? 'Signal Priority'
+    kind === 'lanes'
+      ? MODE_META[line.mode].isSurfaceRoad
+        ? 'Priority Lane'
+        : 'Express Signal'
       : kind === 'capacity'
-        ? 'Cabin Retrofit'
+        ? 'Capacity'
         : kind === 'depot'
-          ? 'Line Depot Slot'
-          : 'Express Boarding';
+          ? 'Depot Slot'
+          : kind;
   return {
     ok: true,
-    events: [{ kind: 'upgrade', message: `${line.code} ${label} L${line.upgrades[kind]}` }],
+    events: [{ kind: 'upgrade', message: `${line.code} ${label} Lv ${line.upgrades[kind]}` }],
   };
 }
 
@@ -3221,11 +3933,12 @@ export function assignDispatcher(
   state: GameState,
   dispatcherId: DispatcherDef['id'],
   targetId: string | null
-): { ok: boolean; events: SimEvent[] } {
+): { ok: boolean; reason?: string; events: SimEvent[] } {
   const city = state.cities[state.activeCityId];
   const rt = city.dispatchers.find((d) => d.id === dispatcherId);
   const def = DISPATCHERS.find((d) => d.id === dispatcherId);
   if (!rt || !def) return { ok: false, events: [] };
+  if (!rt.hired) return { ok: false, reason: `Hire ${def.name} first`, events: [] };
   if (targetId) {
     for (const other of city.dispatchers) {
       if (other.id !== dispatcherId && other.assignedTargetId === targetId) {
@@ -3330,6 +4043,9 @@ export function triggerCharterPrestige(
   refreshed.seedGrantReceived = city.seedGrantReceived;
   if ((city.gatewayLevel ?? 0) >= 1) {
     refreshed.gatewayLevel = 1;
+    if (!refreshed.unlockedDistrictIds.includes(cityDef.gateway.districtId)) {
+      refreshed.unlockedDistrictIds.push(cityDef.gateway.districtId);
+    }
     const gwStation = refreshed.stations.find((s) => s.isInternationalGateway);
     if (gwStation) {
       gwStation.capacity = Math.round(92 + refreshed.gatewayLevel * 28);

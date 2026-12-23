@@ -8,11 +8,13 @@ import type {
   CityDef,
   CityId,
   CityState,
+  DraftLineStop,
   GameState,
   PlacementEvaluation,
   StationState,
   ThemeMode,
   TransitLineState,
+  TransitMode,
   Vec2,
   VehicleState,
 } from '../sim/types';
@@ -520,6 +522,8 @@ export interface WorldStageCallbacks {
   onPlacementConfirmDirect: () => void;
   onWaypointDrag: (lineId: string, legIndex: number, worldPos: Vec2) => void;
   onDragConnectStations: (lineId: string, fromStationId: string, toStationId: string) => void;
+  onDistrictTap?: (districtId: string) => void;
+  onDraftLineTap?: (worldPos: Vec2) => void;
 }
 
 export class WorldStage {
@@ -530,6 +534,7 @@ export class WorldStage {
   private waterShimmerLayer: Graphics;
   private ambientLayer: Graphics;
   private boundsLayer: Graphics;
+  private boundsMask: Graphics;
   private heatmapLayer: Graphics;
   private linesLayer: Graphics;
   private routeEditLayer: Graphics;
@@ -541,7 +546,8 @@ export class WorldStage {
   private timeTintLayer: Graphics;
   private popupLayer: Container;
   private stationBadges = new Map<string, { count: Text; label: Text; orphanTag?: Text; gatewayTag?: Text }>();
-  private districtLabels: Array<{ text: Text; pos: Vec2 }> = [];
+  private districtLabels: Array<{ text: Text; pos: Vec2; id: string }> = [];
+  private districtLockBadges = new Map<string, Text>();
   private lastVehicleBoardTick = new Map<string, number>();
 
   private callbacks: WorldStageCallbacks;
@@ -572,6 +578,12 @@ export class WorldStage {
   private placementMode = false;
   private heatmapEnabled = false;
   private placementEval: PlacementEvaluation | null = null;
+  private draftLine: { active: boolean; mode: TransitMode; color: string; stops: DraftLineStop[] } = {
+    active: false,
+    mode: 'bus',
+    color: '#22D3EE',
+    stops: [],
+  };
   private routeEditLineId: string | null = null;
   private activePointers = new Map<number, { x: number; y: number }>();
   private dragStart: { x: number; y: number; camX: number; camY: number } | null = null;
@@ -594,6 +606,8 @@ export class WorldStage {
     this.waterShimmerLayer = new Graphics();
     this.ambientLayer = new Graphics();
     this.boundsLayer = new Graphics();
+    this.boundsMask = new Graphics();
+    this.boundsLayer.mask = this.boundsMask;
     this.heatmapLayer = new Graphics();
     this.linesLayer = new Graphics();
     this.routeEditLayer = new Graphics();
@@ -644,6 +658,7 @@ export class WorldStage {
       this.cartoLayer,
       this.waterShimmerLayer,
       this.ambientLayer,
+      this.boundsMask,
       this.boundsLayer,
       this.heatmapLayer,
       this.linesLayer,
@@ -740,6 +755,14 @@ export class WorldStage {
     if (changed && this.builtCityId && active) {
       // Gently pull back slightly so user can explore more districts while placing
       this.targetZoom = Math.max(0.26, Math.min(this.targetZoom, 0.48));
+    }
+  }
+
+  public setDraftLine(active: boolean, mode: TransitMode, color: string, stops: DraftLineStop[]): void {
+    const changed = this.draftLine.active !== active;
+    this.draftLine = { active, mode, color, stops };
+    if (changed && this.builtCityId && active) {
+      this.targetZoom = Math.max(0.26, Math.min(this.targetZoom, 0.46));
     }
   }
 
@@ -959,6 +982,19 @@ export class WorldStage {
     const state = this.latestState;
     if (!state) return;
 
+    if (this.draftLine.active) {
+      const city = state.cities[state.activeCityId];
+      for (const st of city.stations) {
+        const hitR = st.isHub ? 52 : 42;
+        if (dist(worldPos, st.pos) < hitR) {
+          this.callbacks.onStationTap(st.id);
+          return;
+        }
+      }
+      this.callbacks.onDraftLineTap?.(worldPos);
+      return;
+    }
+
     if (this.placementMode) {
       if (
         this.placementEval &&
@@ -998,6 +1034,19 @@ export class WorldStage {
         return;
       }
     }
+
+    // Check locked district unlock badge tap (avoid accidental purchases on empty map taps)
+    if (!this.routeEditLineId && this.callbacks.onDistrictTap) {
+      const def = getCityDef(city.cityId);
+      const unlocked = new Set(city.unlockedDistrictIds ?? []);
+      for (const d of def.districts) {
+        if (unlocked.has(d.id)) continue;
+        if (dist(worldPos, d.labelPos) < Math.max(92, 62 / this.zoom)) {
+          this.callbacks.onDistrictTap(d.id);
+          return;
+        }
+      }
+    }
   }
 
   private buildCity(cityId: CityId): void {
@@ -1010,6 +1059,8 @@ export class WorldStage {
 
     this.cartoLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.districtLabels = [];
+    for (const b of this.districtLockBadges.values()) b.destroy();
+    this.districtLockBadges.clear();
     this.ambientCars = [];
     this.ambientWalkers = [];
     this.ambientBoats = [];
@@ -1018,7 +1069,16 @@ export class WorldStage {
 
     const def = getCityDef(cityId);
     const rand = seededRand(def.seed);
-    const g = new Graphics();
+    this.boundsMask.clear();
+    for (const lp of def.landPolygons) {
+      if (lp.length < 3) continue;
+      this.boundsMask.beginPath();
+      this.boundsMask.moveTo(lp[0].x, lp[0].y);
+      for (let i = 1; i < lp.length; i++) this.boundsMask.lineTo(lp[i].x, lp[i].y);
+      this.boundsMask.closePath();
+      this.boundsMask.fill(0xffffff);
+    }
+    let g = new Graphics();
 
     // 1. Endless ocean plate
     g.beginPath();
@@ -1105,18 +1165,33 @@ export class WorldStage {
       g.stroke({ width: 2.0, color: pal.contourStroke, alpha: 0.58 });
     }
 
-    // 7. District terrain shading & core illumination
+    this.cartoLayer.addChild(g);
+
+    // 7. District terrain shading & core illumination (clipped strictly to island shorelines)
+    const tintG = new Graphics();
+    const tintMask = new Graphics();
+    for (const lp of def.landPolygons) {
+      if (lp.length < 3) continue;
+      tintMask.beginPath();
+      tintMask.moveTo(lp[0].x, lp[0].y);
+      for (let i = 1; i < lp.length; i++) tintMask.lineTo(lp[i].x, lp[i].y);
+      tintMask.closePath();
+      tintMask.fill(0xffffff);
+    }
     for (const d of def.districts) {
       const tint = pal.districtTints[d.kind] ?? pal.districtTints.residential;
-      g.beginPath();
-      g.poly(d.polygon.flatMap((p) => [p.x, p.y]), true);
-      g.fill({ color: tint.fill, alpha: tint.alpha });
+      tintG.beginPath();
+      tintG.poly(d.polygon.flatMap((p) => [p.x, p.y]), true);
+      tintG.fill({ color: tint.fill, alpha: tint.alpha });
       if (d.kind === 'core' || d.kind === 'historic') {
-        g.beginPath();
-        g.circle(d.labelPos.x, d.labelPos.y + 40, 290);
-        g.fill({ color: pal.coreGlow, alpha: this.theme === 'dark' ? 0.045 : 0.03 });
+        tintG.beginPath();
+        tintG.circle(d.labelPos.x, d.labelPos.y + 40, 290);
+        tintG.fill({ color: pal.coreGlow, alpha: this.theme === 'dark' ? 0.045 : 0.03 });
       }
     }
+    tintG.mask = tintMask;
+    this.cartoLayer.addChild(tintMask, tintG);
+    g = new Graphics();
 
     // 8. Organic parks, forests & canopies
     for (const park of def.parks) {
@@ -1162,7 +1237,7 @@ export class WorldStage {
     // 9c. Custom vector Landmarks (Cathedral, Stadium, Campus, Lighthouse, Citadel, Observatory, Market Hall)
     this.drawLandmarks(g, def, pal);
 
-    // 10. Curved/diagonal organic roads with casings & dashed dividers
+    // 10. Fully connected island road hierarchy with curbs, sidewalks, junction caps & lane dividers
     const drawRoads = (
       tier: 'local' | 'avenue' | 'arterial' | 'highway',
       width: number,
@@ -1177,12 +1252,30 @@ export class WorldStage {
       }
       g.stroke({ width, color, alpha, cap: 'round', join: 'round' });
     };
-    drawRoads('local', 8, pal.roadLocal, 0.9);
-    drawRoads('avenue', 13, pal.roadAve, 0.95);
-    drawRoads('arterial', 18, pal.roadArt, 0.98);
-    // Highway shoulder casing + elevated deck + double centerline
-    drawRoads('highway', 28, pal.landShadow, this.theme === 'dark' ? 0.6 : 0.25);
-    drawRoads('highway', 22, pal.bridgeDeck, 0.98);
+    const sidewalkCol = this.theme === 'dark' ? 0x0c1624 : 0xcbd5e1;
+    // Outer sidewalk/curb shoulders so roads read cleanly against rotated buildings
+    drawRoads('local', 12, sidewalkCol, 0.72);
+    drawRoads('avenue', 18, sidewalkCol, 0.8);
+    drawRoads('arterial', 24, sidewalkCol, 0.86);
+    drawRoads('highway', 30, pal.landShadow, this.theme === 'dark' ? 0.66 : 0.28);
+
+    // Asphalt surfaces
+    drawRoads('local', 8.5, pal.roadLocal, 0.96);
+    drawRoads('avenue', 13.5, pal.roadAve, 0.98);
+    drawRoads('arterial', 18.5, pal.roadArt, 1);
+    drawRoads('highway', 22.5, pal.bridgeDeck, 1);
+
+    // Clean circular junction caps at road intersections
+    for (const road of def.roads) {
+      if (road.tier === 'local') continue;
+      const jr = road.tier === 'highway' ? 12 : road.tier === 'arterial' ? 9.5 : 7;
+      const jcol = road.tier === 'highway' ? pal.bridgeDeck : road.tier === 'arterial' ? pal.roadArt : pal.roadAve;
+      for (const pt of road.points) {
+        g.beginPath();
+        g.circle(pt.x, pt.y, jr);
+        g.fill(jcol);
+      }
+    }
 
     // Arterial dashed lane centerline
     g.beginPath();
@@ -1219,19 +1312,36 @@ export class WorldStage {
     }
     g.stroke({ width: 1.4, color: pal.bridgeLight, alpha: 0.45 });
 
-    // 11. Physical bridges (4 distinct architectural styles!)
+    // 11. Physical bridges (4 distinct architectural styles + stone shoreline abutments!)
     for (const br of def.bridges) {
       const dx = br.to.x - br.from.x;
       const dy = br.to.y - br.from.y;
       const len = Math.max(1, Math.hypot(dx, dy));
-      const nx = (-dy / len) * (br.width * 0.56);
-      const ny = (dx / len) * (br.width * 0.56);
+      const ux = dx / len;
+      const uy = dy / len;
+      const nx = -uy * (br.width * 0.56);
+      const ny = ux * (br.width * 0.56);
 
       // Cast water shadow
       g.beginPath();
       g.moveTo(br.from.x + 7, br.from.y + 11);
       g.lineTo(br.to.x + 7, br.to.y + 11);
       g.stroke({ width: br.width + 10, color: pal.bridgeShadow, alpha: 0.58, cap: 'butt' });
+
+      // Stone shoreline abutments on both bridge ends
+      for (const end of [br.from, br.to]) {
+        const abW = br.width * 0.72;
+        const abL = 14;
+        g.beginPath();
+        g.poly([
+          end.x - ux * abL - uy * abW, end.y - uy * abL + ux * abW,
+          end.x + ux * abL - uy * abW, end.y + uy * abL + ux * abW,
+          end.x + ux * abL + uy * abW, end.y + uy * abL - ux * abW,
+          end.x - ux * abL + uy * abW, end.y - uy * abL - ux * abW,
+        ]);
+        g.fill(this.theme === 'dark' ? 0x334155 : 0x94a3b8);
+        g.stroke({ width: 2, color: pal.bridgeRail, alpha: 0.9 });
+      }
 
       // Solid deck
       g.beginPath();
@@ -1341,7 +1451,7 @@ export class WorldStage {
       label.position.set(d.labelPos.x, d.labelPos.y);
       label.alpha = 0.68;
       this.cartoLayer.addChild(label);
-      this.districtLabels.push({ text: label, pos: d.labelPos });
+      this.districtLabels.push({ text: label, pos: d.labelPos, id: d.id });
     }
 
     // Ambient traffic cars (~115 weighted toward highways & dense arterials!)
@@ -1596,70 +1706,145 @@ export class WorldStage {
   }
 
   private drawCityBlocks(g: Graphics, def: CityDef, rand: () => number, pal: Palette): void {
-    const step = 54;
-    for (let x = 20; x < def.worldWidth - 20; x += step) {
-      for (let y = 20; y < def.worldHeight - 20; y += step) {
-        const pt = { x: x + 20, y: y + 20 };
+    const placed: Vec2[] = [];
+    const drawLot = (
+      cx: number,
+      cy: number,
+      ux: number,
+      uy: number,
+      w: number,
+      h: number,
+      heightBoost: number
+    ) => {
+      const nx = -uy;
+      const ny = ux;
+      const hw = w * 0.5;
+      const hh = h * 0.5;
+      const shOff = 3 + heightBoost * 7;
+      // Drop shadow quad
+      g.beginPath();
+      g.poly([
+        cx - ux * hw - nx * hh + shOff, cy - uy * hw - ny * hh + shOff * 1.1,
+        cx + ux * hw - nx * hh + shOff, cy + uy * hw - ny * hh + shOff * 1.1,
+        cx + ux * hw + nx * hh + shOff, cy + uy * hw + ny * hh + shOff * 1.1,
+        cx - ux * hw + nx * hh + shOff, cy - uy * hw + ny * hh + shOff * 1.1,
+      ]);
+      g.fill({ color: pal.landShadow, alpha: this.theme === 'dark' ? 0.52 : 0.24 });
+
+      const roofTone = heightBoost > 0.8 ? pal.roofHigh : heightBoost > 0.56 ? pal.roofMid : pal.roofLow;
+      g.beginPath();
+      g.poly([
+        cx - ux * hw - nx * hh, cy - uy * hw - ny * hh,
+        cx + ux * hw - nx * hh, cy + uy * hw - ny * hh,
+        cx + ux * hw + nx * hh, cy + uy * hw + ny * hh,
+        cx - ux * hw + nx * hh, cy - uy * hw + ny * hh,
+      ]);
+      g.fill({ color: roofTone, alpha: 0.94 });
+      g.stroke({ width: 1.15, color: pal.roofStroke, alpha: 0.72 });
+
+      if (heightBoost > 0.72) {
+        const iw = hw * 0.58;
+        const ih = hh * 0.58;
+        g.beginPath();
+        g.poly([
+          cx - ux * iw - nx * ih, cy - uy * iw - ny * ih,
+          cx + ux * iw - nx * ih, cy + uy * iw - ny * ih,
+          cx + ux * iw + nx * ih, cy + uy * iw + ny * ih,
+          cx - ux * iw + nx * ih, cy - uy * iw + ny * ih,
+        ]);
+        g.fill({ color: pal.roofStroke, alpha: 0.56 });
+      }
+
+      if (this.theme === 'dark' && rand() < heightBoost * 0.72) {
+        const litColor = rand() < 0.62 ? pal.windowWarm : pal.windowCool;
+        const wx = cx - ux * (hw * 0.42) - nx * (hh * 0.35);
+        const wy = cy - uy * (hw * 0.42) - ny * (hh * 0.35);
+        g.beginPath();
+        g.circle(wx, wy, 2.3);
+        g.fill({ color: litColor, alpha: 0.72 + rand() * 0.25 });
+        if (heightBoost > 0.68 && rand() < 0.62) {
+          const wx2 = cx + ux * (hw * 0.42) + nx * (hh * 0.32);
+          const wy2 = cy + uy * (hw * 0.42) + ny * (hh * 0.32);
+          g.beginPath();
+          g.circle(wx2, wy2, 2.1);
+          g.fill({ color: litColor, alpha: 0.58 });
+        }
+      }
+    };
+
+    // 1. Primary road-aligned parcels facing both sides of every road segment
+    for (const r of def.roads) {
+      const roadPad = r.tier === 'highway' ? 33 : r.tier === 'arterial' ? 28 : 22;
+      for (let i = 0; i < r.points.length - 1; i++) {
+        const a = r.points[i];
+        const b = r.points[i + 1];
+        const len = dist(a, b);
+        if (len < 36) continue;
+        const ux = (b.x - a.x) / len;
+        const uy = (b.y - a.y) / len;
+        const nx = -uy;
+        const ny = ux;
+        const count = Math.floor(len / 44);
+        for (let k = 0; k < count; k++) {
+          const t = (k + 0.5) / Math.max(1, count);
+          const bx = a.x + (b.x - a.x) * t;
+          const by = a.y + (b.y - a.y) * t;
+          for (const side of [-1, 1]) {
+            const w = 18 + rand() * 14;
+            const h = 15 + rand() * 14;
+            const offset = roadPad + h * 0.5 + rand() * 5;
+            const cx = bx + nx * side * offset;
+            const cy = by + ny * side * offset;
+            const pt = { x: cx, y: cy };
+            if (!def.landPolygons.some((poly) => pointInPolygon(pt, poly))) continue;
+            if (def.parks.some((pk) => pointInPolygon(pt, pk.polygon))) continue;
+            if (dist(pt, def.gateway.pos) < 165) continue;
+            if (def.landmarks.some((lm) => dist(pt, lm.pos) < lm.radius * 0.62 + 24)) continue;
+            const d = def.districts.find((distDef) => pointInPolygon(pt, distDef.polygon));
+            const density = d ? d.blockDensity : 0.25;
+            if (rand() > density) continue;
+            if (placed.some((p) => dist(p, pt) < 28)) continue;
+            // Ensure lot doesn't sit on another road
+            let hitRoad = false;
+            for (const other of def.roads) {
+              for (let j = 0; j < other.points.length - 1; j++) {
+                const proj = closestPointOnSegment(pt, other.points[j], other.points[j + 1]);
+                const pad2 = other.tier === 'highway' ? 23 : other.tier === 'arterial' ? 19 : 14;
+                if (dist(pt, proj) < pad2) { hitRoad = true; break; }
+              }
+              if (hitRoad) break;
+            }
+            if (hitRoad) continue;
+            placed.push(pt);
+            drawLot(cx, cy, ux, uy, w, h, d?.baseHeight ?? 0.36);
+          }
+        }
+      }
+    }
+
+    // 2. Interior block fill (slightly looser buildings/courtyards inside big dense blocks)
+    const step = 62;
+    for (let x = 140; x < def.worldWidth - 140; x += step) {
+      for (let y = 140; y < def.worldHeight - 140; y += step) {
+        const pt = { x: x + (rand() - 0.5) * 18, y: y + (rand() - 0.5) * 18 };
         if (!def.landPolygons.some((poly) => pointInPolygon(pt, poly))) continue;
         if (def.parks.some((pk) => pointInPolygon(pt, pk.polygon))) continue;
         if (dist(pt, def.gateway.pos) < 165) continue;
         if (def.landmarks.some((lm) => dist(pt, lm.pos) < lm.radius * 0.65 + 24)) continue;
-
-        let nearRoad = false;
-        for (const r of def.roads) {
-          for (let i = 0; i < r.points.length - 1; i++) {
-            const proj = closestPointOnSegment(pt, r.points[i], r.points[i + 1]);
-            const pad = r.tier === 'highway' ? 36 : r.tier === 'arterial' ? 30 : 21;
-            if (dist(pt, proj) < pad) {
-              nearRoad = true;
-              break;
-            }
-          }
-          if (nearRoad) break;
-        }
-        if (nearRoad) continue;
-
+        if (placed.some((p) => dist(p, pt) < 34)) continue;
         const d = def.districts.find((distDef) => pointInPolygon(pt, distDef.polygon));
-        const density = d ? d.blockDensity : 0.22;
-        if (rand() > density) continue;
-
-        const heightBoost = d?.baseHeight ?? 0.32;
-        const w = (heightBoost > 0.78 ? 22 : 16) + rand() * 19;
-        const h = (heightBoost > 0.78 ? 20 : 14) + rand() * 18;
-        const ox = x + rand() * 8;
-        const oy = y + rand() * 8;
-
-        // Taller skyscrapers in downtown core cast longer shadows and render stepped roof tiers!
-        const shOff = 3 + heightBoost * 7;
-        g.beginPath();
-        g.rect(ox + shOff, oy + shOff * 1.1, w, h);
-        g.fill({ color: pal.landShadow, alpha: this.theme === 'dark' ? 0.52 : 0.24 });
-
-        const roofTone = heightBoost > 0.8 ? pal.roofHigh : heightBoost > 0.56 ? pal.roofMid : pal.roofLow;
-        g.beginPath();
-        g.rect(ox, oy, w, h);
-        g.fill({ color: roofTone, alpha: 0.94 });
-        g.stroke({ width: 1.2, color: pal.roofStroke, alpha: 0.68 });
-
-        if (heightBoost > 0.74) {
-          // Stepped penthouse crown tier
-          const inset = 5;
-          g.beginPath();
-          g.rect(ox + inset, oy + inset, Math.max(6, w - inset * 2), Math.max(6, h - inset * 2));
-          g.fill({ color: pal.roofStroke, alpha: 0.55 });
-        }
-
-        if (this.theme === 'dark' && rand() < heightBoost * 0.7) {
-          const litColor = rand() < 0.6 ? pal.windowWarm : pal.windowCool;
-          g.beginPath();
-          g.rect(ox + 3.5, oy + 3.5, 4, 4);
-          g.fill({ color: litColor, alpha: 0.62 + rand() * 0.32 });
-          if (heightBoost > 0.7 && rand() < 0.65) {
-            g.beginPath();
-            g.rect(ox + w - 7.5, oy + h - 7.5, 3.6, 3.6);
-            g.fill({ color: litColor, alpha: 0.52 });
+        if (rand() > (d?.blockDensity ?? 0.2) * 0.62) continue;
+        let hitRoad = false;
+        for (const other of def.roads) {
+          for (let j = 0; j < other.points.length - 1; j++) {
+            const proj = closestPointOnSegment(pt, other.points[j], other.points[j + 1]);
+            if (dist(pt, proj) < 28) { hitRoad = true; break; }
           }
+          if (hitRoad) break;
         }
+        if (hitRoad) continue;
+        placed.push(pt);
+        drawLot(pt.x, pt.y, 1, 0, 18 + rand() * 16, 16 + rand() * 14, d?.baseHeight ?? 0.32);
       }
     }
   }
@@ -1759,39 +1944,68 @@ export class WorldStage {
     const g = this.boundsLayer;
     g.clear();
     const def = getCityDef(city.cityId);
-    const b = def.playBounds;
-    const outer = 1600;
-    const vigColor = this.theme === 'dark' ? 0x02060c : 0x64748b;
-    const vigAlpha = this.placementMode ? (this.theme === 'dark' ? 0.56 : 0.3) : this.theme === 'dark' ? 0.34 : 0.16;
+    const unlockedSet = new Set(city.unlockedDistrictIds ?? []);
+    const activeBadgeIds = new Set<string>();
 
-    // Subtle shaded border frame outside buildable playBounds so the endless map stays scenic
-    // while players instantly see the playable city boundary.
-    g.rect(b.minX - outer, b.minY - outer, b.maxX - b.minX + outer * 2, outer).fill({ color: vigColor, alpha: vigAlpha });
-    g.rect(b.minX - outer, b.maxY, b.maxX - b.minX + outer * 2, outer).fill({ color: vigColor, alpha: vigAlpha });
-    g.rect(b.minX - outer, b.minY, outer, b.maxY - b.minY).fill({ color: vigColor, alpha: vigAlpha });
-    g.rect(b.maxX, b.minY, outer, b.maxY - b.minY).fill({ color: vigColor, alpha: vigAlpha });
-
-    const borderColor = this.placementMode ? 0x22d3ee : this.theme === 'dark' ? 0x38bdf8 : 0x1e40af;
-    const borderAlpha = this.placementMode ? 0.72 : 0.34;
-    const dashLen = 28;
-    const gapLen = 20;
-    const drawDashedEdge = (x0: number, y0: number, x1: number, y1: number) => {
-      const len = Math.hypot(x1 - x0, y1 - y0);
-      const steps = Math.max(1, Math.floor(len / (dashLen + gapLen)));
-      g.beginPath();
-      for (let i = 0; i <= steps; i++) {
-        const s0 = (i * (dashLen + gapLen)) / len;
-        const s1 = Math.min(1, s0 + dashLen / len);
-        if (s0 >= 1) break;
-        g.moveTo(x0 + (x1 - x0) * s0, y0 + (y1 - y0) * s0);
-        g.lineTo(x0 + (x1 - x0) * s1, y0 + (y1 - y0) * s1);
+    for (const d of def.districts) {
+      if (unlockedSet.has(d.id)) {
+        const old = this.districtLockBadges.get(d.id);
+        if (old) {
+          old.destroy();
+          this.districtLockBadges.delete(d.id);
+        }
+        continue;
       }
-      g.stroke({ width: this.placementMode ? 3.5 : 2.2, color: borderColor, alpha: borderAlpha, cap: 'round' });
-    };
-    drawDashedEdge(b.minX, b.minY, b.maxX, b.minY);
-    drawDashedEdge(b.maxX, b.minY, b.maxX, b.maxY);
-    drawDashedEdge(b.maxX, b.maxY, b.minX, b.maxY);
-    drawDashedEdge(b.minX, b.maxY, b.minX, b.minY);
+      activeBadgeIds.add(d.id);
+
+      // Subtle shaded veil + amber outline marking locked charter territory
+      const poly = d.polygon;
+      if (poly.length >= 3) {
+        g.beginPath();
+        g.moveTo(poly[0].x, poly[0].y);
+        for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x, poly[i].y);
+        g.closePath();
+        g.fill({
+          color: this.theme === 'dark' ? 0x050a12 : 0x334155,
+          alpha: this.theme === 'dark' ? 0.36 : 0.14,
+        });
+        g.stroke({
+          width: 2.2,
+          color: 0xfbbf24,
+          alpha: this.theme === 'dark' ? 0.24 : 0.32,
+        });
+      }
+
+      const costStr = d.unlockCost >= 1000 ? `$${(d.unlockCost / 1000).toFixed(d.unlockCost % 1000 === 0 ? 0 : 1)}K` : `$${d.unlockCost}`;
+      let badge = this.districtLockBadges.get(d.id);
+      if (!badge) {
+        badge = new Text({
+          text: `UNLOCK ${costStr}`,
+          style: new TextStyle({
+            fontFamily: "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace",
+            fontSize: 24,
+            fontWeight: '900',
+            fill: '#FBBF24',
+            stroke: { color: this.theme === 'dark' ? '#060D17' : '#FFFFFF', width: 6 },
+          }),
+        });
+        badge.anchor.set(0.5);
+        this.popupLayer.addChild(badge);
+        this.districtLockBadges.set(d.id, badge);
+      }
+      badge.text = `UNLOCK ${costStr}`;
+      badge.position.set(d.labelPos.x, d.labelPos.y + 34);
+      const canAfford = city.cash >= d.unlockCost;
+      badge.style.fill = canAfford ? '#34D399' : '#FBBF24';
+      badge.alpha = this.routeEditLineId ? 0.2 : canAfford ? 0.96 : 0.72;
+    }
+
+    for (const [id, badge] of this.districtLockBadges.entries()) {
+      if (!activeBadgeIds.has(id)) {
+        badge.destroy();
+        this.districtLockBadges.delete(id);
+      }
+    }
   }
 
   private renderHeatmap(city: CityState): void {
@@ -1880,13 +2094,19 @@ export class WorldStage {
     const pal = this.palette;
     g.clear();
 
+    const curTraffic =
+      (this.latestState && this.latestState.cities[this.latestState.activeCityId]?.trafficIndex) ?? 35;
+    const heavyTraffic = curTraffic >= 62;
+    const medTraffic = curTraffic >= 48;
+
     for (const car of this.ambientCars) {
       const pts = car.roadPoints;
       if (pts.length < 2) continue;
       const a = pts[car.segIdx];
       const b = pts[car.segIdx + 1];
       const segLen = Math.max(10, dist(a, b));
-      car.t += ((car.speed * 135) / segLen) * dt * car.dir;
+      const speedMult = heavyTraffic ? 0.58 : medTraffic ? 0.8 : 1.0;
+      car.t += ((car.speed * 135 * speedMult) / segLen) * dt * car.dir;
       if (car.t >= 1) {
         if (car.segIdx < pts.length - 2) { car.segIdx += 1; car.t = 0; } else { car.t = 1; car.dir = -1; }
       } else if (car.t <= 0) {
@@ -1897,10 +2117,11 @@ export class WorldStage {
       const angle = Math.atan2(b.y - a.y, b.x - a.x) + (car.dir === -1 ? Math.PI : 0);
       const tx = Math.cos(angle) * 6.5;
       const ty = Math.sin(angle) * 6.5;
+      const carColor = heavyTraffic && car.warm ? 0xf87171 : medTraffic && car.warm ? 0xfbbf24 : car.warm ? pal.carWarm : pal.carCool;
       g.beginPath();
       g.moveTo(x - tx, y - ty);
       g.lineTo(x + tx, y + ty);
-      g.stroke({ width: 2.6, color: car.warm ? pal.carWarm : pal.carCool, alpha: 0.48, cap: 'round' });
+      g.stroke({ width: 2.6, color: carColor, alpha: heavyTraffic ? 0.66 : 0.48, cap: 'round' });
     }
 
     // Subtle density-weighted pedestrians (ambient living heatmap!)
@@ -2091,6 +2312,35 @@ export class WorldStage {
       for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x, poly[i].y);
       g.stroke({ width: 10.5, color: pal.lineCasing, alpha: 0.9 * alphaScale, cap: 'round', join: 'round' });
 
+      // Dedicated priority transit lane shoulder stripes (bus/tram Lv 1..4)
+      const laneLvl = line.upgrades?.lanes ?? 0;
+      if ((line.mode === 'bus' || line.mode === 'tram') && laneLvl >= 1) {
+        g.beginPath();
+        for (let i = 0; i < poly.length - 1; i++) {
+          const a = poly[i];
+          const b = poly[i + 1];
+          const len = dist(a, b);
+          if (len < 14) continue;
+          const nx = (-(b.y - a.y) / len) * 6.8;
+          const ny = ((b.x - a.x) / len) * 6.8;
+          const steps = Math.max(2, Math.floor(len / 20));
+          for (let s = 0; s < steps; s += 2) {
+            const t0 = s / steps;
+            const t1 = Math.min(1, (s + 1.0) / steps);
+            g.moveTo(a.x + (b.x - a.x) * t0 + nx, a.y + (b.y - a.y) * t0 + ny);
+            g.lineTo(a.x + (b.x - a.x) * t1 + nx, a.y + (b.y - a.y) * t1 + ny);
+            g.moveTo(a.x + (b.x - a.x) * t0 - nx, a.y + (b.y - a.y) * t0 - ny);
+            g.lineTo(a.x + (b.x - a.x) * t1 - nx, a.y + (b.y - a.y) * t1 - ny);
+          }
+        }
+        g.stroke({
+          width: laneLvl >= 3 ? 2.6 : 1.9,
+          color: laneLvl >= 3 ? 0xfbbf24 : col,
+          alpha: (laneLvl >= 3 ? 0.92 : 0.72) * alphaScale,
+          cap: 'round',
+        });
+      }
+
       // Solid vibrant corridor core
       g.beginPath();
       g.moveTo(poly[0].x, poly[0].y);
@@ -2213,6 +2463,34 @@ export class WorldStage {
   private renderPlacementOverlay(city: CityState): void {
     const g = this.placementLayer;
     g.clear();
+
+    if (this.draftLine.active) {
+      const col = hexToNum(this.draftLine.color);
+      const stops = this.draftLine.stops;
+      if (stops.length >= 2) {
+        g.beginPath();
+        g.moveTo(stops[0].pos.x, stops[0].pos.y);
+        for (let i = 1; i < stops.length; i++) g.lineTo(stops[i].pos.x, stops[i].pos.y);
+        g.stroke({ width: 12, color: this.palette.lineCasing, alpha: 0.85, cap: 'round', join: 'round' });
+        g.beginPath();
+        g.moveTo(stops[0].pos.x, stops[0].pos.y);
+        for (let i = 1; i < stops.length; i++) g.lineTo(stops[i].pos.x, stops[i].pos.y);
+        g.stroke({ width: 6, color: col, alpha: 0.96, cap: 'round', join: 'round' });
+      }
+      const pulse = 1 + Math.sin(this.animTime * 5.5) * 0.1;
+      for (let i = 0; i < stops.length; i++) {
+        const p = stops[i].pos;
+        g.beginPath();
+        g.circle(p.x, p.y, 26 * pulse);
+        g.fill({ color: this.palette.stationPlate, alpha: 0.92 });
+        g.stroke({ width: 4.5, color: col, alpha: 1 });
+        g.beginPath();
+        g.circle(p.x, p.y, 8);
+        g.fill(col);
+      }
+      return;
+    }
+
     if (!this.placementMode) return;
 
     const ev = this.placementEval;

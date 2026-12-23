@@ -4,6 +4,7 @@ import {
   RELOCATION_COST,
   UPGRADE_COSTS,
   getVariantById,
+  roundNiceCost,
 } from './catalog';
 import { findRoadPath } from './roadGraph';
 import type {
@@ -160,7 +161,7 @@ export function snapToShoreline(cityDef: CityDef, worldPos: Vec2): { pos: Vec2; 
 
 export function getStationPlacementCost(cityState: CityState): number {
   const placed = cityState.stationsPlacedCount;
-  return Math.round(UPGRADE_COSTS.stationBase * Math.pow(UPGRADE_COSTS.stationScale, placed));
+  return roundNiceCost(UPGRADE_COSTS.stationBase * Math.pow(UPGRADE_COSTS.stationScale, placed));
 }
 
 export function orderStopsForRoute(hubPos: Vec2, stops: Array<{ id: string; pos: Vec2 }>): string[] {
@@ -639,6 +640,14 @@ export function evaluateStationPlacement(
 
   let valid = true;
   let reason: string | null = null;
+  let lockedDistrictId: string | undefined;
+  let lockedDistrictCost: number | undefined;
+  const isDistrictLocked = Boolean(
+    district &&
+      Array.isArray(cityState.unlockedDistrictIds) &&
+      cityState.unlockedDistrictIds.length > 0 &&
+      !cityState.unlockedDistrictIds.includes(district.id)
+  );
 
   if (!onValidSurface) {
     valid = false;
@@ -648,6 +657,11 @@ export function evaluateStationPlacement(
         : mode === 'metro'
           ? 'Select solid land for metro station'
           : 'Select solid land (avoid open water)';
+  } else if (isDistrictLocked && district) {
+    valid = false;
+    lockedDistrictId = district.id;
+    lockedDistrictCost = district.unlockCost;
+    reason = `Unlock ${district.name} ($${district.unlockCost.toLocaleString()}) first`;
   } else if (!isRelocating && stopCountAfter > variant.maxStops) {
     valid = false;
     reason = `${variant.name} capped at ${variant.maxStops} stops`;
@@ -665,6 +679,8 @@ export function evaluateStationPlacement(
     snappedPos,
     districtId: district?.id ?? null,
     districtName: district?.name ?? (mode === 'ferry' ? 'Harbor Edge' : 'Open Water'),
+    lockedDistrictId,
+    lockedDistrictCost,
     catchmentRadius: CATCHMENT_RADIUS,
     baseDemandPerMin,
     effectiveDemandPerMin,

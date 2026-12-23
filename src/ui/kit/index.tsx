@@ -1,0 +1,222 @@
+import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { TRANSIT_COLORS } from '../../sim/catalog';
+import type { ColorOption } from '../../sim/types';
+import { IconClose } from '../Icons';
+
+export type ButtonVariant = 'primary' | 'accent' | 'surface' | 'danger';
+export type ButtonSize = 'sm' | 'md' | 'lg';
+
+interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  fullWidth?: boolean;
+  icon?: ReactNode;
+  children: ReactNode;
+}
+
+export function Button({
+  variant = 'surface',
+  size = 'md',
+  fullWidth = false,
+  icon,
+  className = '',
+  type = 'button',
+  children,
+  ...rest
+}: ButtonProps) {
+  return (
+    <button
+      type={type}
+      className={`it-btn it-btn--${variant} it-btn--${size} ${fullWidth ? 'it-btn--full' : ''} ${className}`.trim()}
+      {...rest}
+    >
+      {icon}
+      <span>{children}</span>
+    </button>
+  );
+}
+
+interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  size?: 'sm' | 'md';
+  active?: boolean;
+  children: ReactNode;
+}
+
+export function IconButton({
+  size = 'md',
+  active = false,
+  className = '',
+  type = 'button',
+  children,
+  ...rest
+}: IconButtonProps) {
+  return (
+    <button
+      type={type}
+      className={`it-icon-btn it-icon-btn--${size} ${active ? 'is-active' : ''} ${className}`.trim()}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
+
+interface ModalProps {
+  id?: string;
+  title: string;
+  icon?: ReactNode;
+  headerRight?: ReactNode;
+  onClose: () => void;
+  closeLabel?: string;
+  children: ReactNode;
+}
+
+export function Modal({
+  id,
+  title,
+  icon,
+  headerRight,
+  onClose,
+  closeLabel = 'Close',
+  children,
+}: ModalProps) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        id={id}
+        className="modal-sheet"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label={title}
+      >
+        <div className="modal-header">
+          <div className="modal-title">
+            {icon}
+            {title}
+          </div>
+          <div className="it-modal-right">
+            {headerRight}
+            <IconButton onClick={onClose} aria-label={closeLabel}>
+              <IconClose size={16} />
+            </IconButton>
+          </div>
+        </div>
+        <div className="modal-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+interface CardProps {
+  tone?: 'default' | 'highlight' | 'emerald' | 'gold' | 'danger';
+  className?: string;
+  id?: string;
+  children: ReactNode;
+}
+
+export function Card({ tone = 'default', className = '', id, children }: CardProps) {
+  return (
+    <div id={id} className={`it-card it-card--${tone} ${className}`.trim()}>
+      {children}
+    </div>
+  );
+}
+
+interface BadgeProps {
+  tone?: 'cyan' | 'emerald' | 'gold' | 'coral' | 'muted';
+  className?: string;
+  children: ReactNode;
+}
+
+export function Badge({ tone = 'cyan', className = '', children }: BadgeProps) {
+  return <span className={`it-badge it-badge--${tone} mono ${className}`.trim()}>{children}</span>;
+}
+
+interface SegmentedTabsProps<T extends string> {
+  options: Array<{ id: T; label: string; icon?: ReactNode; badge?: string | number }>;
+  value: T;
+  onChange: (id: T) => void;
+  idPrefix?: string;
+}
+
+export function SegmentedTabs<T extends string>({
+  options,
+  value,
+  onChange,
+  idPrefix,
+}: SegmentedTabsProps<T>) {
+  return (
+    <div className="it-tabs" role="tablist">
+      {options.map((opt) => (
+        <button
+          key={opt.id}
+          id={idPrefix ? `${idPrefix}-${opt.id}` : undefined}
+          type="button"
+          role="tab"
+          aria-selected={value === opt.id}
+          className={`it-tab ${value === opt.id ? 'is-active' : ''}`}
+          onClick={() => onChange(opt.id)}
+        >
+          {opt.icon}
+          <span>{opt.label}</span>
+          {opt.badge !== undefined && <span className="it-tab-badge mono">{opt.badge}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+interface ColorSwatchPickerProps {
+  colors?: ColorOption[];
+  value: string;
+  onChange: (hex: string) => void;
+  idPrefix?: string;
+  compact?: boolean;
+}
+
+export function ColorSwatchPicker({
+  colors = TRANSIT_COLORS,
+  value,
+  onChange,
+  idPrefix,
+  compact = false,
+}: ColorSwatchPickerProps) {
+  const norm = value.toUpperCase();
+  return (
+    <div className={`it-swatches ${compact ? 'is-compact' : ''}`} role="radiogroup" aria-label="Color palette">
+      {colors.map((c) => {
+        const selected = c.hex.toUpperCase() === norm;
+        return (
+          <button
+            key={c.id}
+            id={idPrefix ? `${idPrefix}-${c.id}` : undefined}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            aria-label={c.label}
+            title={c.label}
+            className={`it-swatch ${selected ? 'is-active' : ''}`}
+            onClick={() => onChange(c.hex)}
+          >
+            <span style={{ background: c.hex }} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+interface StatBarProps {
+  pct: number;
+  color?: string;
+  height?: number;
+}
+
+export function StatBar({ pct, color = 'var(--signal-cyan)', height = 6 }: StatBarProps) {
+  const clamped = Math.max(0, Math.min(100, pct));
+  return (
+    <div className="it-bar" style={{ height }}>
+      <div className="it-bar-fill" style={{ width: `${clamped}%`, background: color }} />
+    </div>
+  );
+}

@@ -1,5 +1,25 @@
-import { getRepairCost, getUpgradeCost, formatMoney } from '../sim/engine';
-import type { BottleneckStage, CityState, PlacementEvaluation, TransitLineState } from '../sim/types';
+import {
+  MODE_META,
+  MODE_ORDER,
+  UPGRADE_COSTS,
+  roundNiceCost,
+} from '../sim/catalog';
+import {
+  formatMoney,
+  getMaxSurgeEnergy,
+  getNewLineCost,
+  getRepairCost,
+  getUpgradeCost,
+} from '../sim/engine';
+import type {
+  BottleneckStage,
+  CityState,
+  CompanyState,
+  DraftLineStop,
+  PlacementEvaluation,
+  TransitLineState,
+  TransitMode,
+} from '../sim/types';
 import {
   IconBolt,
   IconBus,
@@ -9,6 +29,7 @@ import {
   IconConcourse,
   IconContracts,
   IconLines,
+  IconLock,
   IconLoop,
   IconMove,
   IconPlus,
@@ -20,15 +41,22 @@ import {
   IconUsers,
   IconWarning,
   IconWrench,
+  ModeIcon,
 } from './Icons';
+import { Button, ColorSwatchPicker, SegmentedTabs, StatBar } from './kit';
 
 interface CommandConsoleProps {
+  company: CompanyState;
   city: CityState;
-  blueprints: number;
   placementMode: boolean;
+  createTab: 'station' | 'line';
   placementLineId?: string;
   relocatingStationName: string | null;
   placementEval: PlacementEvaluation | null;
+  draftLineMode: TransitMode;
+  draftLineCode: string;
+  draftLineColor: string;
+  draftLineStops: DraftLineStop[];
   routeEditLine: TransitLineState | null;
   readyContractsCount: number;
   onUpgrade: (stage: BottleneckStage) => void;
@@ -36,10 +64,18 @@ interface CommandConsoleProps {
   onFocusBrokenVehicle: () => void;
   onSurgeDown: () => void;
   onSurgeUp: () => void;
-  onEnterPlacement: () => void;
+  onEnterPlacement: (tab?: 'station' | 'line') => void;
+  onChangeCreateTab: (tab: 'station' | 'line') => void;
   onSelectPlacementLine: (lineId: string) => void;
+  onUnlockDistrict: (districtId: string) => void;
   onCancelPlacement: () => void;
   onConfirmPlacement: () => void;
+  onChangeDraftLineMode: (mode: TransitMode) => void;
+  onChangeDraftLineCode: (code: string) => void;
+  onChangeDraftLineColor: (hex: string) => void;
+  onRemoveDraftStop: (index: number) => void;
+  onClearDraftStops: () => void;
+  onLaunchDraftLine: () => void;
   onExitRouteEdit: () => void;
   onResetRouteWaypoints: () => void;
   onToggleLoop: () => void;
@@ -53,12 +89,17 @@ interface CommandConsoleProps {
 }
 
 export function CommandConsole({
+  company,
   city,
-  blueprints,
   placementMode,
+  createTab,
   placementLineId,
   relocatingStationName,
   placementEval,
+  draftLineMode,
+  draftLineCode,
+  draftLineColor,
+  draftLineStops,
   routeEditLine,
   readyContractsCount,
   onUpgrade,
@@ -67,9 +108,17 @@ export function CommandConsole({
   onSurgeDown,
   onSurgeUp,
   onEnterPlacement,
+  onChangeCreateTab,
   onSelectPlacementLine,
+  onUnlockDistrict,
   onCancelPlacement,
   onConfirmPlacement,
+  onChangeDraftLineMode,
+  onChangeDraftLineCode,
+  onChangeDraftLineColor,
+  onRemoveDraftStop,
+  onClearDraftStops,
+  onLaunchDraftLine,
   onExitRouteEdit,
   onResetRouteWaypoints,
   onToggleLoop,
@@ -86,7 +135,7 @@ export function CommandConsole({
   const maxRate = Math.max(1, concourseRate, fleetRate, hubRate);
 
   const readyDispatcherCount = city.dispatchers.filter(
-    (d) => d.cooldownRemainingSec <= 0 && d.activeRemainingSec <= 0
+    (d) => d.hired && d.cooldownRemainingSec <= 0 && d.activeRemainingSec <= 0
   ).length;
 
   const brokenCost = city.vehicles
@@ -106,10 +155,10 @@ export function CommandConsole({
               </span>
               <div style={{ minWidth: 0 }}>
                 <div className="placement-district">
-                  Editing {routeEditLine.name}
+                  Editing {routeEditLine.code}
                 </div>
                 <div className="placement-meta">
-                  Tap stations to toggle · Drag from a stop to connect · Drag handles to bend
+                  Tap stations to toggle · Drag stop to connect · Drag handles to bend
                 </div>
               </div>
             </div>
@@ -120,55 +169,55 @@ export function CommandConsole({
           </div>
 
           <div className="placement-actions">
-            <button
+            <Button
               id="route-edit-details-btn"
-              type="button"
-              className="btn-secondary btn-sm"
+              variant="surface"
+              size="sm"
+              icon={<IconSliders size={14} />}
               onClick={() => onOpenLineDetails(routeEditLine.id)}
               title="Open line upgrades, fleet & fare details"
             >
-              <IconSliders size={14} />
               Details
-            </button>
-            <button
+            </Button>
+            <Button
               id="route-edit-loop-btn"
-              type="button"
-              className={routeEditLine.isLoop ? 'btn-amber btn-sm' : 'btn-secondary btn-sm'}
+              variant={routeEditLine.isLoop ? 'accent' : 'surface'}
+              size="sm"
+              icon={<IconLoop size={14} />}
               disabled={!routeEditLine.isLoop && !canLoop}
               onClick={onToggleLoop}
               title={canLoop ? 'Toggle closed circle loop' : 'Need 3+ stops to loop'}
             >
-              <IconLoop size={14} />
               {routeEditLine.isLoop ? 'Loop On' : 'Loop'}
-            </button>
-            <button
+            </Button>
+            <Button
               id="route-edit-reset-btn"
-              type="button"
-              className="btn-secondary btn-sm"
+              variant="surface"
+              size="sm"
+              icon={<IconReset size={14} />}
               disabled={customBendCount === 0}
               onClick={onResetRouteWaypoints}
             >
-              <IconReset size={14} />
               Reset
-            </button>
-            <button
+            </Button>
+            <Button
               id="route-edit-add-stop-btn"
-              type="button"
-              className="btn-secondary btn-sm"
+              variant="surface"
+              size="sm"
+              icon={<IconPlus size={14} />}
               onClick={onAddStopOnEditedLine}
             >
-              <IconPlus size={14} />
               Stop
-            </button>
-            <button
+            </Button>
+            <Button
               id="route-edit-done-btn"
-              type="button"
-              className="btn-primary btn-sm"
+              variant="primary"
+              size="sm"
+              icon={<IconCheck size={15} />}
               onClick={onExitRouteEdit}
             >
-              <IconCheck size={15} />
               Done
-            </button>
+            </Button>
           </div>
 
           <div className="placement-desktop-guide">
@@ -183,110 +232,280 @@ export function CommandConsole({
   }
 
   if (placementMode) {
-    const ev = placementEval;
     const isMoving = Boolean(relocatingStationName);
+    const ev = placementEval;
     const activeLineId = placementLineId ?? ev?.targetLineId ?? city.lines[0]?.id;
+    const unlockedTech = MODE_ORDER.filter((m) =>
+      (company.unlockedTechModes ?? ['bus']).includes(m)
+    );
+    const draftLineFee = getNewLineCost(city, draftLineMode);
+    const draftNewStopsCount = draftLineStops.filter((s) => !s.stationId).length;
+    let draftNewStopsCost = 0;
+    for (let i = 0; i < draftNewStopsCount; i++) {
+      draftNewStopsCost += roundNiceCost(
+        UPGRADE_COSTS.stationBase *
+          Math.pow(UPGRADE_COSTS.stationScale, city.stationsPlacedCount + i)
+      );
+    }
+    const draftTotalCost = draftLineFee + draftNewStopsCost;
+    const prefix = MODE_META[draftLineMode].codePrefix;
+    const cleanNum = draftLineCode.replace(/[^0-9A-Za-z]/g, '').toUpperCase().slice(0, 4);
+    const previewCode = cleanNum
+      ? cleanNum.startsWith(prefix)
+        ? cleanNum
+        : `${prefix}${cleanNum}`
+      : `${prefix}${city.lines.filter((l) => l.mode === draftLineMode).length + 1}`;
+    const canLaunchDraft =
+      draftLineStops.length >= 2 && city.cash >= draftTotalCost;
+
     return (
-      <section className="console-pane" aria-label="Station Placement Controls">
+      <section className="console-pane" aria-label="Create Station or Line Controls">
         <div className="placement-tray">
-          {!isMoving && city.lines.length > 0 && (
-            <div className="placement-line-picker" aria-label="Select line for new station">
-              {city.lines.map((ln) => {
-                const selected = ln.id === activeLineId;
-                return (
-                  <button
-                    key={ln.id}
-                    id={`place-line-chip-${ln.code}`}
-                    type="button"
-                    className={`line-toggle-chip ${selected ? 'active' : ''}`}
-                    style={
-                      selected
-                        ? { borderColor: ln.color, background: `${ln.color}28`, color: 'var(--text-primary)' }
-                        : undefined
-                    }
-                    onClick={() => onSelectPlacementLine(ln.id)}
-                  >
-                    <span className="line-toggle-dot" style={{ background: ln.color }} />
-                    {ln.code}
-                  </button>
-                );
-              })}
-            </div>
+          {!isMoving && (
+            <SegmentedTabs
+              idPrefix="create-tab"
+              value={createTab}
+              onChange={onChangeCreateTab}
+              options={[
+                { id: 'station', label: '+ Station', icon: <IconStation size={13} /> },
+                { id: 'line', label: '+ New Line', icon: <IconLines size={13} /> },
+              ]}
+            />
           )}
 
-          <div className="placement-info-row">
-            <div style={{ minWidth: 0 }}>
-              <div className="placement-district">
-                {isMoving
-                  ? `Move ${relocatingStationName}`
-                  : ev
-                    ? `${ev.districtName} — ${ev.targetLineCode}`
-                    : 'Tap map to place pin'}
+          {isMoving || createTab === 'station' ? (
+            <>
+              {!isMoving && city.lines.length > 0 && (
+                <div className="placement-line-picker" aria-label="Select line for new station">
+                  {city.lines.map((ln) => {
+                    const selected = ln.id === activeLineId;
+                    return (
+                      <button
+                        key={ln.id}
+                        id={`place-line-chip-${ln.code}`}
+                        type="button"
+                        className={`line-toggle-chip ${selected ? 'active' : ''}`}
+                        style={
+                          selected
+                            ? { borderColor: ln.color, background: `${ln.color}28`, color: 'var(--text-primary)' }
+                            : undefined
+                        }
+                        onClick={() => onSelectPlacementLine(ln.id)}
+                      >
+                        <span className="line-toggle-dot" style={{ background: ln.color }} />
+                        {ln.code}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="placement-info-row">
+                <div style={{ minWidth: 0 }}>
+                  <div className="placement-district">
+                    {isMoving
+                      ? `Move ${relocatingStationName}`
+                      : ev
+                        ? `${ev.districtName} — ${ev.targetLineCode}`
+                        : 'Tap map to place pin'}
+                  </div>
+                  <div className={`placement-meta ${ev && !ev.valid ? 'invalid' : ''}`}>
+                    {ev
+                      ? ev.valid
+                        ? `+${ev.effectiveDemandPerMin}/min · Stops ${ev.stopCountAfter}/${ev.maxStops} · Drag pin to refine`
+                        : ev.reason
+                      : 'Tap any street or dock to lock pin.'}
+                  </div>
+                </div>
+                {ev && (
+                  <div
+                    className="mono"
+                    style={{
+                      fontSize: 15,
+                      fontWeight: 900,
+                      color: ev.valid
+                        ? 'var(--signal-cyan)'
+                        : ev.lockedDistrictId
+                          ? 'var(--signal-gold)'
+                          : 'var(--signal-crimson)',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {ev.lockedDistrictId && ev.lockedDistrictCost
+                      ? formatMoney(ev.lockedDistrictCost)
+                      : ev.cost === 0
+                        ? 'FREE'
+                        : formatMoney(ev.cost)}
+                  </div>
+                )}
               </div>
-              <div className={`placement-meta ${ev && !ev.valid ? 'invalid' : ''}`}>
-                {ev
-                  ? ev.valid
-                    ? `+${ev.effectiveDemandPerMin}/min · Stops ${ev.stopCountAfter}/${ev.maxStops} · Tap spot or drag pin`
-                    : ev.reason
-                  : 'Tap any street or dock to lock pin.'}
+
+              <div className="placement-actions">
+                <Button
+                  id="cancel-placement-btn"
+                  variant="surface"
+                  icon={<IconClose size={16} />}
+                  onClick={onCancelPlacement}
+                >
+                  Cancel
+                </Button>
+                {ev?.lockedDistrictId && ev.lockedDistrictCost ? (
+                  <Button
+                    id="unlock-district-placement-btn"
+                    variant="accent"
+                    icon={<IconLock size={15} />}
+                    disabled={city.cash < ev.lockedDistrictCost}
+                    onClick={() => onUnlockDistrict(ev.lockedDistrictId!)}
+                  >
+                    Unlock {ev.districtName} ({formatMoney(ev.lockedDistrictCost)})
+                  </Button>
+                ) : (
+                  <Button
+                    id="confirm-placement-btn"
+                    variant="primary"
+                    icon={isMoving ? <IconMove size={16} /> : <IconStation size={16} />}
+                    disabled={!ev || !ev.valid}
+                    onClick={onConfirmPlacement}
+                  >
+                    {isMoving ? 'Move Here' : 'Build Station'}
+                  </Button>
+                )}
+              </div>
+
+              <div className="placement-desktop-guide">
+                <span className="section-label">How Placement Works</span>
+                <div>Warm glowing heat zones highlight uncovered high-demand districts.</div>
+                <div>Locked outer districts can be chartered directly from the map or City Status.</div>
+                <div>Bus/Tram snap near streets; Ferry snaps to harbor piers; Cable/Rail span freely.</div>
+              </div>
+            </>
+          ) : (
+            <div className="draft-line-form" id="create-line-tray">
+              <div className="draft-mode-row" aria-label="Select mode for new line">
+                {unlockedTech.map((m) => {
+                  const selected = m === draftLineMode;
+                  return (
+                    <button
+                      key={m}
+                      id={`draft-mode-${m}`}
+                      type="button"
+                      className={`line-toggle-chip ${selected ? 'active' : ''}`}
+                      style={
+                        selected
+                          ? { borderColor: MODE_META[m].color, background: `${MODE_META[m].color}28`, color: 'var(--text-primary)' }
+                          : undefined
+                      }
+                      onClick={() => onChangeDraftLineMode(m)}
+                    >
+                      <ModeIcon mode={m} size={13} />
+                      {MODE_META[m].shortLabel}
+                    </button>
+                  );
+                })}
+                <Button
+                  variant="surface"
+                  size="sm"
+                  icon={<IconResearch size={12} />}
+                  onClick={onOpenResearch}
+                >
+                  Unlock More
+                </Button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span
+                  className="route-code"
+                  style={{ background: draftLineColor, minWidth: 36, textAlign: 'center' }}
+                >
+                  {previewCode}
+                </span>
+                <input
+                  id="draft-line-code-input"
+                  type="text"
+                  className="draft-code-input"
+                  maxLength={4}
+                  value={draftLineCode}
+                  placeholder={previewCode}
+                  onChange={(e) => onChangeDraftLineCode(e.target.value)}
+                  aria-label="Line code number"
+                />
+                <span style={{ fontSize: 11, color: 'var(--text-secondary)', flex: 1, minWidth: 120 }}>
+                  Tap stations or map to add 2+ stops ({draftLineStops.length} picked)
+                </span>
+              </div>
+
+              <ColorSwatchPicker
+                compact
+                value={draftLineColor}
+                onChange={onChangeDraftLineColor}
+                idPrefix="draft-color"
+              />
+
+              <div className="draft-stops-chips">
+                {draftLineStops.length === 0 ? (
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    No stops selected yet — click existing stations or open land on the map.
+                  </span>
+                ) : (
+                  draftLineStops.map((ds, idx) => {
+                    const label = ds.stationId
+                      ? city.stations.find((s) => s.id === ds.stationId)?.name ?? `Stop ${idx + 1}`
+                      : `New Stop ${idx + 1}`;
+                    return (
+                      <button
+                        key={`${idx}-${ds.stationId ?? ds.pos.x}`}
+                        type="button"
+                        className="line-toggle-chip"
+                        onClick={() => onRemoveDraftStop(idx)}
+                        title="Remove stop from draft"
+                      >
+                        <span className="mono" style={{ fontWeight: 900 }}>{idx + 1}</span>
+                        <span>{label.slice(0, 14)}</span>
+                        <IconClose size={11} />
+                      </button>
+                    );
+                  })
+                )}
+                {draftLineStops.length > 0 && (
+                  <Button variant="surface" size="sm" onClick={onClearDraftStops}>
+                    Clear
+                  </Button>
+                )}
+              </div>
+
+              <div className="placement-actions">
+                <Button
+                  id="cancel-draft-line-btn"
+                  variant="surface"
+                  icon={<IconClose size={15} />}
+                  onClick={onCancelPlacement}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  id="launch-draft-line-btn"
+                  variant="primary"
+                  icon={<IconCheck size={15} />}
+                  disabled={!canLaunchDraft}
+                  onClick={onLaunchDraftLine}
+                >
+                  Launch {previewCode} ({formatMoney(draftTotalCost)})
+                </Button>
               </div>
             </div>
-            {ev && (
-              <div
-                className="mono"
-                style={{
-                  fontSize: 15,
-                  fontWeight: 900,
-                  color: ev.valid ? 'var(--signal-cyan)' : 'var(--signal-crimson)',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {ev.cost === 0 ? 'FREE' : formatMoney(ev.cost)}
-              </div>
-            )}
-          </div>
-
-          <div className="placement-actions">
-            <button
-              id="cancel-placement-btn"
-              type="button"
-              className="btn-secondary"
-              onClick={onCancelPlacement}
-            >
-              <IconClose size={16} />
-              Cancel
-            </button>
-            <button
-              id="confirm-placement-btn"
-              type="button"
-              className="btn-primary"
-              disabled={!ev || !ev.valid}
-              onClick={onConfirmPlacement}
-            >
-              {isMoving ? <IconMove size={16} /> : <IconStation size={16} />}
-              {isMoving ? 'Move Here' : 'Build Station'}
-            </button>
-          </div>
-
-          <div className="placement-desktop-guide">
-            <span className="section-label">How Placement Works</span>
-            <div>Warm glowing heat zones highlight uncovered high-demand districts.</div>
-            <div>Pick a target line chip above, then click anywhere on solid land to lock the pin.</div>
-            <div>Bus/Tram magnetically snap near roads; Ferry snaps to harbor shorelines; Cable/Elevated span directly.</div>
-          </div>
+          )}
         </div>
       </section>
     );
   }
 
-  const nonHubStops = city.stations.filter((s) => !s.isHub).length;
   const stages: Array<{
     key: BottleneckStage;
     label: string;
     rate: number;
     level: number;
     cost: number;
-    meta: string;
+    effect: string;
     icon: React.ReactNode;
   }> = [
     {
@@ -295,8 +514,8 @@ export function CommandConsole({
       rate: concourseRate,
       level: city.concourseLevel,
       cost: getUpgradeCost('concourse', city.concourseLevel),
-      meta: `${nonHubStops} stops`,
-      icon: <IconConcourse size={13} />,
+      effect: '+20% Cap',
+      icon: <IconConcourse size={12} />,
     },
     {
       key: 'fleet',
@@ -304,8 +523,8 @@ export function CommandConsole({
       rate: fleetRate,
       level: city.fleetLevel,
       cost: getUpgradeCost('fleet', city.fleetLevel),
-      meta: `${totalVehicles} units`,
-      icon: <IconBus size={13} />,
+      effect: '+15% Spd',
+      icon: <IconBus size={12} />,
     },
     {
       key: 'hub',
@@ -313,10 +532,14 @@ export function CommandConsole({
       rate: hubRate,
       level: city.hubLevel,
       cost: getUpgradeCost('hub', city.hubLevel),
-      meta: `cap ${city.hubCapacity}`,
-      icon: <IconRecenter size={13} />,
+      effect: '+25% Hub',
+      icon: <IconRecenter size={12} />,
     },
   ];
+
+  const surgePct = Math.round(city.surgeBoostPct ?? 0);
+  const maxEnergy = getMaxSurgeEnergy(company);
+  const energyFillPct = Math.max(0, Math.min(100, (city.surgeEnergy / Math.max(1, maxEnergy)) * 100));
 
   return (
     <section className="console-pane" aria-label="Transit Command Console">
@@ -331,52 +554,48 @@ export function CommandConsole({
             <IconWarning size={14} />
             {brokenVehicleCount} stalled unit{brokenVehicleCount > 1 ? 's' : ''} (Jump)
           </button>
-          <button type="button" className="btn-danger btn-sm" onClick={onRepairAll}>
-            <IconWrench size={13} />
+          <Button
+            variant="danger"
+            size="sm"
+            icon={<IconWrench size={13} />}
+            onClick={onRepairAll}
+          >
             {brokenCost === 0 ? 'Free Tow' : `Fix ${formatMoney(brokenCost)}`}
-          </button>
+          </Button>
         </div>
       )}
 
-      <div className="bottleneck-grid">
+      {/* Slim 1-row City Upgrade Strip (3A) */}
+      <div className="stage-strip" aria-label="City upgrades">
         {stages.map((st) => {
           const isBottleneck = bottleneckStage === st.key;
           const canAfford = city.cash >= st.cost;
-          const barPct = Math.max(12, Math.min(100, Math.round((st.rate / maxRate) * 100)));
+          const barPct = Math.max(10, Math.min(100, Math.round((st.rate / maxRate) * 100)));
           return (
             <div
               key={st.key}
-              className={`stage-card ${isBottleneck ? 'is-bottleneck' : ''}`}
+              className={`stage-mini ${isBottleneck ? 'is-bottleneck' : ''}`}
+              title={`${st.label} Lv ${st.level} (${st.effect}) — ${Math.round(st.rate)} riders/m`}
             >
-              <div className="stage-head">
-                <span className="stage-label">
+              <div className="stage-mini-top">
+                <span className="stage-mini-label">
                   {st.icon}
                   {st.label}
                 </span>
-                <span className="stage-lv">L{st.level}</span>
+                <span className="mono">L{st.level}</span>
               </div>
-
-              <div className="stage-rate-wrap">
-                <div className="stage-rate">{Math.round(st.rate)}</div>
-                <div className="stage-meta">
-                  {isBottleneck ? 'Bottleneck' : st.meta}
-                </div>
+              <div className="stage-mini-effect">
+                {isBottleneck ? 'Bottleneck' : st.effect} · {Math.round(st.rate)}/m
               </div>
-
-              <div className="stage-meter">
-                <div
-                  className="stage-meter-fill"
-                  style={{
-                    width: `${barPct}%`,
-                    background: isBottleneck ? 'var(--signal-amber)' : 'var(--signal-cyan)',
-                  }}
-                />
-              </div>
-
+              <StatBar
+                pct={barPct}
+                height={4}
+                color={isBottleneck ? 'var(--signal-amber)' : 'var(--signal-cyan)'}
+              />
               <button
                 id={`upgrade-${st.key}-btn`}
                 type="button"
-                className={`stage-upgrade-btn ${canAfford ? 'ready' : ''}`}
+                className={`stage-mini-btn ${canAfford ? 'ready' : ''}`}
                 disabled={!canAfford}
                 onClick={() => onUpgrade(st.key)}
               >
@@ -395,7 +614,7 @@ export function CommandConsole({
           try {
             e.currentTarget.setPointerCapture(e.pointerId);
           } catch {
-            // Ignore capture errors on synthetic events
+            // Ignore synthetic events
           }
           onSurgeDown();
         }}
@@ -412,29 +631,32 @@ export function CommandConsole({
         onPointerCancel={onSurgeUp}
         onLostPointerCapture={onSurgeUp}
         onContextMenu={(e) => e.preventDefault()}
+        title="Hold button or Spacebar to boost speed, hub clearing, and fare income"
       >
-        <div
-          className="surge-fill"
-          style={{ width: `${Math.max(0, Math.min(100, city.surgeEnergy))}%` }}
-        />
+        <div className="surge-fill" style={{ width: `${energyFillPct}%` }} />
         <div className="surge-content">
           <span className="surge-left">
             <IconBolt size={16} strokeWidth={2.5} />
-            {city.surgeHolding ? 'Boosting Fleet...' : 'Hold to Boost'}
+            {city.surgeHolding
+              ? surgePct > 0
+                ? 'Boosting Fleet & Fares...'
+                : 'Spinning up...'
+              : 'Hold to Boost'}
+            <span className="desktop-kbd-hint">Space</span>
           </span>
-          <span className="surge-mult">{city.surgeMultiplier.toFixed(1)}x</span>
+          <span className="surge-mult">+{surgePct}%</span>
         </div>
       </button>
 
       <nav className="action-dock" aria-label="Primary actions">
         <button
-          id="dock-place-btn"
+          id="dock-create-btn"
           type="button"
           className="dock-btn primary"
-          onClick={onEnterPlacement}
+          onClick={() => onEnterPlacement('station')}
         >
-          <IconStation size={17} strokeWidth={2.2} />
-          <span>Place</span>
+          <IconPlus size={17} strokeWidth={2.4} />
+          <span>Create</span>
         </button>
         <button
           id="dock-lines-btn"
@@ -452,9 +674,9 @@ export function CommandConsole({
           className="dock-btn"
           onClick={onOpenResearch}
         >
-          {blueprints > 0 && (
+          {company.blueprints > 0 && (
             <span className="dock-badge" style={{ background: 'var(--signal-cyan)', color: '#031A26' }}>
-              {blueprints}
+              {company.blueprints}
             </span>
           )}
           <IconResearch size={17} strokeWidth={2.1} />

@@ -1,8 +1,8 @@
+import { Smile, Meh, Frown } from 'lucide-react';
 import { getCityDef } from '../sim/cities';
 import { formatMoney, formatRate, getRushPhaseInfo } from '../sim/engine';
 import type { CityState, CompanyState } from '../sim/types';
 import {
-  IconCity,
   IconClock,
   IconCompany,
   IconGazette,
@@ -12,11 +12,12 @@ import {
   IconSound,
   IconSun,
 } from './Icons';
+import { IconButton } from './kit';
 
 interface TopBarProps {
   company: CompanyState;
   city: CityState;
-  onOpenCities: () => void;
+  onOpenStats: (tab: 'morale' | 'finance') => void;
   onOpenResearch: () => void;
   onOpenGazette: () => void;
   onToggleTheme: () => void;
@@ -33,7 +34,7 @@ function formatClock(hour: number): string {
 export function TopBar({
   company,
   city,
-  onOpenCities,
+  onOpenStats,
   onOpenResearch,
   onOpenGazette,
   onToggleTheme,
@@ -54,22 +55,20 @@ export function TopBar({
   const ev = city.activeCivicEvent;
   const hasOfferedEvent = ev?.status === 'offered';
   const hasActiveEvent = ev?.status === 'active';
+  const MoraleIcon = morale < 45 ? Frown : morale < 65 ? Meh : Smile;
 
   return (
     <header className="top-chrome">
       <div className="top-bar">
         <button
-          id="top-city-btn"
+          id="top-stats-btn"
           type="button"
-          className="city-pill"
-          onClick={onOpenCities}
-          title="Switch city"
+          className="treasury-pill clickable"
+          style={{ margin: 0, maxWidth: 240 }}
+          onClick={() => onOpenStats('finance')}
+          title="Open Fares & Finance Stats"
+          aria-label="Open Fares and Finance Stats"
         >
-          <IconCity size={14} strokeWidth={2.2} />
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{cityDef.name}</span>
-        </button>
-
-        <div className="treasury-pill">
           <div id="treasury-cash" className={`treasury-cash ${isDebt ? 'debt' : ''}`}>
             {formatMoney(city.cash)}
           </div>
@@ -82,26 +81,18 @@ export function TopBar({
               <span className="fine-tag">-{formatRate(finesPerSec).replace('+', '')}</span>
             )}
           </div>
-        </div>
+        </button>
 
         <div className="top-actions">
           <button
-            id="top-bp-btn"
+            id="top-morale-btn"
             type="button"
-            className="bp-pill mono"
-            onClick={onOpenResearch}
-            title="Open Research Tree"
-            aria-label={`Blueprints: ${company.blueprints}. Open Research Tree`}
+            className="morale-dial clickable"
+            onClick={() => onOpenStats('morale')}
+            title={`Happiness: ${morale}% — Tap for breakdown, Pop & Tourism`}
+            aria-label={`Happiness ${morale} percent. Tap for breakdown`}
           >
-            <IconResearch size={12} strokeWidth={2.4} />
-            <span>{company.blueprints}</span>
-          </button>
-          <div
-            className="morale-dial"
-            title={`Local Civic Morale in ${cityDef.name}: ${morale}%`}
-            aria-label={`Civic Morale ${morale} percent`}
-          >
-            <svg width="40" height="40" viewBox="0 0 40 40">
+            <svg width="38" height="38" viewBox="0 0 40 40">
               <circle cx="20" cy="20" r={r} fill="var(--surface-well)" stroke="var(--border-steel)" strokeWidth="3.5" />
               <circle
                 cx="20"
@@ -115,35 +106,47 @@ export function TopBar({
                 transform="rotate(-90 20 20)"
               />
             </svg>
-            <span>{morale}</span>
-          </div>
+            <div className="morale-dial-inner">
+              <MoraleIcon size={12} strokeWidth={2.5} style={{ color: moraleColor }} />
+              <span>{morale}</span>
+            </div>
+          </button>
+
           <button
-            id="theme-toggle-btn"
+            id="top-bp-btn"
             type="button"
-            className="icon-btn"
+            className="bp-pill mono"
+            onClick={onOpenResearch}
+            title="Open Research Tree"
+            aria-label={`Blueprints: ${company.blueprints}. Open Research Tree`}
+          >
+            <IconResearch size={12} strokeWidth={2.4} />
+            <span>{company.blueprints}</span>
+          </button>
+
+          <IconButton
+            id="theme-toggle-btn"
             onClick={onToggleTheme}
             aria-label={company.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
           >
             {company.theme === 'dark' ? <IconSun size={15} /> : <IconMoon size={15} />}
-          </button>
-          <button
+          </IconButton>
+
+          <IconButton
             id="mute-toggle-btn"
-            type="button"
-            className="icon-btn"
             onClick={onToggleMute}
             aria-label={company.muted ? 'Unmute audio' : 'Mute audio'}
           >
             {company.muted ? <IconMute size={15} /> : <IconSound size={15} />}
-          </button>
-          <button
+          </IconButton>
+
+          <IconButton
             id="top-company-btn"
-            type="button"
-            className="icon-btn"
             onClick={onOpenCompany}
             aria-label="Company HQ"
           >
             <IconCompany size={15} />
-          </button>
+          </IconButton>
         </div>
       </div>
 

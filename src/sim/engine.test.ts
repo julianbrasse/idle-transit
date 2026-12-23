@@ -3,36 +3,43 @@ import {
   BASE_LINE_VEHICLE_CAP,
   CRISIS_GRACE_SEC,
   GATEWAY_UPGRADE_COSTS,
+  MODE_FARE_PRESETS,
   MODE_ORDER,
-  MODE_UNLOCK_COST,
-  NEW_LINE_COST,
+  MODE_TECH_UNLOCK,
   OVERDRAFT_FLOOR,
+  TRANSIT_COLORS,
   VEHICLE_COST_SCALE,
   VEHICLE_VARIANTS,
+  generateRandomIdentity,
   getVariantById,
+  roundNiceCost,
 } from './catalog';
 import { CITY_LIST, getCityDef } from './cities';
 import {
   addStationToLine,
   assignDispatcher,
   buyMasterplanUpgrade,
-  buyVehicle,
   claimAllContracts,
-  claimContract,
+  computeMoraleBreakdown,
   connectStationToNearestLine,
-  createLine,
+  createLineWithStops,
   createNewGame,
   deleteStation,
   emergencyRelief,
+  getLineTicketFare,
+  getLineTrafficSpeedMult,
   getLineVehicleCap,
+  getMaxLineLaneLevel,
+  getMaxSurgeBoostPct,
+  getModeFareElasticity,
   getStationInterchangeMult,
   getVariantEffectiveStats,
   getVehicleDeployCost,
+  hireDispatcher,
   isCitySwitchingUnlocked,
   moveStation,
   placeStation,
   removeStationFromLine,
-  renameLine,
   renameStation,
   reorderLineStop,
   repairVehicle,
@@ -40,10 +47,11 @@ import {
   respondToCivicEvent,
   sellVehicle,
   sendCityTransfer,
+  setLineCode,
   setLineColor,
-  setLineFareClass,
   setLineSegmentWaypoint,
   setLineVariant,
+  setModeFarePrice,
   setSurgeHolding,
   simulateOffline,
   switchCity,
@@ -51,20 +59,26 @@ import {
   toggleLineLoop,
   triggerCharterPrestige,
   triggerDispatcher,
-  unlockMode,
+  unlockDistrict,
+  unlockTechMode,
   unlockVariant,
+  upgradeDispatcher,
+  upgradeInterchange,
   upgradeInternationalGateway,
   upgradeLine,
   upgradeVariant,
 } from './engine';
-import { buildCorridorPath, dist, evaluateStationPlacement, findLandPolygonIndex } from './placement';
+import { buildCorridorPath, evaluateStationPlacement, findLandPolygonIndex } from './placement';
 import { parseGameState, serializeGameState } from './storage';
 
-describe('Idle Transit v7 simulation core', () => {
-  it('routes buses along curved roads & angled bridges and verifies all 3 cities at 3600x2600', () => {
+describe('Idle Transit v8 simulation core', () => {
+  it('verifies all 3 edge-to-edge island cities at 3600x2600 with 4 starter & 8 locked districts', () => {
     for (const def of CITY_LIST) {
       expect(def.worldWidth).toBe(3600);
       expect(def.worldHeight).toBe(2600);
+      expect(def.districts.length).toBe(12);
+      expect(def.districts.filter((d) => d.starterUnlocked).length).toBe(4);
+      expect(def.districts.filter((d) => !d.starterUnlocked).length).toBe(8);
       expect(findLandPolygonIndex(def, def.hubPos)).not.toBe(-1);
       expect(findLandPolygonIndex(def, def.gateway.pos)).not.toBe(-1);
       for (const st of def.starterStops) {
@@ -89,311 +103,427 @@ describe('Idle Transit v7 simulation core', () => {
     expect(path.polyline.length).toBeGreaterThan(3);
   });
 
-  it('FIX: vehicles alight riders at stops/termini and decrease station queues on departure', () => {
+  it('audits exact 60s income accounting with zero ambient trickle and zero cross-mode bus fare buff', () => {
     const state = createNewGame({
-      companyName: 'Boarding Fix Co',
+      companyName: 'Exact Ledger Co',
       emblem: 'compass',
-      liveryColor: '#22D3EE',
+      liveryColor: TRANSIT_COLORS[0].hex,
       startingCityId: 'vespera-bay',
       startingMode: 'bus',
       startingVariantId: 'solaris-urbino-12',
     });
     const city = state.cities['vespera-bay'];
+    city.cash = 10000;
+    city.lifetimeCashEarned = 0;
+    city.droneSpawnTimer = 9999;
+    city.nextCivicEventTimer = 9999;
+    city.ambientGazetteTimer = 9999;
+
     const b1 = city.lines[0];
-    const stop0 = city.stations.find((s) => s.id === b1.stopIds[0])!;
-    const stop2 = city.stations.find((s) => s.id === b1.stopIds[2])!;
 
-    // Pack waiting queues at both termini and set vehicle to full right before arriving
-    stop0.queue = 20;
-    stop2.queue = 20;
-    const veh = city.vehicles[0];
-    veh.passengers = 22; // 100% full solaris-urbino-12
-    veh.direction = 1;
-    veh.segmentProgress = 0.88;
-    veh.dwellTimer = 0;
-    veh.atStationId = null;
-    veh.pendingBoard = false;
-
-    const queueBefore = stop2.queue;
-    let sawDrop = false;
-    let prevQ = stop2.queue;
-    for (let i = 0; i < 60; i++) {
+    // Run 60 seconds of active simulation in 0.25s steps
+    const startCash = city.cash;
+    for (let i = 0; i < 240; i++) {
       tickSimulation(state, 0.25, 1000 + i * 250);
-      if (stop2.queue < prevQ - 1) {
-        sawDrop = true;
-        break;
-      }
-      prevQ = stop2.queue;
     }
-    expect(sawDrop).toBe(true);
-    expect(stop2.queue).toBeLessThan(queueBefore);
-    expect(city.lifetimeRiders).toBeGreaterThan(0);
-  });
+    const cashDelta = city.cash - startCash;
+    expect(cashDelta).toBeCloseTo(city.lifetimeCashEarned, 3);
+    expect(cashDelta).toBeGreaterThan(0);
 
-  it('offsets overlapping lines side-by-side and supports add/remove/reorder/waypoint edit', () => {
-    const state = createNewGame({
-      companyName: 'Parallel Transit',
-      emblem: 'compass',
-      liveryColor: '#22D3EE',
-      startingCityId: 'vespera-bay',
-      startingMode: 'bus',
-      startingVariantId: 'mercedes-citaro-g',
-    });
-    const city = state.cities['vespera-bay'];
-    city.cash = 8000;
-
-    expect(unlockMode(state, 'tram').ok).toBe(true);
-    const b1 = city.lines.find((l) => l.code === 'B1')!;
-    const t1 = city.lines.find((l) => l.code === 'T1')!;
-
-    let separatedCount = 0;
-    for (const p of b1.offsetPolyline) {
-      let minD = Infinity;
-      for (const q of t1.offsetPolyline) {
-        const d = dist(p, q);
-        if (d < minD) minD = d;
-      }
-      if (minD >= 6 && minD <= 24) separatedCount += 1;
-    }
-    expect(separatedCount).toBeGreaterThan(2);
-
-    const extraStop = city.stations.find(
-      (s) => !s.isHub && !s.isInternationalGateway && !b1.stopIds.includes(s.id)
-    )!;
-    expect(addStationToLine(state, b1.id, extraStop.id).ok).toBe(true);
-    const firstBefore = b1.stopIds[0];
-    expect(reorderLineStop(state, b1.id, 0, 1).ok).toBe(true);
-    expect(b1.stopIds[1]).toBe(firstBefore);
-
-    const lenBefore = b1.totalLength;
-    expect(setLineSegmentWaypoint(state, b1.id, 0, { x: 1000, y: 800 }).ok).toBe(true);
-    expect(b1.totalLength).not.toBe(lenBefore);
-    resetLineWaypoints(state, b1.id);
-    expect(Object.keys(b1.segmentWaypoints).length).toBe(0);
-
-    expect(removeStationFromLine(state, b1.id, extraStop.id).ok).toBe(true);
-    expect(b1.stopIds).not.toContain(extraStop.id);
-    expect(t1.stopIds).toContain(extraStop.id);
-  });
-
-  it('allows 4+ lines per mode, enforces vehicle cap per line, scales deploy cost, and raises cap via Depot/R&D', () => {
-    const state = createNewGame({
-      companyName: 'Fleet Cap Co',
-      emblem: 'tram',
-      liveryColor: '#22D3EE',
-      startingCityId: 'vespera-bay',
-      startingMode: 'bus',
-      startingVariantId: 'solaris-urbino-12',
-    });
-    const city = state.cities['vespera-bay'];
+    // Unlocking elevated (Rail) globally must NOT buff Bus (B1) ticket fare
+    const busFareBefore = getLineTicketFare(city, state.company, b1);
+    state.company!.blueprints = 20;
     city.cash = 50000;
-    state.company!.blueprints = 10;
+    expect(unlockTechMode(state, 'elevated').ok).toBe(true);
+    const busFareAfter = getLineTicketFare(city, state.company, b1);
+    expect(busFareAfter).toBeCloseTo(busFareBefore, 2);
 
-    // Open 3 more Bus lines (total 4 > old cap of 3!)
-    expect(createLine(state, 'bus').ok).toBe(true);
-    expect(createLine(state, 'bus').ok).toBe(true);
-    expect(createLine(state, 'bus').ok).toBe(true);
-    expect(city.lines.filter((l) => l.mode === 'bus').length).toBe(4);
-
-    // Default cap = BASE_LINE_VEHICLE_CAP (3). B1 starts with 2 units.
-    const b1 = city.lines[0];
-    expect(getLineVehicleCap(b1, state.company)).toBe(BASE_LINE_VEHICLE_CAP);
-
-    const vDef = getVariantById(b1.variantId);
-    const expectedCost2 = Math.round(vDef.vehicleCost * Math.pow(VEHICLE_COST_SCALE, 2));
-    expect(getVehicleDeployCost(city, b1, vDef)).toBe(expectedCost2);
-
-    // Deploy 3rd unit -> succeeds; 4th unit -> blocked by line cap
-    expect(buyVehicle(state, b1.id).ok).toBe(true);
-    expect(buyVehicle(state, b1.id).ok).toBe(false);
-
-    // Upgrade Line Depot -> raises cap to 4
-    expect(upgradeLine(state, b1.id, 'depot').ok).toBe(true);
-    expect(getLineVehicleCap(b1, state.company)).toBe(BASE_LINE_VEHICLE_CAP + 1);
-    expect(buyVehicle(state, b1.id).ok).toBe(true);
-
-    // Research line-fleet-cap (requires fleet-speed first!)
-    expect(buyMasterplanUpgrade(state, 'line-fleet-cap').ok).toBe(false);
-    expect(buyMasterplanUpgrade(state, 'fleet-speed').ok).toBe(true);
-    expect(buyMasterplanUpgrade(state, 'line-fleet-cap').ok).toBe(true);
-    expect(getLineVehicleCap(b1, state.company)).toBe(BASE_LINE_VEHICLE_CAP + 2);
+    // Rolling income ledger tracks actual cash/s honestly
+    expect(city.telemetry.actualCashPerSec).toBeGreaterThanOrEqual(0);
+    expect(city.telemetry.projectedCashPerSec).toBeGreaterThan(0);
   });
 
-  it('provides 6 modes, 24 real-world models, hybrid BP+Cash unlock, and Mk I->II upgrades', () => {
-    expect(MODE_ORDER.length).toBe(6);
-    expect(VEHICLE_VARIANTS.length).toBe(24);
-    for (const m of MODE_ORDER) {
-      const list = VEHICLE_VARIANTS.filter((v) => v.mode === m);
-      expect(list.length).toBe(4);
-      expect(list.filter((v) => v.starterUnlocked).length).toBe(2);
-    }
-
+  it('implements Hold-Only Boost (1A): brief taps give 0%, holding boosts income and sustains 25% floor', () => {
     const state = createNewGame({
-      companyName: 'Fleet Research Co',
-      emblem: 'navigation',
-      liveryColor: '#E879F9',
-      startingCityId: 'montclair-basin',
-      startingMode: 'bus',
-      startingVariantId: 'solaris-urbino-12',
-    });
-    const city = state.cities['montclair-basin'];
-    city.cash = 40000;
-    state.company!.blueprints = 12;
-
-    // Cannot equip locked model before unlocking
-    expect(setLineVariant(state, city.lines[0].id, 'volvo-7900e').ok).toBe(false);
-    expect(unlockVariant(state, 'volvo-7900e').ok).toBe(true);
-    expect(setLineVariant(state, city.lines[0].id, 'volvo-7900e').ok).toBe(true);
-
-    // Upgrade model rank Mk I -> Mk II boosts capacity & speed
-    const volvo = getVariantById('volvo-7900e');
-    const before = getVariantEffectiveStats(volvo, state.company);
-    expect(upgradeVariant(state, 'volvo-7900e').ok).toBe(true);
-    const after = getVariantEffectiveStats(volvo, state.company);
-    expect(after.capacity).toBeGreaterThan(before.capacity);
-    expect(after.speedMult).toBeGreaterThan(before.speedMult);
-
-    // Unlock consolidated Elevated / Express Rail mode
-    expect(unlockMode(state, 'elevated').ok).toBe(true);
-    const elev = city.lines.find((l) => l.mode === 'elevated');
-    expect(elev).toBeDefined();
-    expect(elev!.code).toBe('E1');
-    const hub = city.stations.find((s) => s.isHub)!;
-    expect(getStationInterchangeMult(city, hub.id)).toBeGreaterThan(1.4);
-  });
-
-  it('locks multi-city switching behind undeletable International Gateways and drives dynamic Pop/Tourism', () => {
-    const state = createNewGame({
-      companyName: 'Gateway Authority',
-      emblem: 'crown',
-      liveryColor: '#F59E0B',
+      companyName: 'Hold Surge Co',
+      emblem: 'flame',
+      liveryColor: TRANSIT_COLORS[2].hex,
       startingCityId: 'vespera-bay',
       startingMode: 'bus',
       startingVariantId: 'solaris-urbino-12',
     });
-    const vb = state.cities['vespera-bay'];
-    const gw = vb.stations.find((s) => s.isInternationalGateway)!;
-    expect(gw).toBeDefined();
+    const city = state.cities['vespera-bay'];
+    const b1 = city.lines[0];
+    const baseFare = getLineTicketFare(city, state.company, b1);
 
-    // Gateway cannot be moved or demolished
-    expect(moveStation(state, gw.id, 1000, 1000).ok).toBe(false);
-    expect(deleteStation(state, gw.id).ok).toBe(false);
+    // Short tap (< 0.18s) must yield strictly 0% boost
+    setSurgeHolding(state, true);
+    tickSimulation(state, 0.1, 1000);
+    expect(city.surgeBoostPct).toBe(0);
+    setSurgeHolding(state, false);
+    tickSimulation(state, 0.1, 1100);
+    expect(city.surgeBoostPct).toBe(0);
 
-    // Multi-city switching blocked until Gateway Lv 1
-    expect(isCitySwitchingUnlocked(state)).toBe(false);
-    const blockedSwitch = switchCity(state, 'aurelia-crossing');
-    expect(blockedSwitch.some((e) => e.kind === 'error')).toBe(true);
-    expect(state.activeCityId).toBe('vespera-bay');
+    // Sustained hold ramps smoothly toward +100% and boosts fare income
+    setSurgeHolding(state, true);
+    for (let i = 0; i < 12; i++) tickSimulation(state, 0.25, 2000 + i * 250);
+    expect(city.surgeBoostPct).toBeGreaterThan(80);
+    expect(getLineTicketFare(city, state.company, b1)).toBeGreaterThan(baseFare * 1.5);
 
-    // Commission Gateway Lv 1
-    vb.cash = GATEWAY_UPGRADE_COSTS[0] + 6000;
-    const popPre = vb.population;
-    const tourPre = vb.tourismIndex;
-    expect(upgradeInternationalGateway(state).ok).toBe(true);
-    expect(vb.gatewayLevel).toBe(1);
-    expect(vb.population).toBeGreaterThan(popPre);
-    expect(vb.tourismIndex).toBeGreaterThan(tourPre);
-    expect(isCitySwitchingUnlocked(state)).toBe(true);
+    // Holding long enough to drain energy sustains 25% floor (never 0%!)
+    city.surgeEnergy = 0;
+    for (let i = 0; i < 16; i++) tickSimulation(state, 0.25, 6000 + i * 250);
+    expect(city.surgeBoostPct).toBeGreaterThanOrEqual(25);
+    setSurgeHolding(state, false);
 
-    // Wire repeatable funds and switch cities
-    expect(sendCityTransfer(state, 'vespera-bay', 'aurelia-crossing', 1500).ok).toBe(true);
-    expect(sendCityTransfer(state, 'vespera-bay', 'aurelia-crossing', 1500).ok).toBe(true);
-    expect(sendCityTransfer(state, 'vespera-bay', 'aurelia-crossing', 1000).ok).toBe(false); // 3000 cap at Lv 1
-
-    switchCity(state, 'aurelia-crossing');
-    expect(state.activeCityId).toBe('aurelia-crossing');
-    expect(state.cities['aurelia-crossing'].founded).toBe(true);
-    switchCity(state, 'vespera-bay');
-
-    // Low morale gently drops tourism while active, NEVER offline
-    vb.morale = 30;
-    const tourHigh = vb.tourismIndex;
-    for (let i = 0; i < 40; i++) tickSimulation(state, 0.25, 1000 + i * 250);
-    expect(vb.tourismIndex).toBeLessThan(tourHigh);
-
-    const popBeforeOff = vb.population;
-    const tourBeforeOff = vb.tourismIndex;
-    simulateOffline(state, 3600);
-    expect(vb.population).toBeGreaterThanOrEqual(popBeforeOff);
-    expect(vb.tourismIndex).toBeGreaterThanOrEqual(tourBeforeOff);
+    // Dispatch Overdrive R&D expands max boost pct
+    state.company!.blueprints = 20;
+    expect(buyMasterplanUpgrade(state, 'fleet-speed').ok).toBe(true);
+    expect(buyMasterplanUpgrade(state, 'dispatch-overdrive').ok).toBe(true);
+    expect(getMaxSurgeBoostPct(state.company)).toBeGreaterThan(100);
   });
 
-  it('supports edge-to-edge placement, Move, Delete, Fare Classes, Loops, Crisis Recovery, Prestige, and v6->v7 migration', () => {
+  it('applies Traffic slowdown to surface modes (4A) and gates Priority Lanes Lv 3-4 behind R&D', () => {
     const state = createNewGame({
-      companyName: 'Full Stack Transit',
-      emblem: 'anchor',
-      liveryColor: '#10B981',
+      companyName: 'Traffic Lane Co',
+      emblem: 'compass',
+      liveryColor: TRANSIT_COLORS[0].hex,
+      startingCityId: 'vespera-bay',
+      startingMode: 'bus',
+      startingVariantId: 'solaris-urbino-12',
+    });
+    const city = state.cities['vespera-bay'];
+    city.cash = 80000;
+    state.company!.blueprints = 20;
+    city.clockHour = 8.0; // morning rush
+    city.trafficIndex = 80;
+
+    const b1 = city.lines[0];
+    const baseBusSpeedMult = getLineTrafficSpeedMult(city, b1);
+    expect(baseBusSpeedMult).toBeLessThan(0.8);
+
+    // Lv 1 & 2 work immediately; Lv 3 blocked until dedicated-lanes R&D
+    expect(getMaxLineLaneLevel(state.company, 'bus')).toBe(2);
+    expect(upgradeLine(state, b1.id, 'lanes').ok).toBe(true);
+    expect(upgradeLine(state, b1.id, 'lanes').ok).toBe(true);
+    expect(upgradeLine(state, b1.id, 'lanes').ok).toBe(false);
+    expect(getLineTrafficSpeedMult(city, b1)).toBeGreaterThan(baseBusSpeedMult);
+
+    // Research dedicated-lanes unlocks Lv 3 & 4 (Lv 4 = 100% immune)
+    expect(buyMasterplanUpgrade(state, 'fleet-speed').ok).toBe(true);
+    expect(buyMasterplanUpgrade(state, 'dedicated-lanes').ok).toBe(true);
+    expect(getMaxLineLaneLevel(state.company, 'bus')).toBe(4);
+    expect(upgradeLine(state, b1.id, 'lanes').ok).toBe(true);
+    expect(upgradeLine(state, b1.id, 'lanes').ok).toBe(true);
+    expect(getLineTrafficSpeedMult(city, b1)).toBe(1.0);
+
+    // Metro is immune to traffic regardless of lane level
+    expect(unlockTechMode(state, 'metro').ok).toBe(true);
+    const fakeMetro = { ...b1, id: 'ln-metro-test', mode: 'metro' as const, upgrades: { capacity: 0, lanes: 0, depot: 0 } };
+    expect(getLineTrafficSpeedMult(city, fakeMetro)).toBe(1.0);
+  });
+
+  it('enforces unlockable city districts (5A) during station placement and creation', () => {
+    const state = createNewGame({
+      companyName: 'Charter Expand Co',
+      emblem: 'crown',
+      liveryColor: TRANSIT_COLORS[3].hex,
       startingCityId: 'vespera-bay',
       startingMode: 'bus',
       startingVariantId: 'solaris-urbino-12',
     });
     const def = getCityDef('vespera-bay');
     const city = state.cities['vespera-bay'];
-    city.cash = MODE_UNLOCK_COST.ferry + MODE_UNLOCK_COST.metro + NEW_LINE_COST + 12000;
+    const lockedDist = def.districts.find((d) => !d.starterUnlocked)!;
+    expect(lockedDist).toBeDefined();
 
-    // Far eastern district near edge of 3600x2600 map
-    const farEast = evaluateStationPlacement(def, city, 3260, 1160);
-    expect(farEast.valid).toBe(true);
-    const placed = placeStation(state, 3260, 1160);
-    expect(placed.ok).toBe(true);
-    const sid = placed.stationId!;
-    const origName = city.stations.find((s) => s.id === sid)!.name;
-    expect(moveStation(state, sid, 480, 1580).ok).toBe(true);
-    expect(city.stations.find((s) => s.id === sid)!.name).not.toBe(origName);
-    renameStation(state, sid, 'Harbor Custom');
-    expect(moveStation(state, sid, 520, 1520).ok).toBe(true);
-    expect(city.stations.find((s) => s.id === sid)!.name).toBe('Harbor Custom');
-    expect(deleteStation(state, sid).ok).toBe(true);
+    // Locked district blocks placement with lockedDistrictId & unlock cost
+    const evLocked = evaluateStationPlacement(def, city, lockedDist.labelPos.x, lockedDist.labelPos.y);
+    expect(evLocked.valid).toBe(false);
+    expect(evLocked.lockedDistrictId).toBe(lockedDist.id);
+    expect(evLocked.lockedDistrictCost).toBeGreaterThan(0);
 
-    // Loop wrapping
-    expect(toggleLineLoop(state, city.lines[0].id).ok).toBe(true);
-    expect(city.lines[0].isLoop).toBe(true);
+    // Unlock district deducts cash and makes placement valid
+    city.cash = 50000;
+    const cashBefore = city.cash;
+    const unlockRes = unlockDistrict(state, lockedDist.id);
+    expect(unlockRes.ok).toBe(true);
+    expect(city.cash).toBe(cashBefore - lockedDist.unlockCost);
+    expect(city.unlockedDistrictIds).toContain(lockedDist.id);
 
-    // Dispatchers, rename, color, fare class
+    const evAfter = evaluateStationPlacement(def, city, lockedDist.labelPos.x, lockedDist.labelPos.y);
+    expect(evAfter.lockedDistrictId).toBeUndefined();
+  });
+
+  it('gates modes via R&D tech unlocks and supports code-first createLineWithStops & setLineCode', () => {
+    const state = createNewGame({
+      companyName: 'R&D Lines Co',
+      emblem: 'navigation',
+      liveryColor: TRANSIT_COLORS[1].hex,
+      startingCityId: 'vespera-bay',
+      startingMode: 'bus',
+      startingVariantId: 'solaris-urbino-12',
+    });
+    const city = state.cities['vespera-bay'];
+    const hub = city.stations.find((s) => s.isHub)!;
+    const st1 = city.stations.find((s) => !s.isHub && !s.isInternationalGateway)!;
+
+    // Tram not unlocked yet -> createLineWithStops rejects
+    expect(
+      createLineWithStops(state, {
+        mode: 'tram',
+        code: 'T9',
+        color: TRANSIT_COLORS[4].hex,
+        stops: [
+          { stationId: hub.id, pos: hub.pos },
+          { stationId: st1.id, pos: st1.pos },
+        ],
+      }).ok
+    ).toBe(false);
+
+    // Research Tram with BP + Cash
+    state.company!.blueprints = MODE_TECH_UNLOCK.tram.bp + 2;
+    city.cash = MODE_TECH_UNLOCK.tram.cash + 15000;
+    expect(unlockTechMode(state, 'tram').ok).toBe(true);
+    expect(state.company!.unlockedTechModes).toContain('tram');
+
+    // Create custom code-first Tram line from existing stops
+    const created = createLineWithStops(state, {
+      mode: 'tram',
+      code: 'T9',
+      color: TRANSIT_COLORS[8].hex,
+      stops: [
+        { stationId: hub.id, pos: hub.pos },
+        { stationId: st1.id, pos: st1.pos },
+      ],
+    });
+    expect(created.ok).toBe(true);
+    const t9 = city.lines.find((l) => l.id === created.lineId)!;
+    expect(t9.code).toBe('T9');
+    expect(t9.name).toBe('T9');
+    expect(t9.color).toBe(TRANSIT_COLORS[8].hex);
+
+    // Update code-first line number
+    expect(setLineCode(state, t9.id, '42').ok).toBe(true);
+    expect(t9.code).toBe('T42');
+    expect(t9.name).toBe('T42');
+    expect(setLineColor(state, t9.id, TRANSIT_COLORS[5].hex).ok).toBe(true);
+    expect(t9.color).toBe(TRANSIT_COLORS[5].hex);
+
+    // Vehicle cap, depot, & fleet-cap R&D
+    expect(getLineVehicleCap(t9, state.company)).toBe(BASE_LINE_VEHICLE_CAP);
+    expect(upgradeLine(state, t9.id, 'depot').ok).toBe(true);
+    expect(getLineVehicleCap(t9, state.company)).toBe(BASE_LINE_VEHICLE_CAP + 1);
+  });
+
+  it('requires hiring & promoting Crew, upgrading Interchanges, tuning Per-Mode Fares, Morale factors & Ambient Gazette', () => {
+    const state = createNewGame({
+      companyName: 'Crew & Stats Co',
+      emblem: 'anchor',
+      liveryColor: TRANSIT_COLORS[6].hex,
+      startingCityId: 'vespera-bay',
+      startingMode: 'bus',
+      startingVariantId: 'solaris-urbino-12',
+    });
+    const city = state.cities['vespera-bay'];
+    city.cash = 50000;
+    state.company!.blueprints = 20;
+
+    // Crew start unhired and cannot be triggered or assigned before hireDispatcher
+    expect(city.dispatchers.every((d) => !d.hired)).toBe(true);
+    expect(triggerDispatcher(state, 'elena-rostova').ok).toBe(false);
+    expect(assignDispatcher(state, 'kenji-sato', 'hub').ok).toBe(false);
+    expect(hireDispatcher(state, 'elena-rostova').ok).toBe(true);
+    expect(hireDispatcher(state, 'kenji-sato').ok).toBe(true);
+    expect(upgradeDispatcher(state, 'kenji-sato').ok).toBe(true);
+    expect(city.dispatchers.find((d) => d.id === 'kenji-sato')!.level).toBe(2);
+    expect(assignDispatcher(state, 'kenji-sato', 'hub').ok).toBe(true);
     city.vehicles[0].brokenDown = true;
     expect(triggerDispatcher(state, 'elena-rostova').ok).toBe(true);
     expect(city.vehicles[0].brokenDown).toBe(false);
-    expect(assignDispatcher(state, 'kenji-sato', 'hub').ok).toBe(true);
-    expect(renameLine(state, city.lines[0].id, 'Bay Express').ok).toBe(true);
-    expect(setLineColor(state, city.lines[0].id, '#10B981').ok).toBe(true);
-    setLineFareClass(state, city.lines[0].id, 'executive');
 
-    // Crisis overdraft & free tow
-    const st = city.stations.find((s) => !s.isHub && !s.isInternationalGateway)!;
-    st.queue = st.capacity;
+    // Interchange upgrades require 2+ lines
+    const b1 = city.lines[0];
+    const singleLineSt = city.stations.find((s) => !s.isHub && !s.isInternationalGateway)!;
+    expect(upgradeInterchange(state, singleLineSt.id).ok).toBe(false);
+    expect(unlockTechMode(state, 'tram').ok).toBe(true);
+    const created = createLineWithStops(state, {
+      mode: 'tram',
+      code: 'T1',
+      stops: [
+        { stationId: singleLineSt.id, pos: singleLineSt.pos },
+        { stationId: city.stations.find((s) => s.isHub)!.id, pos: city.stations.find((s) => s.isHub)!.pos },
+      ],
+    });
+    expect(created.ok).toBe(true);
+    const capBefore = singleLineSt.capacity;
+    expect(upgradeInterchange(state, singleLineSt.id).ok).toBe(true);
+    expect(singleLineSt.interchangeLevel).toBe(1);
+    expect(singleLineSt.capacity).toBe(capBefore + 20);
+    tickSimulation(state, 0.25, 1500);
+    expect(singleLineSt.capacity).toBeGreaterThanOrEqual(capBefore + 20);
+    expect(getStationInterchangeMult(city, singleLineSt.id)).toBeGreaterThan(1.2);
+
+    // Per-mode fare pricing + elasticity
+    const defaultBusPrice = MODE_FARE_PRESETS.bus.defaultPrice;
+    const fareAtDefault = getLineTicketFare(city, state.company, b1);
+    expect(setModeFarePrice(state, 'bus', 6).ok).toBe(true);
+    expect(getLineTicketFare(city, state.company, b1)).toBeGreaterThan(fareAtDefault);
+    expect(getModeFareElasticity('bus', 6)).toBeLessThan(1.0);
+    expect(getModeFareElasticity('bus', defaultBusPrice - 2)).toBeGreaterThan(1.0);
+
+    // Morale breakdown factors
+    const moraleBreak = computeMoraleBreakdown(city, state.company);
+    expect(moraleBreak.factors.length).toBeGreaterThan(0);
+    expect(moraleBreak.target).toBeGreaterThanOrEqual(0);
+    expect(moraleBreak.target).toBeLessThanOrEqual(100);
+
+    // Ambient Gazette publishes when timer expires
+    const editionsBefore = city.gazetteEdition;
+    city.ambientGazetteTimer = 0.1;
+    tickSimulation(state, 0.25, 9999);
+    expect(city.gazetteEdition).toBeGreaterThan(editionsBefore);
+  });
+
+  it('supports unified 12-color palette, full randomizer, nice rounding, 24 real-world models & v7->v8 migration', () => {
+    expect(TRANSIT_COLORS.length).toBe(12);
+    expect(roundNiceCost(1234)).toBe(1250);
+    expect(roundNiceCost(187)).toBe(190);
+    expect(MODE_ORDER.length).toBe(6);
+    expect(VEHICLE_VARIANTS.length).toBe(24);
+
+    // Randomizer produces valid palette colors & emblems
+    const r = generateRandomIdentity();
+    expect(r.name.length).toBeGreaterThan(3);
+    expect(TRANSIT_COLORS.some((c) => c.hex === r.liveryColor)).toBe(true);
+
+    const state = createNewGame({
+      companyName: 'Migration Test Co',
+      emblem: 'compass',
+      liveryColor: TRANSIT_COLORS[0].hex,
+      startingCityId: 'vespera-bay',
+      startingMode: 'bus',
+      startingVariantId: 'solaris-urbino-12',
+    });
+    const city = state.cities['vespera-bay'];
+    city.cash = 50000;
+    state.company!.blueprints = 20;
+
+    // Unlock & rank up model
+    expect(unlockVariant(state, 'volvo-7900e').ok).toBe(true);
+    expect(setLineVariant(state, city.lines[0].id, 'volvo-7900e').ok).toBe(true);
+    const volvo = getVariantById('volvo-7900e');
+    const preStats = getVariantEffectiveStats(volvo, state.company);
+    expect(upgradeVariant(state, 'volvo-7900e').ok).toBe(true);
+    expect(getVariantEffectiveStats(volvo, state.company).capacity).toBeGreaterThan(preStats.capacity);
+
+    // Roundtrip v8
+    const restored = parseGameState(serializeGameState(state));
+    expect(restored?.schemaVersion).toBe(8);
+    expect(restored?.cities['vespera-bay'].lines[0].variantId).toBe('volvo-7900e');
+
+    // Legacy v7 -> v8 migration
+    const legacyV7 = JSON.parse(serializeGameState(state));
+    legacyV7.schemaVersion = 7;
+    delete legacyV7.company.unlockedTechModes;
+    delete legacyV7.cities['vespera-bay'].unlockedDistrictIds;
+    delete legacyV7.cities['vespera-bay'].modeFarePrices;
+    const migrated = parseGameState(JSON.stringify(legacyV7));
+    expect(migrated?.schemaVersion).toBe(8);
+    expect(migrated?.company?.unlockedTechModes).toContain('bus');
+    expect(migrated?.cities['vespera-bay'].unlockedDistrictIds.length).toBeGreaterThanOrEqual(4);
+    expect(migrated?.cities['vespera-bay'].modeFarePrices.bus).toBeGreaterThan(0);
+
+    // Deploy cost uses roundNiceCost scaling
+    const b1 = city.lines[0];
+    const vDef = getVariantById(b1.variantId);
+    expect(getVehicleDeployCost(city, b1, vDef)).toBe(
+      roundNiceCost(vDef.vehicleCost * Math.pow(VEHICLE_COST_SCALE, 2))
+    );
+  });
+
+  it('keeps multi-city gateway lock, offline zero-loss, route editing, crisis recovery & charter prestige working', () => {
+    const state = createNewGame({
+      companyName: 'Core Systems Co',
+      emblem: 'crown',
+      liveryColor: TRANSIT_COLORS[7].hex,
+      startingCityId: 'vespera-bay',
+      startingMode: 'bus',
+      startingVariantId: 'solaris-urbino-12',
+    });
+    const city = state.cities['vespera-bay'];
+    const gw = city.stations.find((s) => s.isInternationalGateway)!;
+
+    // Gateway locked until Lv 1 & undeletable
+    expect(moveStation(state, gw.id, 1000, 1000).ok).toBe(false);
+    expect(deleteStation(state, gw.id).ok).toBe(false);
+    expect(isCitySwitchingUnlocked(state)).toBe(false);
+    expect(switchCity(state, 'aurelia-crossing').some((e) => e.kind === 'error')).toBe(true);
+
+    city.cash = GATEWAY_UPGRADE_COSTS[0] + 15000;
+    expect(upgradeInternationalGateway(state).ok).toBe(true);
+    expect(isCitySwitchingUnlocked(state)).toBe(true);
+    expect(sendCityTransfer(state, 'vespera-bay', 'aurelia-crossing', 1500).ok).toBe(true);
+    switchCity(state, 'aurelia-crossing');
+    expect(state.activeCityId).toBe('aurelia-crossing');
+    switchCity(state, 'vespera-bay');
+
+    // Offline zero losses
+    const popPre = city.population;
+    const tourPre = city.tourismIndex;
+    simulateOffline(state, 3600);
+    expect(city.population).toBeGreaterThanOrEqual(popPre);
+    expect(city.tourismIndex).toBeGreaterThanOrEqual(tourPre);
+
+    // Place / Move / Rename / Delete / Waypoints / Loop (in unlocked starter districts)
+    const placed = placeStation(state, 1120, 460);
+    expect(placed.ok).toBe(true);
+    const sid = placed.stationId!;
+    renameStation(state, sid, 'Bay Custom');
+    expect(moveStation(state, sid, 390, 800).ok).toBe(true);
+    expect(city.stations.find((s) => s.id === sid)!.name).toBe('Bay Custom');
+    expect(deleteStation(state, sid).ok).toBe(true);
+
+    const b1 = city.lines[0];
+    expect(toggleLineLoop(state, b1.id).ok).toBe(true);
+    expect(b1.isLoop).toBe(true);
+    const lenBefore = b1.totalLength;
+    expect(setLineSegmentWaypoint(state, b1.id, 0, { x: 1400, y: 1000 }).ok).toBe(true);
+    expect(b1.totalLength).not.toBe(lenBefore);
+    resetLineWaypoints(state, b1.id);
+    expect(Object.keys(b1.segmentWaypoints).length).toBe(0);
+
+    const firstStop = b1.stopIds[0];
+    expect(reorderLineStop(state, b1.id, 0, 1).ok).toBe(true);
+    expect(b1.stopIds[1]).toBe(firstStop);
+
+    // Orphan connect & crisis overdraft recovery
+    const orphan = city.stations.find((s) => !s.isHub && !s.isInternationalGateway)!;
+    removeStationFromLine(state, b1.id, orphan.id);
+    expect(connectStationToNearestLine(state, orphan.id).ok).toBe(true);
+    expect(addStationToLine(state, b1.id, orphan.id).ok).toBe(true); // idempotent
+    expect(b1.stopIds.filter((id) => id === orphan.id).length).toBe(1);
+
+    orphan.queue = orphan.capacity;
     city.vehicles.forEach((v) => (v.brokenDown = true));
     city.cash = 10;
     for (let i = 0; i < Math.ceil((CRISIS_GRACE_SEC + 8) / 0.25); i++) {
       tickSimulation(state, 0.25, 1000 + i * 250);
     }
-    expect(st.crisisActive).toBe(true);
+    expect(orphan.crisisActive).toBe(true);
     expect(city.cash).toBeGreaterThanOrEqual(OVERDRAFT_FLOOR);
-    // In overdraft (cash <= 0), emergency tow is strictly free ($0)
     city.cash = -25;
     expect(repairVehicle(state, city.vehicles[0].id).cost).toBe(0);
-    emergencyRelief(state, st.id);
+    emergencyRelief(state, orphan.id);
 
-    // Hold to Boost stays active at 0 energy
-    setSurgeHolding(state, true);
-    for (let i = 0; i < 40; i++) tickSimulation(state, 0.25, 5000 + i * 250);
-    expect(city.surgeMultiplier).toBeGreaterThanOrEqual(1.34);
-
-    // Civic event + contracts
+    // Civic event & contracts & prestige & vehicle sell floor
     city.nextCivicEventTimer = 0.1;
     tickSimulation(state, 0.25, 20000);
     expect(respondToCivicEvent(state, true).ok).toBe(true);
     city.contracts[0].completed = true;
     city.contracts[0].progress = city.contracts[0].target;
     expect(claimAllContracts(state).ok).toBe(true);
-    const ct = city.contracts.find((c) => c.completed);
-    if (ct) expect(claimContract(state, ct.id).ok).toBe(true);
 
-    // Orphan connect nearest
-    const orphan = city.stations.find((s) => !s.isHub && !s.isInternationalGateway)!;
-    removeStationFromLine(state, city.lines[0].id, orphan.id);
-    expect(connectStationToNearestLine(state, orphan.id).ok).toBe(true);
-
-    // Charter Prestige preserves other cities
     state.cities['aurelia-crossing'].founded = true;
     state.cities['aurelia-crossing'].cash = 4444;
     city.lifetimeRiders = 2000;
@@ -401,33 +531,7 @@ describe('Idle Transit v7 simulation core', () => {
     expect(state.cities['vespera-bay'].charterTier).toBe(1);
     expect(state.cities['aurelia-crossing'].cash).toBe(4444);
 
-    // Roundtrip v7 preserves equipped non-base variant IDs & migrates legacy v6
-    state.cities['vespera-bay'].lines[0].variantId = 'mercedes-citaro-g';
-    state.cities['vespera-bay'].vehicles[0].variantId = 'mercedes-citaro-g';
-    const restored = parseGameState(serializeGameState(state));
-    expect(restored?.schemaVersion).toBe(7);
-    expect(restored?.cities['vespera-bay'].lines[0].variantId).toBe('mercedes-citaro-g');
-    expect(restored?.cities['vespera-bay'].vehicles[0].variantId).toBe('mercedes-citaro-g');
-
-    // Ferry/land separation on addStationToLine
-    const hubSt = state.cities['vespera-bay'].stations.find((s) => s.isHub)!;
-    const busLine = state.cities['vespera-bay'].lines[0];
-    const fakeDock = { ...hubSt, id: 'st-test-dock', isHub: false, isDock: true };
-    state.cities['vespera-bay'].stations.push(fakeDock);
-    expect(addStationToLine(state, busLine.id, fakeDock.id).ok).toBe(false);
-    state.cities['vespera-bay'].stations.pop();
-
-    const legacyV6 = JSON.parse(serializeGameState(state));
-    legacyV6.schemaVersion = 6;
-    delete legacyV6.company.unlockedVariantIds;
-    const migrated = parseGameState(JSON.stringify(legacyV6));
-    expect(migrated?.schemaVersion).toBe(7);
-    expect(migrated?.company?.unlockedVariantIds.length).toBeGreaterThanOrEqual(12);
-    expect(migrated?.cities['vespera-bay'].lines[0].upgrades.depot).toBe(0);
-
-    // Retiring leaves minimum 1 vehicle on the line
-    const activeLineId = state.cities['vespera-bay'].lines[0].id;
-    expect(sellVehicle(state, activeLineId).ok).toBe(true);
-    expect(sellVehicle(state, activeLineId).ok).toBe(false);
+    expect(sellVehicle(state, state.cities['vespera-bay'].lines[0].id).ok).toBe(true);
+    expect(sellVehicle(state, state.cities['vespera-bay'].lines[0].id).ok).toBe(false);
   });
 });

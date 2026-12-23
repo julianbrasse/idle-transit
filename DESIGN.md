@@ -247,5 +247,13 @@ Based on first hands-on playtesting, v2 adds and upgrades:
 - **Field Manual & Consistent Naming Overhaul:** Added 6-section **`Transit Field Manual`** (`?` button / key + `Settings & HQ`). Standardized names: `Concourse / Fleet / Hub` → **`Platforms / Speed / Hub`** (`Station Capacity / Fleet Speed / Hub Clearing`); `Charter Contracts` → **`Daily Contracts`** (dock: `Contracts`); `Charter Expansion` → **`Company Prestige`**; unified **`Research Tree`** (`Modes & Fleet | Research | Prestige`); **`Commuter Happiness`**; **`Staff`**; `Company HQ` → **`Settings & HQ`** with gear icon and inline company rename (`1–28` chars).
 - **Save Schema v10:** `idle-transit.save.v10` migrates `v1–v9` saves cleanly (`prestigeCount` from max legacy `charterTier`, clamps legacy `lanes <= 3`, rebuilds surface stops with `roadSnapPos ?? pos`, initializes Daily Contracts and `achievementTiers`).
 
+---
+
+## 16. v10.1.0 Android APK, Inline Desktop Editor & Drone Collection While Editing
+
+- **Drone Taps Always Work:** `WorldStage` checks drone hit-testing before `networkDraft` / `placementMode` / `routeEditLineId` in both `pointerdown` and `handleWorldTap`, so Courier & Golden Drones stay collectable while editing routes or stations.
+- **Inline Desktop Line & Station Editor (`LineDetailsPanel.tsx`):** Extracted the expanded line details panel from `LinesModal` and embedded it right below `NetworkEditorTray` in the desktop sidebar (`>= 960px`, scrollable) with a **`{code} Details` | `Stations`** tab switch — no dead empty space on desktop, while mobile keeps its compact tray.
+- **Capacitor 7 Android APK (`capacitor.config.ts`, `android/`):** Packaged `io.github.julianbrasse.idletransit` with custom `icon-512.png` adaptive/round launcher icons, dark `#070E18` window/splash theme, and `npm run android:sync` / `npm run android:apk` scripts.
+
 
 

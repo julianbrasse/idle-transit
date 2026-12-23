@@ -1,9 +1,19 @@
+import { useState } from 'react';
+import {
+  MAX_VARIANT_RANK,
+  MODE_META,
+  getStarterUnlockedVariantIds,
+  getVariantUpgradeCost,
+  getVariantsForMode,
+  roundNiceCost,
+} from '../sim/catalog';
 import {
   formatMoney,
   getGlobalFareBreakdown,
   getMaxSurgeEnergy,
   getRepairCost,
   getUpgradeCost,
+  getVariantEffectiveStats,
 } from '../sim/engine';
 import type {
   BottleneckStage,
@@ -16,19 +26,25 @@ import type {
 import {
   IconBolt,
   IconBus,
+  IconCheck,
   IconCity,
   IconConcourse,
   IconContracts,
+  IconTrash,
   IconEditRoute,
   IconLines,
+  IconLock,
+  IconPlus,
   IconRecenter,
+  IconRename,
   IconResearch,
   IconUsers,
   IconWarning,
   IconWrench,
 } from './Icons';
+import { LineDetailsPanel } from './LineDetailsPanel';
 import { NetworkEditorTray } from './NetworkEditorTray';
-import { Button, StatBar } from './kit';
+import { Badge, Button, SegmentedTabs, StatBar } from './kit';
 
 export type EditorToolMode = 'add' | 'move' | 'route' | 'bend';
 
@@ -40,6 +56,7 @@ interface CommandConsoleProps {
   networkDraftEval: NetworkDraftEvaluation | null;
   editorTool: EditorToolMode;
   snapToRoad: boolean;
+  selectedStationId: string | null;
   onChangeEditorTool: (tool: EditorToolMode) => void;
   onToggleSnapToRoad: () => void;
   readyContractsCount: number;
@@ -61,6 +78,21 @@ interface CommandConsoleProps {
   onApplyDraft: () => void;
   onCloseEditor: () => void;
   onOpenLineDetails: (lineId: string) => void;
+  onBuyVehicle: (lineId: string) => void;
+  onSellVehicle: (lineId: string) => void;
+  onUpgradeLine: (lineId: string, kind: 'capacity' | 'lanes' | 'depot') => void;
+  onSelectVariant: (lineId: string, variantId: string) => void;
+  onUnlockVariant: (variantId: string) => void;
+  onUpgradeVariant: (variantId: string) => void;
+  onToggleLoop: (lineId: string) => void;
+  onSetLineCode: (lineId: string, code: string) => void;
+  onSetLineColor: (lineId: string, hex: string) => void;
+  onReorderStop: (lineId: string, fromIdx: number, toIdx: number) => void;
+  onRemoveStop: (lineId: string, stationId: string) => void;
+  onFocusStation: (stationId: string) => void;
+  onRenameStation: (stationId: string, name: string) => void;
+  onBoostStation: (stationId: string) => void;
+  onDeleteStation: (stationId: string) => void;
   onOpenStats: (tab: 'morale' | 'finance') => void;
   onOpenLines: () => void;
   onOpenResearch: () => void;
@@ -82,6 +114,7 @@ export function CommandConsole({
   networkDraftEval,
   editorTool,
   snapToRoad,
+  selectedStationId,
   onChangeEditorTool,
   onToggleSnapToRoad,
   readyContractsCount,
@@ -103,6 +136,21 @@ export function CommandConsole({
   onApplyDraft,
   onCloseEditor,
   onOpenLineDetails,
+  onBuyVehicle,
+  onSellVehicle,
+  onUpgradeLine,
+  onSelectVariant,
+  onUnlockVariant,
+  onUpgradeVariant,
+  onToggleLoop,
+  onSetLineCode,
+  onSetLineColor,
+  onReorderStop,
+  onRemoveStop,
+  onFocusStation,
+  onRenameStation,
+  onBoostStation,
+  onDeleteStation,
   onOpenStats,
   onOpenLines,
   onOpenResearch,
@@ -110,6 +158,10 @@ export function CommandConsole({
   onOpenDispatchers,
   onOpenCities,
 }: CommandConsoleProps) {
+  const [editorTab, setEditorTab] = useState<'line' | 'stations'>('line');
+  const [renamingStationId, setRenamingStationId] = useState<string | null>(null);
+  const [stationNameDraft, setStationNameDraft] = useState('');
+
   const { bottleneckStage, concourseRate, fleetRate, hubRate, brokenVehicleCount, totalVehicles } =
     city.telemetry;
   const maxRate = Math.max(1, concourseRate, fleetRate, hubRate);
@@ -123,6 +175,32 @@ export function CommandConsole({
     .reduce((sum, v) => sum + getRepairCost(city, v.variantId), 0);
 
   if (networkDraft && networkDraftEval) {
+    const editingLine =
+      networkDraft.targetLineId !== 'new'
+        ? city.lines.find((l) => l.id === networkDraft.targetLineId) ?? null
+        : null;
+    const activeTab: 'line' | 'stations' = editingLine ? editorTab : 'stations';
+    const routeStopSet = new Set(networkDraft.stopRefs);
+    const sortedStations = [...city.stations].sort((a, b) => {
+      const aSel = a.id === selectedStationId ? 1 : 0;
+      const bSel = b.id === selectedStationId ? 1 : 0;
+      if (aSel !== bSel) return bSel - aSel;
+      const aOn = routeStopSet.has(a.id) ? 1 : 0;
+      const bOn = routeStopSet.has(b.id) ? 1 : 0;
+      if (aOn !== bOn) return bOn - aOn;
+      if (a.isHub !== b.isHub) return a.isHub ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    const unlockedVariantSet = new Set(company.unlockedVariantIds ?? getStarterUnlockedVariantIds());
+    const newLineVariants = getVariantsForMode(networkDraft.mode);
+    const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+
+    const saveStationName = (stationId: string) => {
+      const clean = stationNameDraft.trim();
+      if (clean) onRenameStation(stationId, clean);
+      setRenamingStationId(null);
+    };
+
     return (
       <section className="console-pane editor-active" aria-label="Plan and Build Editor">
         <NetworkEditorTray
@@ -147,6 +225,207 @@ export function CommandConsole({
           onApply={onApplyDraft}
           onClose={onCloseEditor}
         />
+
+        <div className="desktop-editor-details" id="desktop-editor-details">
+          {editingLine && (
+            <SegmentedTabs
+              idPrefix="desktop-editor-tab"
+              value={activeTab}
+              onChange={setEditorTab}
+              options={[
+                { id: 'line', label: `${editingLine.code} Details` },
+                { id: 'stations', label: `Stations (${city.stations.length})` },
+              ]}
+            />
+          )}
+
+          {editingLine && activeTab === 'line' && (
+            <LineDetailsPanel
+              company={company}
+              city={city}
+              line={editingLine}
+              hideIdentityControls
+              onBuyVehicle={onBuyVehicle}
+              onSellVehicle={onSellVehicle}
+              onUpgradeLine={onUpgradeLine}
+              onSelectVariant={onSelectVariant}
+              onUnlockVariant={onUnlockVariant}
+              onUpgradeVariant={onUpgradeVariant}
+              onToggleLoop={onToggleLoop}
+              onSetLineCode={onSetLineCode}
+              onSetLineColor={onSetLineColor}
+              onReorderStop={onReorderStop}
+              onRemoveStop={onRemoveStop}
+              onFocusStation={onFocusStation}
+              onOpenFares={() => onOpenStats('finance')}
+            />
+          )}
+
+          {!editingLine && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div className="section-label">
+                {MODE_META[networkDraft.mode].shortLabel} Fleet Models
+              </div>
+              <div className="variant-list">
+                {newLineVariants.map((v) => {
+                  const isUnlocked = v.starterUnlocked || unlockedVariantSet.has(v.id);
+                  const stats = getVariantEffectiveStats(v, company);
+                  const upgMaxed = stats.rank >= MAX_VARIANT_RANK;
+                  const upgCost = getVariantUpgradeCost(v, stats.rank);
+                  const canUnlock =
+                    !isUnlocked &&
+                    company.blueprints >= v.unlockBlueprints &&
+                    city.cash >= v.unlockCash;
+                  return (
+                    <div
+                      key={v.id}
+                      className={`variant-card ${!isUnlocked ? 'locked' : ''}`}
+                    >
+                      <div className="panel-row">
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 800, fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 5 }}>
+                            {!isUnlocked && <IconLock size={12} style={{ color: 'var(--signal-gold)' }} />}
+                            <span>{v.name}</span>
+                            {isUnlocked && (
+                              <Badge tone="cyan">Mk {ROMAN[stats.rank] ?? stats.rank + 1}</Badge>
+                            )}
+                          </div>
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            {v.manufacturer} · {stats.capacity} cap · {stats.speedMult.toFixed(2)}× spd · {v.maxStops} stops
+                          </div>
+                        </div>
+                        {isUnlocked ? (
+                          <Button
+                            variant={!upgMaxed && city.cash >= upgCost ? 'accent' : 'surface'}
+                            size="sm"
+                            disabled={upgMaxed || city.cash < upgCost}
+                            onClick={() => onUpgradeVariant(v.id)}
+                          >
+                            {upgMaxed ? 'MAX' : formatMoney(upgCost)}
+                          </Button>
+                        ) : (
+                          <Button
+                            variant={canUnlock ? 'accent' : 'surface'}
+                            size="sm"
+                            disabled={!canUnlock}
+                            onClick={() => onUnlockVariant(v.id)}
+                          >
+                            {v.unlockBlueprints}BP+{formatMoney(v.unlockCash)}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'stations' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div className="section-label">
+                Stations ({city.stations.length})
+              </div>
+              <div className="editor-station-list">
+                {sortedStations.map((st) => {
+                  const isSel = st.id === selectedStationId;
+                  const onLine = routeStopSet.has(st.id);
+                  const expandCost = roundNiceCost(150 * Math.pow(1.65, st.localBoostLevel));
+                  const canDelete = !st.isHub && !st.isInternationalGateway;
+                  const fillPct = Math.round((st.queue / Math.max(1, st.capacity)) * 100);
+                  return (
+                    <div
+                      key={st.id}
+                      className={`editor-station-row ${isSel ? 'is-selected' : ''}`}
+                    >
+                      <div className="editor-station-top">
+                        {renamingStationId === st.id ? (
+                          <>
+                            <input
+                              type="text"
+                              className="editor-station-rename-input"
+                              value={stationNameDraft}
+                              maxLength={28}
+                              onChange={(e) => setStationNameDraft(e.target.value)}
+                              onKeyDown={(e) => e.key === 'Enter' && saveStationName(st.id)}
+                              autoFocus
+                            />
+                            <button
+                              type="button"
+                              className="seq-btn"
+                              onClick={() => saveStationName(st.id)}
+                              aria-label="Save station name"
+                            >
+                              <IconCheck size={13} />
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div style={{ fontWeight: 800, fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                                <span>{st.name}</span>
+                                {st.isHub && <Badge tone="cyan">Hub</Badge>}
+                                {st.isInternationalGateway && <Badge tone="gold">Gateway</Badge>}
+                                {onLine && !st.isHub && <Badge tone="emerald">On Line</Badge>}
+                              </div>
+                              <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                                {Math.round(st.queue)}/{st.capacity} ({fillPct}%)
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="seq-btn"
+                              onClick={() => {
+                                setStationNameDraft(st.name);
+                                setRenamingStationId(st.id);
+                              }}
+                              title="Rename station"
+                              aria-label={`Rename ${st.name}`}
+                            >
+                              <IconRename size={12} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                      <div className="editor-station-actions">
+                        <Button
+                          variant="surface"
+                          size="sm"
+                          icon={<IconRecenter size={12} />}
+                          onClick={() => onFocusStation(st.id)}
+                        >
+                          Pan
+                        </Button>
+                        {!st.isHub && (
+                          <Button
+                            variant={city.cash >= expandCost ? 'primary' : 'surface'}
+                            size="sm"
+                            icon={<IconPlus size={12} />}
+                            disabled={city.cash < expandCost}
+                            onClick={() => onBoostStation(st.id)}
+                          >
+                            +12 Cap ({formatMoney(expandCost)})
+                          </Button>
+                        )}
+                        {canDelete && (
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            icon={<IconTrash size={12} />}
+                            onClick={() => onDeleteStation(st.id)}
+                            aria-label={`Delete ${st.name}`}
+                          >
+                            Del
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
       </section>
     );
   }

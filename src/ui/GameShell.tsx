@@ -493,6 +493,9 @@ export function GameShell({
         });
       },
       onDraftTapStation: (ref) => {
+        if (!ref.startsWith('draft-')) {
+          setSelectedStationId(ref);
+        }
         if (editorToolRef.current === 'move' || editorToolRef.current === 'bend') return;
         sfx.playClick();
         setNetworkDraft((prev) => {
@@ -1280,6 +1283,115 @@ export function GameShell({
           onApplyDraft={applyDraft}
           onCloseEditor={closeEditor}
           onOpenLineDetails={handleOpenLineDetails}
+          selectedStationId={selectedStationId}
+          onBuyVehicle={(lineId) => {
+            const res = buyVehicle(stateRef.current, lineId);
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onSellVehicle={(lineId) => {
+            const res = sellVehicle(stateRef.current, lineId);
+            handleSimEvents(res.events);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onUpgradeLine={(lineId, kind) => {
+            const res = upgradeLine(stateRef.current, lineId, kind);
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onSelectVariant={(lineId, variantId) => {
+            const res = setLineVariant(stateRef.current, lineId, variantId);
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onUnlockVariant={(variantId) => {
+            const res = unlockVariant(stateRef.current, variantId);
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onUpgradeVariant={(variantId) => {
+            const res = upgradeVariant(stateRef.current, variantId);
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onToggleLoop={(lineId) => {
+            const res = toggleLineLoop(stateRef.current, lineId);
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onSetLineCode={(lineId, code) => {
+            const res = setLineCode(stateRef.current, lineId, code);
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onSetLineColor={(lineId, hex) => {
+            const res = setLineColor(stateRef.current, lineId, hex);
+            handleSimEvents(res.events);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onReorderStop={(lineId, fromIdx, toIdx) => {
+            const res = reorderLineStop(stateRef.current, lineId, fromIdx, toIdx);
+            handleSimEvents(res.events);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onRemoveStop={(lineId, stationId) => {
+            const res = removeStationFromLine(stateRef.current, lineId, stationId);
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onFocusStation={(id) => {
+            const st = stateRef.current.cities[stateRef.current.activeCityId].stations.find(
+              (s) => s.id === id
+            );
+            if (st) {
+              sfx.playClick();
+              setSelectedStationId(st.id);
+              stageRef.current?.panTo(st.pos, 0.9);
+            }
+          }}
+          onRenameStation={(id, name) => {
+            const res = renameStation(stateRef.current, id, name);
+            handleSimEvents(res.events);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onBoostStation={(id) => {
+            const res = boostStationPlatform(stateRef.current, id);
+            handleSimEvents(res.events);
+            if (!res.ok && res.reason) showToast(res.reason);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
+          onDeleteStation={(id) => {
+            const res = deleteStation(stateRef.current, id);
+            handleSimEvents(res.events);
+            if (res.ok) {
+              setSelectedStationId((cur) => (cur === id ? null : cur));
+            } else if (res.reason) {
+              showToast(res.reason);
+            }
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
           onOpenStats={openStatsModal}
           onOpenLines={() => {
             setExpandedLineId(null);

@@ -853,6 +853,17 @@ export class WorldStage {
         this.draggingPin = false;
         this.draggingHandle = null;
 
+        // Always allow tapping drones even while editing/placing
+        if (this.latestState) {
+          const droneCity = this.latestState.cities[this.latestState.activeCityId];
+          const droneHitR = Math.max(52, 34 / this.zoom);
+          for (const drone of droneCity.drones) {
+            if (dist(worldPt, drone.pos) < droneHitR) {
+              return;
+            }
+          }
+        }
+
         // Unified Plan & Build Editor interactions (bend handles & direct station drag)
         if (this.networkDraft && this.latestState) {
           const hitRadius = Math.max(44, 28 / this.zoom);
@@ -1025,8 +1036,17 @@ export class WorldStage {
     const state = this.latestState;
     if (!state) return;
 
+    const city = state.cities[state.activeCityId];
+
+    // Always allow collecting drones even while editing/placing
+    for (const drone of city.drones) {
+      if (dist(worldPos, drone.pos) < Math.max(52, 34 / this.zoom)) {
+        this.callbacks.onDroneTap(drone.id);
+        return;
+      }
+    }
+
     if (this.networkDraft) {
-      const city = state.cities[state.activeCityId];
       for (const ns of this.networkDraft.newStations) {
         if (dist(worldPos, ns.pos) < 44) {
           this.callbacks.onDraftTapStation?.(ns.tempId);
@@ -1047,7 +1067,6 @@ export class WorldStage {
     }
 
     if (this.draftLine.active) {
-      const city = state.cities[state.activeCityId];
       for (const st of city.stations) {
         const hitR = st.isHub ? 52 : 42;
         if (dist(worldPos, st.pos) < hitR) {
@@ -1072,16 +1091,8 @@ export class WorldStage {
       return;
     }
 
-    const city = state.cities[state.activeCityId];
-
-    // Drones first when not editing routes
+    // Broken-down vehicles when not editing routes
     if (!this.routeEditLineId) {
-      for (const drone of city.drones) {
-        if (dist(worldPos, drone.pos) < Math.max(52, 34 / this.zoom)) {
-          this.callbacks.onDroneTap(drone.id);
-          return;
-        }
-      }
       for (const v of city.vehicles) {
         if (v.brokenDown && dist(worldPos, v.pos) < 40) {
           this.callbacks.onVehicleTap(v.id);

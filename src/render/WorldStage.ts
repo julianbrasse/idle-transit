@@ -1950,13 +1950,15 @@ export class WorldStage {
       const poly = line.offsetPolyline.length >= 2 ? line.offsetPolyline : line.polyline;
       if (poly.length < 2) continue;
 
+      const isDraftTarget =
+        Boolean(this.networkDraft && this.networkDraft.targetLineId === line.id);
       const activeFocusId =
         this.routeEditLineId ??
         (this.networkDraft && this.networkDraft.targetLineId !== 'new'
           ? this.networkDraft.targetLineId
           : null);
       const isFocused = !activeFocusId || activeFocusId === line.id;
-      const alphaScale = isFocused ? 1.0 : 0.28;
+      const alphaScale = isDraftTarget ? 0.14 : isFocused ? 1.0 : 0.28;
       const col = hexToNum(line.color);
       const congestedPulse = line.congested ? 0.55 + Math.sin(this.animTime * 8) * 0.25 : 0;
       const crewRt = city.dispatchers.find((d) => d.assignedTargetId === line.id);
@@ -2272,14 +2274,15 @@ export class WorldStage {
         g.stroke({ width: 1.4, color: 0xfb7185, alpha: 0.22 });
       }
 
-      // 2. Dashed move vectors + ghost origins for moved stations
+      // 2. Ghost origins + subtle dashed move vectors (drawn UNDER the live draft route)
+      const movedPreviewCircles: Vec2[] = [];
       for (const m of draft.movedStations) {
         const orig = this.frameStationById.get(m.stationId);
         if (!orig || dist(orig.pos, m.pos) <= 6) continue;
         g.beginPath();
         g.circle(orig.pos.x, orig.pos.y, 18);
-        g.fill({ color: 0x94a3b8, alpha: 0.2 });
-        g.stroke({ width: 2, color: 0xfbbf24, alpha: 0.65 });
+        g.fill({ color: 0x94a3b8, alpha: 0.14 });
+        g.stroke({ width: 1.8, color: 0xfbbf24, alpha: 0.55 });
         const d = dist(orig.pos, m.pos);
         const dashes = Math.max(2, Math.floor(d / 20));
         g.beginPath();
@@ -2289,11 +2292,8 @@ export class WorldStage {
           g.moveTo(orig.pos.x + (m.pos.x - orig.pos.x) * t0, orig.pos.y + (m.pos.y - orig.pos.y) * t0);
           g.lineTo(orig.pos.x + (m.pos.x - orig.pos.x) * t1, orig.pos.y + (m.pos.y - orig.pos.y) * t1);
         }
-        g.stroke({ width: 3.2, color: 0xfbbf24, alpha: 0.9, cap: 'round' });
-        g.beginPath();
-        g.circle(m.pos.x, m.pos.y, 26);
-        g.fill({ color: this.palette.stationPlate, alpha: 0.92 });
-        g.stroke({ width: 4, color: 0xfbbf24 });
+        g.stroke({ width: 2.2, color: 0xfbbf24, alpha: 0.65, cap: 'round' });
+        movedPreviewCircles.push(m.pos);
       }
 
       // 3. Live draft corridor polyline using road/ferry corridor router
@@ -2335,7 +2335,15 @@ export class WorldStage {
         }
       }
 
-      // 4. Selected stop rings
+      // 4. Moved station destination plates drawn cleanly ON TOP of the live draft route
+      for (const mp of movedPreviewCircles) {
+        g.beginPath();
+        g.circle(mp.x, mp.y, 26);
+        g.fill({ color: this.palette.stationPlate, alpha: 0.94 });
+        g.stroke({ width: 4, color: 0xfbbf24 });
+      }
+
+      // 5. Selected stop rings
       for (const ref of draft.stopRefs) {
         const p = posByRef.get(ref);
         if (!p) continue;
@@ -2344,7 +2352,7 @@ export class WorldStage {
         g.stroke({ width: 3.5, color: strokeAccent, alpha: 0.85 });
       }
 
-      // 5. New draft station preview pins
+      // 6. New draft station preview pins
       for (const ns of draft.newStations) {
         g.beginPath();
         g.circle(ns.pos.x, ns.pos.y, 26 * pulse);
@@ -2413,16 +2421,6 @@ export class WorldStage {
     g.circle(ev.snappedPos.x, ev.snappedPos.y, ev.catchmentRadius);
     g.fill({ color: accent, alpha: 0.11 });
     g.stroke({ width: 2.5, color: accent, alpha: 0.78 });
-
-    if (ev.roadSnapPos && dist(ev.snappedPos, ev.roadSnapPos) > 2) {
-      g.beginPath();
-      g.moveTo(ev.snappedPos.x, ev.snappedPos.y);
-      g.lineTo(ev.roadSnapPos.x, ev.roadSnapPos.y);
-      g.stroke({ width: 3, color: accent, alpha: 0.72, cap: 'round' });
-      g.beginPath();
-      g.circle(ev.roadSnapPos.x, ev.roadSnapPos.y, 4.5);
-      g.fill({ color: accent, alpha: 0.92 });
-    }
 
     const pulse = 1 + Math.sin(this.animTime * 6.5) * 0.12;
     g.beginPath();
@@ -2493,17 +2491,9 @@ export class WorldStage {
     if (st.alertLevel === 'critical') ringColor = 0xfb7185;
     if (st.alertLevel === 'crisis') ringColor = 0xef4444;
 
-    // Roadside curb-connector tick from station platform to snapped street stop
-    if (st.roadSnapPos && dist(st.pos, st.roadSnapPos) > 2) {
-      g.beginPath();
-      g.moveTo(st.pos.x, st.pos.y);
-      g.lineTo(st.roadSnapPos.x, st.roadSnapPos.y);
-      g.stroke({ width: 3.5, color: ringColor, alpha: 0.78, cap: 'round' });
-      g.beginPath();
-      g.circle(st.roadSnapPos.x, st.roadSnapPos.y, 4);
-      g.fill({ color: pal.stationPlate, alpha: 0.96 });
-      g.stroke({ width: 1.6, color: ringColor, alpha: 0.9 });
-    }
+    const movedDraft = this.networkDraft?.movedStations.find((m) => m.stationId === st.id);
+    const isMovedOrigin = Boolean(movedDraft && dist(st.pos, movedDraft.pos) > 6);
+    const stAlpha = isMovedOrigin ? 0.25 : 1;
 
     if (st.isHub) {
       g.beginPath();
@@ -2560,18 +2550,18 @@ export class WorldStage {
     if (st.isMetroPortal) {
       g.beginPath();
       g.roundRect(st.pos.x - r, st.pos.y - r, r * 2, r * 2, 8);
-      g.fill(pal.stationPlate);
-      g.stroke({ width: 4.5, color: ringColor, alpha: 1 });
+      g.fill({ color: pal.stationPlate, alpha: stAlpha });
+      g.stroke({ width: 4.5, color: ringColor, alpha: stAlpha });
     } else {
       g.beginPath();
       g.circle(st.pos.x, st.pos.y, r);
-      g.fill(pal.stationPlate);
-      g.stroke({ width: 4.5, color: isGw ? gold : pal.stationRingBg, alpha: 0.95 });
+      g.fill({ color: pal.stationPlate, alpha: stAlpha });
+      g.stroke({ width: 4.5, color: isGw ? gold : pal.stationRingBg, alpha: 0.95 * stAlpha });
 
       if (fillPct > 0.02) {
         const startAngle = -Math.PI * 0.5;
         drawArcPolyline(g, st.pos.x, st.pos.y, r, startAngle, startAngle + Math.PI * 2 * fillPct, 28);
-        g.stroke({ width: st.isHub || isGw ? 6.5 : 5.5, color: ringColor, alpha: 1, cap: 'round', join: 'round' });
+        g.stroke({ width: st.isHub || isGw ? 6.5 : 5.5, color: ringColor, alpha: stAlpha, cap: 'round', join: 'round' });
       }
     }
 
@@ -2649,10 +2639,12 @@ export class WorldStage {
     pair.count.style.fontSize = qVal >= 1000 ? (st.isHub ? 17 : 15) : qVal >= 100 ? (st.isHub ? 20 : 17) : st.isHub || isGw ? 23 : 21;
     pair.count.style.fill = st.crisisActive ? '#EF4444' : pal.stationCountFill;
     pair.count.position.set(st.pos.x, st.pos.y);
+    pair.count.alpha = stAlpha;
 
     pair.label.text = st.name;
     const isCruiseGw = isGw && getCityDef(city.cityId).gateway.kind === 'cruise-port';
     pair.label.position.set(st.pos.x, isCruiseGw ? st.pos.y + 110 : st.pos.y + r + 14);
+    pair.label.alpha = stAlpha;
 
     if (isGw) {
       if (!pair.gatewayTag) {

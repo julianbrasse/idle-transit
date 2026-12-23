@@ -286,6 +286,43 @@ export function CompanyModal({
                   onChange={onChangeLiveryColor}
                 />
               </div>
+              <div className="settings-row settings-row-stack" id="company-github-links">
+                <span className="section-label">Community &amp; GitHub</span>
+                <div className="github-links-grid">
+                  <a
+                    className="btn-secondary btn-sm github-link-btn"
+                    href="https://github.com/julianbrasse/idle_transit_game/blob/main/docs/wiki/Home.md"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Wiki &amp; Docs
+                  </a>
+                  <a
+                    className="btn-secondary btn-sm github-link-btn"
+                    href="https://github.com/julianbrasse/idle_transit_game/issues/new?template=bug_report.yml"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Report Bug
+                  </a>
+                  <a
+                    className="btn-secondary btn-sm github-link-btn"
+                    href="https://github.com/julianbrasse/idle_transit_game/issues/new?template=feature_request.yml"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Feature Request
+                  </a>
+                  <a
+                    className="btn-secondary btn-sm github-link-btn"
+                    href="https://github.com/julianbrasse/idle_transit_game/discussions"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Questions &amp; Chat
+                  </a>
+                </div>
+              </div>
             </div>
           </div>
 

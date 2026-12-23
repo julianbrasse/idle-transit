@@ -2064,11 +2064,21 @@ button:disabled {
 
 .lines-filter-row {
   display: flex;
+  align-items: center;
   gap: 6px;
   flex-wrap: nowrap;
+  flex-shrink: 0;
+  min-height: 38px;
   overflow-x: auto;
-  padding-bottom: 2px;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 0;
   scrollbar-width: none;
+}
+
+.lines-filter-row > .line-toggle-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .lines-filter-row::-webkit-scrollbar {
@@ -3348,4 +3358,87 @@ button:disabled {
   border-color: var(--signal-gold);
   background: rgba(251, 191, 36, 0.16);
   color: var(--signal-gold);
+}
+
+/* =========================================================
+   IDLE TRANSIT v10.2 — UNIFORM HEADER HEIGHTS & GITHUB LINKS
+   ========================================================= */
+
+.top-bar {
+  --topbar-ctrl-h: 38px;
+}
+
+@media (max-width: 899px) {
+  .top-bar {
+    --topbar-ctrl-h: 36px;
+  }
+}
+
+.top-bar .treasury-pill,
+.top-bar .topbar-happiness-pill,
+.top-bar .top-actions .bp-pill,
+.top-bar .top-actions .it-icon-btn,
+.top-bar .top-actions .pause-btn {
+  height: var(--topbar-ctrl-h);
+  min-height: var(--topbar-ctrl-h);
+  max-height: var(--topbar-ctrl-h);
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.top-bar .treasury-pill {
+  flex-direction: column;
+  padding: 2px 10px;
+  gap: 0;
+  line-height: 1.05;
+}
+
+.top-bar .treasury-cash {
+  line-height: 1.08;
+  font-size: 14px;
+}
+
+.top-bar .treasury-sub {
+  line-height: 1.08;
+  font-size: 11px;
+}
+
+.top-bar .top-actions .it-icon-btn,
+.top-bar .top-actions .pause-btn {
+  width: var(--topbar-ctrl-h);
+  padding: 0;
+}
+
+.settings-row-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.github-links-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.github-link-btn {
+  text-decoration: none;
+  justify-content: center;
+  text-align: center;
+}
+
+.it-upgrade-row {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.it-upgrade-row-main {
+  min-width: 0;
+}
+
+.it-upgrade-row-btn {
+  flex-shrink: 0;
+  max-width: 118px;
 }

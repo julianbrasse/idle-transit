@@ -22,7 +22,7 @@ import {
   ModeIcon,
 } from './Icons';
 import type { EditorToolMode } from './CommandConsole';
-import { Button, ColorSwatchPicker } from './kit';
+import { Button, ColorSwatchPicker, IconButton } from './kit';
 
 interface NetworkEditorTrayProps {
   company: CompanyState;
@@ -128,27 +128,27 @@ export function NetworkEditorTray({
 
         <div className="editor-head-actions">
           {!isNew && (
-            <button
+            <Button
               id="editor-details-btn"
-              type="button"
-              className="it-icon-btn sm"
+              variant="surface"
+              size="sm"
+              icon={<IconSliders size={14} />}
               onClick={() => onOpenLineDetails(draft.targetLineId)}
               title="Open line upgrades, fleet & fares"
               aria-label="Open line details"
             >
-              <IconSliders size={14} />
-            </button>
+              Details
+            </Button>
           )}
-          <button
+          <IconButton
             id="editor-close-btn"
-            type="button"
-            className="it-icon-btn sm"
+            size="md"
             onClick={onClose}
             title="Close Editor (Esc)"
             aria-label="Close Plan and Build Editor"
           >
-            <IconClose size={14} />
-          </button>
+            <IconClose size={16} />
+          </IconButton>
         </div>
       </div>
 

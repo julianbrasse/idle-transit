@@ -2,7 +2,7 @@ import { DISPATCHERS, MAX_DISPATCHER_LEVEL } from '../sim/catalog';
 import { formatMoney, getDispatcherUpgradeCost } from '../sim/engine';
 import type { CityState, DispatcherDef } from '../sim/types';
 import { IconBolt, IconLock, IconUsers } from './Icons';
-import { Badge, Button, Card, Modal } from './kit';
+import { Badge, Button, Card, Modal, UpgradeRow } from './kit';
 
 interface DispatchersModalProps {
   city: CityState;
@@ -31,7 +31,7 @@ export function DispatchersModal({
       closeLabel="Close Staff"
     >
       <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-        Hire staff specialists to assign to the <strong>Hub</strong> or any <strong>Line</strong>. Promoting staff boosts passive power (+15%/lv) and cuts cooldowns (-10%/lv).
+        Hire specialists to assign to the <strong>Hub</strong> or any <strong>Line</strong>. Promoting staff boosts passive power (+15%/lv), duration (+10%/lv), and cuts cooldown (-10%/lv, min 55%).
       </div>
 
       {DISPATCHERS.map((def) => {
@@ -44,16 +44,23 @@ export function DispatchersModal({
         const onCd = Boolean(rt && rt.cooldownRemainingSec > 0 && !isActive);
         const assigned = rt?.assignedTargetId ?? null;
 
+        const curPassiveMult = (1 + (lvl - 1) * 0.15).toFixed(2);
+        const nextPassiveMult = (1 + lvl * 0.15).toFixed(2);
+        const curDur = Math.round(def.durationSec * (1 + (lvl - 1) * 0.1));
+        const nextDur = Math.round(def.durationSec * (1 + lvl * 0.1));
+        const curCd = Math.round(def.cooldownSec * Math.max(0.55, 1 - (lvl - 1) * 0.1));
+        const nextCd = Math.round(def.cooldownSec * Math.max(0.55, 1 - lvl * 0.1));
+
         return (
           <Card
             key={def.id}
             tone={!hired ? 'default' : isActive ? 'highlight' : assigned ? 'emerald' : 'default'}
           >
             <div className="panel-row">
-              <div>
-                <div style={{ fontWeight: 800, fontSize: 15, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 800, fontSize: 15, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   {!hired && <IconLock size={13} style={{ color: 'var(--signal-gold)' }} />}
-                  {def.name}
+                  <span>{def.name}</span>
                   {hired && <Badge tone="cyan">Lv {lvl}/{MAX_DISPATCHER_LEVEL}</Badge>}
                 </div>
                 <div className="section-label" style={{ color: 'var(--signal-cyan)' }}>
@@ -83,23 +90,25 @@ export function DispatchersModal({
 
             <div style={{ fontSize: 12, color: 'var(--signal-emerald)', fontWeight: 700 }}>
               Passive: {def.passiveLabel}
-              {hired && lvl > 1 ? ` (×${(1 + (lvl - 1) * 0.15).toFixed(2)})` : ''}
+              {hired && lvl > 1 ? ` (×${curPassiveMult})` : ''}
             </div>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
               Active: {def.description}
             </div>
 
             {!hired ? (
-              <Button
+              <UpgradeRow
                 id={`hire-${def.id}-btn`}
-                variant={city.cash >= def.hireCost ? 'accent' : 'surface'}
-                size="sm"
-                fullWidth
-                disabled={city.cash < def.hireCost}
-                onClick={() => onHire(def.id)}
-              >
-                Hire {def.name} ({formatMoney(def.hireCost)})
-              </Button>
+                title={`Hire ${def.name}`}
+                level={0}
+                maxLevel={1}
+                levelLabel="Locked"
+                deltaText={`${def.durationSec}s boost · ${def.cooldownSec}s CD`}
+                costText={formatMoney(def.hireCost)}
+                canAfford={city.cash >= def.hireCost}
+                accentColor="var(--signal-gold)"
+                onUpgrade={() => onHire(def.id)}
+              />
             ) : (
               <>
                 <div className="crew-assign-row" aria-label={`Assign ${def.name}`}>
@@ -148,32 +157,38 @@ export function DispatchersModal({
                   })}
                 </div>
 
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <Button
-                    id={`dispatcher-btn-${def.id}`}
-                    variant={isActive ? 'surface' : 'primary'}
-                    size="sm"
-                    fullWidth
-                    disabled={isActive || onCd}
-                    icon={<IconBolt size={13} />}
-                    onClick={() => onTrigger(def.id)}
-                  >
-                    {isActive
-                      ? `Running (${Math.ceil(rt!.activeRemainingSec)}s)`
-                      : onCd
-                        ? `CD (${Math.ceil(rt!.cooldownRemainingSec)}s)`
-                        : `Boost (${Math.round(def.durationSec * (1 + (lvl - 1) * 0.1))}s)`}
-                  </Button>
-                  <Button
-                    id={`upgrade-crew-${def.id}-btn`}
-                    variant={!maxed && city.cash >= upgCost ? 'accent' : 'surface'}
-                    size="sm"
-                    disabled={maxed || city.cash < upgCost}
-                    onClick={() => onUpgrade(def.id)}
-                  >
-                    {maxed ? 'MAX' : `Lv ${lvl + 1} (${formatMoney(upgCost)})`}
-                  </Button>
-                </div>
+                <Button
+                  id={`dispatcher-btn-${def.id}`}
+                  variant={isActive ? 'surface' : 'primary'}
+                  size="sm"
+                  fullWidth
+                  disabled={isActive || onCd}
+                  icon={<IconBolt size={13} />}
+                  onClick={() => onTrigger(def.id)}
+                >
+                  {isActive
+                    ? `Running (${Math.ceil(rt!.activeRemainingSec)}s)`
+                    : onCd
+                      ? `Cooldown (${Math.ceil(rt!.cooldownRemainingSec)}s)`
+                      : `Activate Boost (${curDur}s)`}
+                </Button>
+
+                <UpgradeRow
+                  id={`upgrade-crew-${def.id}-btn`}
+                  title="Promote Staff"
+                  level={lvl}
+                  maxLevel={MAX_DISPATCHER_LEVEL}
+                  deltaText={
+                    maxed
+                      ? `×${curPassiveMult} passive · ${curDur}s boost · ${curCd}s CD`
+                      : `Passive ×${curPassiveMult}→×${nextPassiveMult} · ${curDur}→${nextDur}s · ${curCd}→${nextCd}s CD`
+                  }
+                  costText={formatMoney(upgCost)}
+                  canAfford={city.cash >= upgCost}
+                  maxed={maxed}
+                  accentColor="var(--signal-cyan)"
+                  onUpgrade={() => onUpgrade(def.id)}
+                />
               </>
             )}
           </Card>

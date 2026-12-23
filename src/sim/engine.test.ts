@@ -700,12 +700,11 @@ describe('Idle Transit v10 simulation core', () => {
     expect(checkDistrictModeRestriction(steep, 'tram')).toBeTruthy();
     expect(checkDistrictModeRestriction(steep, 'bus')).toBeNull();
 
-    // 3. Roadside curb snap (~16px curb offset) & persistence
+    // 3. Road centerline snap (0px offset) & persistence
     const snap = snapStationToRoadside(vb, { x: 1120, y: 460 }, 110);
     expect(snap.snapped).toBe(true);
     expect(snap.roadSnapPos).toBeDefined();
-    expect(Math.round(dist(snap.pos, snap.roadSnapPos!))).toBeGreaterThanOrEqual(0);
-    expect(Math.round(dist(snap.pos, snap.roadSnapPos!))).toBeLessThanOrEqual(17);
+    expect(Math.round(dist(snap.pos, snap.roadSnapPos!))).toBe(0);
 
     const state = createNewGame(
       {

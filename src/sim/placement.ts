@@ -171,32 +171,11 @@ export function snapStationToRoadside(
     return { pos: { x: Math.round(clamped.x), y: Math.round(clamped.y) }, snapped: false };
   }
 
-  const dx = bestSegB.x - bestSegA.x;
-  const dy = bestSegB.y - bestSegA.y;
-  const len = Math.max(1e-4, Math.hypot(dx, dy));
-  const nx = -dy / len;
-  const ny = dx / len;
-  const sideDot = (clamped.x - bestRoad.x) * nx + (clamped.y - bestRoad.y) * ny;
-  const sign = sideDot >= 0 ? 1 : -1;
-  const curbOffset = 16;
-
-  const candA: Vec2 = {
-    x: Math.round(bestRoad.x + nx * sign * curbOffset),
-    y: Math.round(bestRoad.y + ny * sign * curbOffset),
-  };
-  const candB: Vec2 = {
-    x: Math.round(bestRoad.x - nx * sign * curbOffset),
-    y: Math.round(bestRoad.y - ny * sign * curbOffset),
-  };
-  const roadSnapPos: Vec2 = { x: Math.round(bestRoad.x), y: Math.round(bestRoad.y) };
-
-  if (findLandPolygonIndex(cityDef, candA) !== -1) {
-    return { pos: candA, roadSnapPos, snapped: true };
+  const centerPt: Vec2 = { x: Math.round(bestRoad.x), y: Math.round(bestRoad.y) };
+  if (findLandPolygonIndex(cityDef, centerPt) !== -1) {
+    return { pos: centerPt, roadSnapPos: centerPt, snapped: true };
   }
-  if (findLandPolygonIndex(cityDef, candB) !== -1) {
-    return { pos: candB, roadSnapPos, snapped: true };
-  }
-  return { pos: roadSnapPos, roadSnapPos, snapped: true };
+  return { pos: { x: Math.round(clamped.x), y: Math.round(clamped.y) }, snapped: false };
 }
 
 export function snapToShoreline(cityDef: CityDef, worldPos: Vec2): { pos: Vec2; snapDist: number } {

@@ -21,7 +21,6 @@ import type { CityState, CompanyState, StationState } from '../sim/types';
 import {
   IconCheck,
   IconClose,
-  IconEditRoute,
   IconGlobe,
   IconLock,
   IconMove,
@@ -46,7 +45,6 @@ interface StationInspectorProps {
   onDeleteStation: (stationId: string) => void;
   onRenameStation: (stationId: string, name: string) => void;
   onToggleLineMembership: (lineId: string, stationId: string, add: boolean) => void;
-  onEditLine: (lineId: string) => void;
   onOpenLineDetails: (lineId: string) => void;
   onDeployVehicleOnLine: (lineId: string, stationId: string) => void;
   onConnectNearest: (stationId: string) => void;
@@ -65,7 +63,6 @@ export function StationInspector({
   onDeleteStation,
   onRenameStation,
   onToggleLineMembership,
-  onEditLine,
   onOpenLineDetails,
   onDeployVehicleOnLine,
   onConnectNearest,
@@ -318,18 +315,6 @@ export function StationInspector({
             title={lineAtCap ? `${primaryLine.code} at cap (${lineUnitsCount}/${lineCap}). Upgrade Depot.` : undefined}
           >
             {lineAtCap ? `Full (${lineUnitsCount}/${lineCap})` : `Unit (${formatMoney(lineUnitCost)})`}
-          </Button>
-        )}
-
-        {primaryLine && (
-          <Button
-            id="inspector-edit-route-btn"
-            variant="surface"
-            size="sm"
-            icon={<IconEditRoute size={13} />}
-            onClick={() => onEditLine(primaryLine.id)}
-          >
-            Map {primaryLine.code}
           </Button>
         )}
 

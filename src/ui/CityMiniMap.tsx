@@ -63,30 +63,32 @@ export function CityMiniMap({
       </svg>
     );
   }
-  // Aurelia Crossing — 5 Venetian lagoon islands surrounded by water
+  // Aurelia Crossing — organic Venetian lagoon archipelago + waterfront Cruise Port
   return (
     <svg viewBox="0 0 240 120" preserveAspectRatio={preserveAspectRatio} className={className} aria-hidden="true">
       <rect width="240" height="120" fill="#071A21" />
-      {/* North Isle */}
-      <path d="M16 10 H222 L230 26 V36 H16 L10 24 Z" fill="#2A211D" stroke="#6F5847" strokeWidth="1.4" />
-      {/* South Isle */}
-      <path d="M16 83 H222 L230 98 V110 H16 L10 96 Z" fill="#2A211D" stroke="#6F5847" strokeWidth="1.4" />
-      {/* 3 Canal Islets */}
-      <path d="M36 47 L68 44 L96 49 L98 66 L72 74 L36 69 Z" fill="#322621" stroke="#8C6E57" strokeWidth="1.3" />
-      <path d="M116 48 L148 45 L170 52 L166 72 L124 72 L112 60 Z" fill="#322621" stroke="#8C6E57" strokeWidth="1.3" />
-      <path d="M188 48 L216 46 L228 58 L220 72 L188 70 Z" fill="#322621" stroke="#8C6E57" strokeWidth="1.3" />
-      {/* 8 bridges */}
-      <line x1="67" y1="36" x2="67" y2="46" stroke="#A6886D" strokeWidth="2.1" />
-      <line x1="67" y1="72" x2="67" y2="83" stroke="#A6886D" strokeWidth="2.1" />
-      <line x1="97" y1="60" x2="114" y2="60" stroke="#A6886D" strokeWidth="2.1" />
-      <line x1="143" y1="36" x2="143" y2="46" stroke="#A6886D" strokeWidth="2.1" />
-      <line x1="143" y1="72" x2="143" y2="83" stroke="#A6886D" strokeWidth="2.1" />
-      <line x1="168" y1="60" x2="188" y2="60" stroke="#A6886D" strokeWidth="2.1" />
-      <line x1="205" y1="36" x2="205" y2="48" stroke="#A6886D" strokeWidth="2.1" />
-      <line x1="205" y1="70" x2="205" y2="83" stroke="#A6886D" strokeWidth="2.1" />
-      <path d="M67 23 L67 96" fill="none" stroke="#F59E0B" strokeWidth="2.6" strokeLinecap="round" />
-      <circle cx="67" cy="60" r="4.5" fill="#140F0D" stroke="#FBBF24" strokeWidth="2.2" />
-      <circle cx="205" cy="96" r="3.4" fill="#FBBF24" stroke="#140F0D" strokeWidth="1.2" />
+      {/* Asymmetric Northern Crescent Mainland */}
+      <path d="M12 18 L52 8 L118 10 L176 20 L226 14 L232 34 L204 46 L154 38 L108 42 L60 52 L16 48 Z" fill="#2A211D" stroke="#6F5847" strokeWidth="1.4" />
+      {/* Organic Southern L-Peninsula curving to SE Harbor Pier */}
+      <path d="M10 78 L58 84 L106 78 L152 86 L202 74 L228 84 L220 108 L162 112 L94 110 L28 112 L8 96 Z" fill="#2A211D" stroke="#6F5847" strokeWidth="1.4" />
+      {/* 3 varied Lagoon Islands */}
+      <path d="M40 58 L70 50 L98 56 L92 73 L58 76 L34 68 Z" fill="#322621" stroke="#8C6E57" strokeWidth="1.3" />
+      <path d="M114 52 L144 46 L168 56 L158 74 L120 71 Z" fill="#322621" stroke="#8C6E57" strokeWidth="1.3" />
+      <path d="M180 51 L204 48 L220 58 L210 69 L184 67 Z" fill="#322621" stroke="#8C6E57" strokeWidth="1.3" />
+      {/* Arched canal bridges */}
+      <line x1="68" y1="48" x2="70" y2="54" stroke="#A6886D" strokeWidth="2.1" />
+      <line x1="68" y1="74" x2="68" y2="83" stroke="#A6886D" strokeWidth="2.1" />
+      <line x1="96" y1="62" x2="116" y2="61" stroke="#A6886D" strokeWidth="2.1" />
+      <line x1="140" y1="40" x2="140" y2="48" stroke="#A6886D" strokeWidth="2.1" />
+      <line x1="139" y1="72" x2="139" y2="84" stroke="#A6886D" strokeWidth="2.1" />
+      <line x1="166" y1="60" x2="181" y2="59" stroke="#A6886D" strokeWidth="2.1" />
+      <line x1="202" y1="44" x2="202" y2="50" stroke="#A6886D" strokeWidth="2.1" />
+      <line x1="204" y1="67" x2="206" y2="76" stroke="#A6886D" strokeWidth="2.1" />
+      <path d="M68 24 L68 95" fill="none" stroke="#F59E0B" strokeWidth="2.6" strokeLinecap="round" />
+      <circle cx="68" cy="63" r="4.5" fill="#140F0D" stroke="#FBBF24" strokeWidth="2.2" />
+      {/* Waterfront Cruise Port + moored ship */}
+      <circle cx="206" cy="100" r="3.4" fill="#FBBF24" stroke="#071A21" strokeWidth="1.2" />
+      <ellipse cx="222" cy="106" rx="6" ry="2.2" fill="#E2E8F0" />
     </svg>
   );
 }

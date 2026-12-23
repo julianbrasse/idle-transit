@@ -86,6 +86,17 @@ function sampleQuadCurve(a: Vec2, ctrl: Vec2, b: Vec2, steps = 8): Vec2[] {
   return out;
 }
 
+function curvedSeg(a: Vec2, b: Vec2, bendPx: number, steps = 5): Vec2[] {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.max(1, Math.hypot(dx, dy));
+  const ctrl: Vec2 = {
+    x: (a.x + b.x) * 0.5 + (-dy / len) * bendPx,
+    y: (a.y + b.y) * 0.5 + (dx / len) * bendPx,
+  };
+  return sampleQuadCurve(a, ctrl, b, steps);
+}
+
 function rectPoly(x1: number, y1: number, x2: number, y2: number): Vec2[] {
   return [
     { x: x1, y: y1 },
@@ -233,20 +244,15 @@ export const VESPERA_BAY: CityDef = {
     { id: 'vb-park-south', name: 'Seaside Dunes', polygon: chaikinClosed(rectPoly(300, 1980, 560, 2240), 2) },
   ],
   districts: [
-    // 4 Starter Unlocked Core Districts (West Island center)
-    { id: 'vb-core', name: 'Financial Core', kind: 'core', polygon: rectPoly(620, 820, 1660, 1340), demandDensity: 1.75, blockDensity: 0.92, baseHeight: 0.95, labelPos: { x: 1080, y: 980 }, starterUnlocked: true, unlockCost: 0 },
-    { id: 'vb-northridge', name: 'Northridge', kind: 'residential', polygon: rectPoly(620, 140, 1660, 820), demandDensity: 1.35, blockDensity: 0.72, baseHeight: 0.52, labelPos: { x: 1120, y: 460 }, starterUnlocked: true, unlockCost: 0 },
-    { id: 'vb-market', name: 'Market Quay', kind: 'market', polygon: rectPoly(620, 1340, 1520, 1820), demandDensity: 1.45, blockDensity: 0.78, baseHeight: 0.62, labelPos: { x: 980, y: 1560 }, starterUnlocked: true, unlockCost: 0 },
-    { id: 'vb-westbotanic', name: 'Botanic West', kind: 'campus', polygon: rectPoly(120, 680, 620, 1480), demandDensity: 1.2, blockDensity: 0.54, baseHeight: 0.42, labelPos: { x: 390, y: 800 }, starterUnlocked: true, unlockCost: 0 },
-    // 8 Unlockable Outer & Island Districts
-    { id: 'vb-pinewest', name: 'Westwood Heights', kind: 'residential', polygon: rectPoly(120, 140, 620, 680), demandDensity: 1.1, blockDensity: 0.46, baseHeight: 0.36, labelPos: { x: 400, y: 420 }, unlockCost: 500 },
-    { id: 'vb-docks', name: 'East Docks', kind: 'market', polygon: rectPoly(1940, 820, 2720, 1620), demandDensity: 1.5, blockDensity: 0.8, baseHeight: 0.68, labelPos: { x: 2340, y: 1220 }, unlockCost: 1000 },
-    { id: 'vb-oldtown', name: 'Old Harbor', kind: 'historic', polygon: rectPoly(120, 1480, 620, 2480), demandDensity: 1.25, blockDensity: 0.64, baseHeight: 0.48, labelPos: { x: 430, y: 1780 }, unlockCost: 1500 },
-    { id: 'vb-southpoint', name: 'Southpoint', kind: 'residential', polygon: rectPoly(620, 1820, 1260, 2480), demandDensity: 1.05, blockDensity: 0.42, baseHeight: 0.34, labelPos: { x: 800, y: 2100 }, unlockCost: 2000 },
-    { id: 'vb-harborisle', name: 'Harbor Island', kind: 'historic', polygon: rectPoly(1260, 1600, 2240, 2460), demandDensity: 1.4, blockDensity: 0.62, baseHeight: 0.56, labelPos: { x: 1740, y: 2220 }, unlockCost: 3500 },
-    { id: 'vb-bayview', name: 'Bayview Tech', kind: 'campus', polygon: rectPoly(1940, 140, 3480, 820), demandDensity: 1.55, blockDensity: 0.72, baseHeight: 0.78, labelPos: { x: 2440, y: 480 }, unlockCost: 5000 },
-    { id: 'vb-citadel', name: 'Citadel East', kind: 'industrial', polygon: rectPoly(2720, 820, 3480, 1640), demandDensity: 1.45, blockDensity: 0.68, baseHeight: 0.64, labelPos: { x: 3120, y: 1180 }, unlockCost: 7500 },
-    { id: 'vb-airport', name: 'Airport Isle', kind: 'core', polygon: rectPoly(2280, 1780, 3480, 2480), demandDensity: 1.7, blockDensity: 0.36, baseHeight: 0.5, labelPos: { x: 2900, y: 2290 }, unlockCost: 10000 },
+    // 2 Starter Unlocked Core Districts
+    { id: 'vb-core', name: 'Financial Core', kind: 'core', polygon: rectPoly(620, 140, 1660, 1340), demandDensity: 1.65, blockDensity: 0.88, baseHeight: 0.92, labelPos: { x: 1180, y: 740 }, starterUnlocked: true, unlockCost: 0 },
+    { id: 'vb-market', name: 'Market Quay', kind: 'market', polygon: rectPoly(120, 1340, 1660, 2480), demandDensity: 1.4, blockDensity: 0.72, baseHeight: 0.62, labelPos: { x: 760, y: 1860 }, starterUnlocked: true, unlockCost: 0 },
+    // 5 Larger Unlockable Expansion Zones
+    { id: 'vb-westbotanic', name: 'Botanic West', kind: 'campus', polygon: rectPoly(120, 140, 620, 1340), demandDensity: 1.2, blockDensity: 0.52, baseHeight: 0.42, labelPos: { x: 380, y: 720 }, unlockCost: 600 },
+    { id: 'vb-docks', name: 'East Docks', kind: 'market', polygon: rectPoly(1940, 820, 3480, 1640), demandDensity: 1.5, blockDensity: 0.76, baseHeight: 0.68, labelPos: { x: 2420, y: 1320 }, unlockCost: 1500 },
+    { id: 'vb-harborisle', name: 'Harbor Island', kind: 'historic', polygon: rectPoly(1260, 1600, 2240, 2460), demandDensity: 1.4, blockDensity: 0.62, baseHeight: 0.56, labelPos: { x: 1740, y: 2240 }, unlockCost: 3000 },
+    { id: 'vb-bayview', name: 'Bayview Tech', kind: 'campus', polygon: rectPoly(1940, 140, 3480, 820), demandDensity: 1.55, blockDensity: 0.72, baseHeight: 0.78, labelPos: { x: 2940, y: 460 }, unlockCost: 5500 },
+    { id: 'vb-airport', name: 'Airport Isle', kind: 'core', polygon: rectPoly(2280, 1780, 3480, 2480), demandDensity: 1.7, blockDensity: 0.36, baseHeight: 0.5, labelPos: { x: 2900, y: 2330 }, unlockCost: 9500 },
   ],
   landmarks: [
     { id: 'vb-lm-cathedral', name: 'St. Jude Basilica', kind: 'cathedral', pos: { x: 740, y: 940 }, radius: 190, demandBonus: 0.3 },
@@ -307,7 +313,7 @@ export const VESPERA_BAY: CityDef = {
     { id: 'vb-a-v', tier: 'arterial', points: [VB_BR_AIR_N_B, { x: 2900, y: 2140 }, snapToNearest({ x: 2900, y: 2370 }, vbA)] },
   ],
   starterStops: [
-    { name: 'Northridge Plaza', districtId: 'vb-northridge', pos: { x: 980, y: 580 } },
+    { name: 'Northridge Plaza', districtId: 'vb-core', pos: { x: 980, y: 580 } },
     { name: 'Market Quay', districtId: 'vb-market', pos: { x: 980, y: 1560 } },
   ],
   ferryStarterStops: [
@@ -320,10 +326,7 @@ export const VESPERA_BAY: CityDef = {
     { name: 'Harbor Overlook', districtId: 'vb-harborisle', pos: { x: 1740, y: 1980 } },
   ],
   elevatedStarterStop: { name: 'East Docks Rail', districtId: 'vb-docks', pos: { x: 2440, y: 1080 } },
-  waterDecorPaths: [
-    [{ x: 200, y: 2520 }, { x: 1400, y: 2540 }],
-    [{ x: 2000, y: 1690 }, { x: 2500, y: 1720 }],
-  ],
+  waterDecorPaths: [],
   pierRects: [
     { x: 1620, y: 1180, w: 48, h: 16, angle: 0 },
     { x: 2020, y: 1160, w: 48, h: 16, angle: Math.PI },
@@ -331,83 +334,92 @@ export const VESPERA_BAY: CityDef = {
 };
 
 // =====================================================================
-// 2. AURELIA CROSSING — 3600x2600 Venetian Lagoon 5-Island Archipelago
+// 2. AURELIA CROSSING — 3600x2600 Organic Venetian Lagoon Archipelago
+// Asymmetric northern crescent + diagonal S-curve southern peninsula +
+// 3 varied-size lagoon islands + waterfront Grand Cruise Port facing open bay
 // =====================================================================
 const AC_NORTH = chaikinClosed(
   [
-    { x: 220, y: 210 },
-    { x: 1800, y: 170 },
-    { x: 3320, y: 220 },
-    { x: 3440, y: 560 },
-    { x: 3180, y: 800 },
-    { x: 2200, y: 780 },
-    { x: 1220, y: 820 },
-    { x: 380, y: 800 },
-    { x: 170, y: 520 },
+    { x: 180, y: 320 },
+    { x: 460, y: 160 },
+    { x: 1160, y: 140 },
+    { x: 1860, y: 260 },
+    { x: 2560, y: 340 },
+    { x: 3260, y: 190 },
+    { x: 3460, y: 420 },
+    { x: 3340, y: 780 },
+    { x: 2740, y: 900 },
+    { x: 2140, y: 760 },
+    { x: 1580, y: 800 },
+    { x: 1140, y: 960 },
+    { x: 660, y: 1000 },
+    { x: 220, y: 820 },
   ],
   2
 );
-const AC_NORTH_RING = closedRoad('ac-north-ring', polyInset(AC_NORTH, 64), 'highway', 2);
+const AC_NORTH_RING = closedRoad('ac-north-ring', polyInset(AC_NORTH, 66), 'highway', 2);
 
 const AC_SOUTH = chaikinClosed(
   [
-    { x: 240, y: 1790 },
-    { x: 1240, y: 1760 },
-    { x: 2320, y: 1790 },
-    { x: 3260, y: 1760 },
-    { x: 3440, y: 2060 },
-    { x: 3340, y: 2390 },
-    { x: 2200, y: 2440 },
-    { x: 1120, y: 2420 },
-    { x: 240, y: 2360 },
-    { x: 160, y: 2060 },
+    { x: 160, y: 1760 },
+    { x: 620, y: 1640 },
+    { x: 1180, y: 1820 },
+    { x: 1780, y: 1740 },
+    { x: 2360, y: 1840 },
+    { x: 2940, y: 1620 },
+    { x: 3380, y: 1740 },
+    { x: 3320, y: 2140 },
+    { x: 2860, y: 2280 },
+    { x: 2260, y: 2440 },
+    { x: 1460, y: 2380 },
+    { x: 760, y: 2460 },
+    { x: 220, y: 2320 },
+    { x: 120, y: 2020 },
   ],
   2
 );
-const AC_SOUTH_RING = closedRoad('ac-south-ring', polyInset(AC_SOUTH, 64), 'highway', 2);
+const AC_SOUTH_RING = closedRoad('ac-south-ring', polyInset(AC_SOUTH, 66), 'highway', 2);
 
 const AC_SANMARCO = chaikinClosed(
   [
-    { x: 560, y: 1020 },
-    { x: 1020, y: 940 },
-    { x: 1440, y: 1060 },
-    { x: 1500, y: 1320 },
-    { x: 1360, y: 1560 },
-    { x: 940, y: 1600 },
-    { x: 540, y: 1480 },
-    { x: 480, y: 1240 },
+    { x: 520, y: 1220 },
+    { x: 960, y: 1080 },
+    { x: 1380, y: 1180 },
+    { x: 1460, y: 1440 },
+    { x: 1260, y: 1640 },
+    { x: 760, y: 1600 },
+    { x: 460, y: 1420 },
   ],
   2
 );
-const AC_SM_RING = closedRoad('ac-sm-ring', polyInset(AC_SANMARCO, 58), 'arterial', 2);
+const AC_SM_RING = closedRoad('ac-sm-ring', polyInset(AC_SANMARCO, 56), 'arterial', 2);
 
 const AC_DELTA = chaikinClosed(
   [
-    { x: 1780, y: 1020 },
-    { x: 2200, y: 960 },
-    { x: 2540, y: 1120 },
-    { x: 2560, y: 1380 },
-    { x: 2360, y: 1580 },
-    { x: 1920, y: 1580 },
-    { x: 1700, y: 1360 },
+    { x: 1680, y: 1100 },
+    { x: 2080, y: 940 },
+    { x: 2480, y: 1100 },
+    { x: 2520, y: 1400 },
+    { x: 2260, y: 1620 },
+    { x: 1820, y: 1560 },
+    { x: 1640, y: 1320 },
   ],
   2
 );
-const AC_DELTA_RING = closedRoad('ac-delta-ring', polyInset(AC_DELTA, 58), 'arterial', 2);
+const AC_DELTA_RING = closedRoad('ac-delta-ring', polyInset(AC_DELTA, 56), 'arterial', 2);
 
 const AC_GLASS = chaikinClosed(
   [
-    { x: 2820, y: 1040 },
-    { x: 3220, y: 990 },
-    { x: 3420, y: 1220 },
-    { x: 3360, y: 1490 },
-    { x: 3020, y: 1580 },
-    { x: 2760, y: 1420 },
-    { x: 2740, y: 1200 },
+    { x: 2740, y: 1120 },
+    { x: 3140, y: 1020 },
+    { x: 3420, y: 1200 },
+    { x: 3320, y: 1460 },
+    { x: 2920, y: 1520 },
+    { x: 2700, y: 1340 },
   ],
   2
 );
-const AC_GLASS_RING = closedRoad('ac-glass-ring', polyInset(AC_GLASS, 56), 'arterial', 2);
+const AC_GLASS_RING = closedRoad('ac-glass-ring', polyInset(AC_GLASS, 54), 'arterial', 2);
 
 const acN = AC_NORTH_RING.points;
 const acS = AC_SOUTH_RING.points;
@@ -415,32 +427,35 @@ const acM = AC_SM_RING.points;
 const acD = AC_DELTA_RING.points;
 const acG = AC_GLASS_RING.points;
 
-const AC_BR_SM_N_A = snapToNearest({ x: 1000, y: 740 }, acN);
-const AC_BR_SM_N_B = snapToNearest({ x: 1000, y: 1010 }, acM);
-const AC_BR_SM_S_A = snapToNearest({ x: 1000, y: 1530 }, acM);
-const AC_BR_SM_S_B = snapToNearest({ x: 1000, y: 1840 }, acS);
-const AC_BR_MD_A = snapToNearest({ x: 1440, y: 1280 }, acM);
-const AC_BR_MD_B = snapToNearest({ x: 1760, y: 1280 }, acD);
-const AC_BR_DL_N_A = snapToNearest({ x: 2140, y: 720 }, acN);
-const AC_BR_DL_N_B = snapToNearest({ x: 2140, y: 1020 }, acD);
-const AC_BR_DL_S_A = snapToNearest({ x: 2140, y: 1520 }, acD);
-const AC_BR_DL_S_B = snapToNearest({ x: 2140, y: 1850 }, acS);
-const AC_BR_DG_A = snapToNearest({ x: 2500, y: 1280 }, acD);
-const AC_BR_DG_B = snapToNearest({ x: 2800, y: 1280 }, acG);
-const AC_BR_GL_N_A = snapToNearest({ x: 3080, y: 740 }, acN);
-const AC_BR_GL_N_B = snapToNearest({ x: 3080, y: 1050 }, acG);
-const AC_BR_GL_S_A = snapToNearest({ x: 3080, y: 1520 }, acG);
-const AC_BR_GL_S_B = snapToNearest({ x: 3080, y: 1840 }, acS);
+const AC_BR_SM_N_A = snapToNearest({ x: 960, y: 920 }, acN);
+const AC_BR_SM_N_B = snapToNearest({ x: 960, y: 1140 }, acM);
+const AC_BR_SM_S_A = snapToNearest({ x: 960, y: 1560 }, acM);
+const AC_BR_SM_S_B = snapToNearest({ x: 960, y: 1820 }, acS);
+const AC_BR_MD_A = snapToNearest({ x: 1390, y: 1360 }, acM);
+const AC_BR_MD_B = snapToNearest({ x: 1700, y: 1320 }, acD);
+const AC_BR_DL_N_A = snapToNearest({ x: 2080, y: 740 }, acN);
+const AC_BR_DL_N_B = snapToNearest({ x: 2080, y: 1000 }, acD);
+const AC_BR_DL_S_A = snapToNearest({ x: 2080, y: 1540 }, acD);
+const AC_BR_DL_S_B = snapToNearest({ x: 2080, y: 1820 }, acS);
+const AC_BR_DG_A = snapToNearest({ x: 2440, y: 1300 }, acD);
+const AC_BR_DG_B = snapToNearest({ x: 2760, y: 1280 }, acG);
+const AC_BR_GL_N_A = snapToNearest({ x: 3060, y: 840 }, acN);
+const AC_BR_GL_N_B = snapToNearest({ x: 3060, y: 1090 }, acG);
+const AC_BR_GL_S_A = snapToNearest({ x: 3060, y: 1470 }, acG);
+const AC_BR_GL_S_B = snapToNearest({ x: 3060, y: 1690 }, acS);
+
+// Waterfront Cruise Port directly on the southern bay edge facing open water!
+const AC_CRUISE_POS = snapToNearest({ x: 3060, y: 2150 }, acS);
 
 export const AURELIA_CROSSING: CityDef = {
   id: 'aurelia-crossing',
   name: 'Aurelia Crossing',
   regionLabel: 'Grand Canal Lagoon',
-  subtitle: 'Five terracotta lagoon islands, 8 arched bridges & Grand Cruise Port.',
+  subtitle: 'Organic terracotta lagoon islands, 8 arched bridges & waterfront Cruise Port.',
   worldWidth: 3600,
   worldHeight: 2600,
   playBounds: { minX: 120, minY: 120, maxX: 3480, maxY: 2480 },
-  hubPos: { x: 1000, y: 1280 },
+  hubPos: { x: 960, y: 1360 },
   hubName: 'Grand Piazza Hub',
   hubDistrictId: 'ac-sanmarco',
   seed: 918273,
@@ -452,48 +467,43 @@ export const AURELIA_CROSSING: CityDef = {
     inflatePoly(AC_GLASS, 0, 0, 1.14),
   ],
   waterDeepPaths: [
-    sampleQuadCurve({ x: 120, y: 900 }, { x: 1800, y: 880 }, { x: 3480, y: 900 }, 10),
-    sampleQuadCurve({ x: 120, y: 1680 }, { x: 1800, y: 1700 }, { x: 3480, y: 1680 }, 10),
+    sampleQuadCurve({ x: 120, y: 1040 }, { x: 1800, y: 880 }, { x: 3480, y: 980 }, 10),
+    sampleQuadCurve({ x: 120, y: 1680 }, { x: 1800, y: 1700 }, { x: 3480, y: 1600 }, 10),
   ],
   landPolygons: [AC_NORTH, AC_SOUTH, AC_SANMARCO, AC_DELTA, AC_GLASS],
   elevationContours: [
-    polyInset(AC_NORTH, 140),
-    polyInset(AC_SOUTH, 140),
-    polyInset(AC_SANMARCO, 120),
+    polyInset(AC_NORTH, 145),
+    polyInset(AC_SOUTH, 145),
+    polyInset(AC_SANMARCO, 115),
   ],
   parks: [
-    { id: 'ac-pk-bell', name: 'Loggia Gardens', polygon: chaikinClosed(rectPoly(1340, 320, 1680, 560), 2) },
-    { id: 'ac-pk-marco', name: 'Piazza Green', polygon: chaikinClosed(rectPoly(720, 1140, 880, 1340), 2) },
-    { id: 'ac-pk-cypress', name: 'Cypress Grove', polygon: chaikinClosed(rectPoly(380, 1980, 680, 2240), 2) },
+    { id: 'ac-pk-bell', name: 'Loggia Gardens', polygon: chaikinClosed(rectPoly(1380, 380, 1740, 620), 2) },
+    { id: 'ac-pk-marco', name: 'Piazza Green', polygon: chaikinClosed(rectPoly(640, 1260, 810, 1440), 2) },
+    { id: 'ac-pk-cypress', name: 'Cypress Grove', polygon: chaikinClosed(rectPoly(360, 1980, 680, 2240), 2) },
   ],
   districts: [
-    // 4 Starter Unlocked Core Districts
-    { id: 'ac-sanmarco', name: 'San Marco Isle', kind: 'core', polygon: rectPoly(420, 900, 1580, 1640), demandDensity: 1.75, blockDensity: 0.9, baseHeight: 0.92, labelPos: { x: 1000, y: 1120 }, starterUnlocked: true, unlockCost: 0 },
-    { id: 'ac-belltower', name: 'Bell Tower', kind: 'historic', polygon: rectPoly(120, 140, 1420, 860), demandDensity: 1.4, blockDensity: 0.74, baseHeight: 0.62, labelPos: { x: 960, y: 460 }, starterUnlocked: true, unlockCost: 0 },
-    { id: 'ac-cypress', name: 'Cypress Estates', kind: 'residential', polygon: rectPoly(120, 1720, 1360, 2480), demandDensity: 1.3, blockDensity: 0.66, baseHeight: 0.48, labelPos: { x: 940, y: 2100 }, starterUnlocked: true, unlockCost: 0 },
-    { id: 'ac-delta', name: 'Delta Exchange', kind: 'market', polygon: rectPoly(1620, 900, 2640, 1640), demandDensity: 1.55, blockDensity: 0.84, baseHeight: 0.78, labelPos: { x: 2140, y: 1160 }, starterUnlocked: true, unlockCost: 0 },
-    // 8 Unlockable Outer Districts
-    { id: 'ac-loggia', name: 'Civic Loggia', kind: 'historic', polygon: rectPoly(1420, 140, 2140, 860), demandDensity: 1.35, blockDensity: 0.72, baseHeight: 0.64, labelPos: { x: 1840, y: 480 }, unlockCost: 500 },
-    { id: 'ac-southfoundry', name: 'South Foundry', kind: 'industrial', polygon: rectPoly(1360, 1720, 2040, 2480), demandDensity: 1.25, blockDensity: 0.62, baseHeight: 0.5, labelPos: { x: 1680, y: 2100 }, unlockCost: 1000 },
-    { id: 'ac-university', name: 'University Cloister', kind: 'campus', polygon: rectPoly(2140, 140, 2860, 860), demandDensity: 1.45, blockDensity: 0.68, baseHeight: 0.6, labelPos: { x: 2500, y: 480 }, unlockCost: 1500 },
-    { id: 'ac-terrace', name: 'Lagoon Terrace', kind: 'residential', polygon: rectPoly(2040, 1720, 2680, 2480), demandDensity: 1.3, blockDensity: 0.6, baseHeight: 0.46, labelPos: { x: 2360, y: 2100 }, unlockCost: 2000 },
-    { id: 'ac-glassislet', name: 'Glassworks Isle', kind: 'market', polygon: rectPoly(2660, 920, 3480, 1640), demandDensity: 1.5, blockDensity: 0.78, baseHeight: 0.72, labelPos: { x: 3080, y: 1200 }, unlockCost: 3500 },
-    { id: 'ac-arsenal', name: 'Arsenal Point', kind: 'industrial', polygon: rectPoly(2860, 140, 3480, 860), demandDensity: 1.3, blockDensity: 0.58, baseHeight: 0.54, labelPos: { x: 3120, y: 480 }, unlockCost: 5000 },
-    { id: 'ac-westcanal', name: 'Canal Gate', kind: 'residential', polygon: rectPoly(120, 1720, 460, 2480), demandDensity: 1.1, blockDensity: 0.46, baseHeight: 0.36, labelPos: { x: 360, y: 1920 }, unlockCost: 7500 },
-    { id: 'ac-cruiseport', name: 'Grand Cruise Port', kind: 'core', polygon: rectPoly(2680, 1720, 3480, 2480), demandDensity: 1.7, blockDensity: 0.52, baseHeight: 0.66, labelPos: { x: 3080, y: 2300 }, unlockCost: 10000 },
+    // 2 Starter Unlocked Core Districts
+    { id: 'ac-sanmarco', name: 'San Marco Isle', kind: 'core', polygon: rectPoly(400, 1020, 1520, 1700), demandDensity: 1.75, blockDensity: 0.9, baseHeight: 0.92, labelPos: { x: 1180, y: 1500 }, starterUnlocked: true, unlockCost: 0 },
+    { id: 'ac-belltower', name: 'Bell Tower', kind: 'historic', polygon: rectPoly(120, 120, 1820, 1020), demandDensity: 1.4, blockDensity: 0.74, baseHeight: 0.62, labelPos: { x: 960, y: 420 }, starterUnlocked: true, unlockCost: 0 },
+    // 5 Larger Unlockable Expansion Zones
+    { id: 'ac-cypress', name: 'Cypress Shore', kind: 'residential', polygon: rectPoly(120, 1700, 1560, 2480), demandDensity: 1.32, blockDensity: 0.66, baseHeight: 0.5, labelPos: { x: 960, y: 2280 }, unlockCost: 600 },
+    { id: 'ac-delta', name: 'Rialto Isle', kind: 'market', polygon: rectPoly(1560, 900, 2600, 1680), demandDensity: 1.55, blockDensity: 0.84, baseHeight: 0.78, labelPos: { x: 2080, y: 1460 }, unlockCost: 1500 },
+    { id: 'ac-university', name: 'University Ridge', kind: 'campus', polygon: rectPoly(1820, 120, 3480, 960), demandDensity: 1.45, blockDensity: 0.68, baseHeight: 0.6, labelPos: { x: 2680, y: 660 }, unlockCost: 3000 },
+    { id: 'ac-glassislet', name: 'Glassworks Isle', kind: 'market', polygon: rectPoly(2600, 960, 3480, 1600), demandDensity: 1.5, blockDensity: 0.76, baseHeight: 0.72, labelPos: { x: 2980, y: 1280 }, unlockCost: 5500 },
+    { id: 'ac-cruiseport', name: 'Cruise Harbor', kind: 'core', polygon: rectPoly(1560, 1620, 3480, 2480), demandDensity: 1.7, blockDensity: 0.54, baseHeight: 0.66, labelPos: { x: 2440, y: 2140 }, unlockCost: 9500 },
   ],
   landmarks: [
-    { id: 'ac-lm-cathedral', name: 'San Marco Dome', kind: 'cathedral', pos: { x: 1000, y: 1120 }, radius: 190, demandBonus: 0.34 },
-    { id: 'ac-lm-market', name: 'Rialto Vault', kind: 'market-hall', pos: { x: 2140, y: 1160 }, radius: 185, demandBonus: 0.32 },
-    { id: 'ac-lm-campus', name: 'Aurelia Cloister', kind: 'campus', pos: { x: 2520, y: 490 }, radius: 195, demandBonus: 0.3 },
-    { id: 'ac-lm-citadel', name: 'Arsenal Keep', kind: 'citadel', pos: { x: 3120, y: 490 }, radius: 185, demandBonus: 0.28 },
-    { id: 'ac-lm-stadium', name: 'Regatta Bowl', kind: 'stadium', pos: { x: 1680, y: 2100 }, radius: 205, demandBonus: 0.35 },
-    { id: 'ac-lm-lighthouse', name: 'Glassworks Beacon', kind: 'lighthouse', pos: { x: 3200, y: 1280 }, radius: 170, demandBonus: 0.28 },
+    { id: 'ac-lm-cathedral', name: 'San Marco Dome', kind: 'cathedral', pos: { x: 960, y: 1180 }, radius: 190, demandBonus: 0.34 },
+    { id: 'ac-lm-market', name: 'Rialto Vault', kind: 'market-hall', pos: { x: 2080, y: 1160 }, radius: 185, demandBonus: 0.32 },
+    { id: 'ac-lm-campus', name: 'Aurelia Cloister', kind: 'campus', pos: { x: 2420, y: 500 }, radius: 195, demandBonus: 0.3 },
+    { id: 'ac-lm-citadel', name: 'Arsenal Keep', kind: 'citadel', pos: { x: 3140, y: 460 }, radius: 185, demandBonus: 0.28 },
+    { id: 'ac-lm-stadium', name: 'Regatta Bowl', kind: 'stadium', pos: { x: 1800, y: 2120 }, radius: 205, demandBonus: 0.35 },
+    { id: 'ac-lm-lighthouse', name: 'Glassworks Beacon', kind: 'lighthouse', pos: { x: 3240, y: 1280 }, radius: 170, demandBonus: 0.28 },
   ],
   gateway: {
     kind: 'cruise-port',
     name: 'Aurelia Cruise Port',
-    pos: { x: 3080, y: 2060 },
+    pos: AC_CRUISE_POS,
     districtId: 'ac-cruiseport',
     unlockCost: 2500,
   },
@@ -513,47 +523,49 @@ export const AURELIA_CROSSING: CityDef = {
     AC_SM_RING,
     AC_DELTA_RING,
     AC_GLASS_RING,
-    // North Island grid
-    { id: 'ac-n-mid', tier: 'highway', points: [snapToNearest({ x: 260, y: 490 }, acN), { x: 1000, y: 490 }, { x: 1700, y: 490 }, { x: 2140, y: 490 }, { x: 3080, y: 490 }, snapToNearest({ x: 3360, y: 490 }, acN)] },
-    { id: 'ac-n-v1', tier: 'arterial', points: [snapToNearest({ x: 1000, y: 240 }, acN), { x: 1000, y: 490 }, AC_BR_SM_N_A] },
-    { id: 'ac-n-v2', tier: 'arterial', points: [snapToNearest({ x: 2140, y: 240 }, acN), { x: 2140, y: 490 }, AC_BR_DL_N_A] },
-    { id: 'ac-n-v3', tier: 'arterial', points: [snapToNearest({ x: 3080, y: 260 }, acN), { x: 3080, y: 490 }, AC_BR_GL_N_A] },
-    // South Island grid
-    { id: 'ac-s-mid', tier: 'highway', points: [snapToNearest({ x: 260, y: 2060 }, acS), { x: 1000, y: 2060 }, { x: 2140, y: 2060 }, { x: 3080, y: 2060 }, snapToNearest({ x: 3360, y: 2060 }, acS)] },
-    { id: 'ac-s-v1', tier: 'arterial', points: [AC_BR_SM_S_B, { x: 1000, y: 2060 }, snapToNearest({ x: 1000, y: 2360 }, acS)] },
-    { id: 'ac-s-v2', tier: 'arterial', points: [AC_BR_DL_S_B, { x: 2140, y: 2060 }, snapToNearest({ x: 2140, y: 2360 }, acS)] },
-    { id: 'ac-s-v3', tier: 'arterial', points: [AC_BR_GL_S_B, { x: 3080, y: 2060 }, snapToNearest({ x: 3080, y: 2350 }, acS)] },
+    // Sweeping curved northern mainland spine
+    { id: 'ac-n-mid1', tier: 'highway', points: curvedSeg(snapToNearest({ x: 260, y: 580 }, acN), { x: 960, y: 580 }, -40) },
+    { id: 'ac-n-mid2', tier: 'highway', points: curvedSeg({ x: 960, y: 580 }, { x: 2080, y: 520 }, -35) },
+    { id: 'ac-n-mid3', tier: 'highway', points: curvedSeg({ x: 2080, y: 520 }, { x: 3060, y: 520 }, 42) },
+    { id: 'ac-n-mid4', tier: 'highway', points: curvedSeg({ x: 3060, y: 520 }, snapToNearest({ x: 3390, y: 520 }, acN), -10, 3) },
+    { id: 'ac-n-v1', tier: 'arterial', points: [snapToNearest({ x: 960, y: 240 }, acN), { x: 960, y: 580 }, AC_BR_SM_N_A] },
+    { id: 'ac-n-v2', tier: 'arterial', points: [snapToNearest({ x: 2080, y: 310 }, acN), { x: 2080, y: 520 }, AC_BR_DL_N_A] },
+    { id: 'ac-n-v3', tier: 'arterial', points: [snapToNearest({ x: 3060, y: 280 }, acN), { x: 3060, y: 520 }, AC_BR_GL_N_A] },
+    // Sweeping southern peninsula spine connecting to waterfront Cruise Port
+    { id: 'ac-s-mid1', tier: 'highway', points: curvedSeg(snapToNearest({ x: 240, y: 2060 }, acS), { x: 960, y: 2060 }, 36) },
+    { id: 'ac-s-mid2', tier: 'highway', points: curvedSeg({ x: 960, y: 2060 }, { x: 2080, y: 2080 }, -38) },
+    { id: 'ac-s-mid3', tier: 'highway', points: curvedSeg({ x: 2080, y: 2080 }, { x: 3060, y: 1960 }, 28) },
+    { id: 'ac-s-v1', tier: 'arterial', points: [AC_BR_SM_S_B, { x: 960, y: 2060 }, snapToNearest({ x: 960, y: 2380 }, acS)] },
+    { id: 'ac-s-v2', tier: 'arterial', points: [AC_BR_DL_S_B, { x: 2080, y: 2080 }, snapToNearest({ x: 2080, y: 2380 }, acS)] },
+    { id: 'ac-s-v3', tier: 'arterial', points: [AC_BR_GL_S_B, { x: 3060, y: 1960 }, AC_CRUISE_POS] },
     // San Marco Isle cross
-    { id: 'ac-sm-h', tier: 'arterial', points: [snapToNearest({ x: 560, y: 1280 }, acM), { x: 1000, y: 1280 }, AC_BR_MD_A] },
-    { id: 'ac-sm-v', tier: 'arterial', points: [AC_BR_SM_N_B, { x: 1000, y: 1280 }, AC_BR_SM_S_A] },
-    // Delta Isle cross
-    { id: 'ac-dl-h', tier: 'arterial', points: [AC_BR_MD_B, { x: 2140, y: 1280 }, AC_BR_DG_A] },
-    { id: 'ac-dl-v', tier: 'arterial', points: [AC_BR_DL_N_B, { x: 2140, y: 1280 }, AC_BR_DL_S_A] },
+    { id: 'ac-sm-h', tier: 'arterial', points: [snapToNearest({ x: 540, y: 1360 }, acM), { x: 960, y: 1360 }, AC_BR_MD_A] },
+    { id: 'ac-sm-v', tier: 'arterial', points: [AC_BR_SM_N_B, { x: 960, y: 1360 }, AC_BR_SM_S_A] },
+    // Rialto Isle cross
+    { id: 'ac-dl-h', tier: 'arterial', points: [AC_BR_MD_B, { x: 2080, y: 1290 }, AC_BR_DG_A] },
+    { id: 'ac-dl-v', tier: 'arterial', points: [AC_BR_DL_N_B, { x: 2080, y: 1290 }, AC_BR_DL_S_A] },
     // Glassworks Isle cross
-    { id: 'ac-gl-h', tier: 'avenue', points: [AC_BR_DG_B, { x: 3080, y: 1280 }, snapToNearest({ x: 3360, y: 1280 }, acG)] },
-    { id: 'ac-gl-v', tier: 'avenue', points: [AC_BR_GL_N_B, { x: 3080, y: 1280 }, AC_BR_GL_S_A] },
+    { id: 'ac-gl-h', tier: 'avenue', points: [AC_BR_DG_B, { x: 3060, y: 1280 }, snapToNearest({ x: 3340, y: 1280 }, acG)] },
+    { id: 'ac-gl-v', tier: 'avenue', points: [AC_BR_GL_N_B, { x: 3060, y: 1280 }, AC_BR_GL_S_A] },
   ],
   starterStops: [
-    { name: 'Bell Tower Plaza', districtId: 'ac-belltower', pos: { x: 1000, y: 490 } },
-    { name: 'Cypress Square', districtId: 'ac-cypress', pos: { x: 1000, y: 2060 } },
+    { name: 'Bell Tower Plaza', districtId: 'ac-belltower', pos: { x: 960, y: 580 } },
+    { name: 'Cypress Square', districtId: 'ac-cypress', pos: { x: 960, y: 2060 } },
   ],
   ferryStarterStops: [
-    { name: 'San Marco Quay', districtId: 'ac-sanmarco', pos: { x: 1380, y: 1160 } },
-    { name: 'Delta West Quay', districtId: 'ac-delta', pos: { x: 1820, y: 1160 } },
+    { name: 'San Marco Quay', districtId: 'ac-sanmarco', pos: { x: 1360, y: 1260 } },
+    { name: 'Rialto West Quay', districtId: 'ac-delta', pos: { x: 1740, y: 1220 } },
   ],
-  metroStarterStop: { name: 'Delta Metro', districtId: 'ac-delta', pos: { x: 2140, y: 1280 } },
+  metroStarterStop: { name: 'Rialto Metro', districtId: 'ac-delta', pos: { x: 2080, y: 1290 } },
   cableStarterStops: [
-    { name: 'Loggia Cable', districtId: 'ac-loggia', pos: { x: 1700, y: 490 } },
-    { name: 'Delta Ridge', districtId: 'ac-delta', pos: { x: 2140, y: 1280 } },
+    { name: 'Loggia Cable', districtId: 'ac-university', pos: { x: 2080, y: 520 } },
+    { name: 'Rialto Ridge', districtId: 'ac-delta', pos: { x: 2080, y: 1290 } },
   ],
-  elevatedStarterStop: { name: 'Glassworks Rail', districtId: 'ac-glassislet', pos: { x: 3080, y: 1280 } },
-  waterDecorPaths: [
-    [{ x: 200, y: 900 }, { x: 1600, y: 900 }],
-    [{ x: 1900, y: 1690 }, { x: 3300, y: 1690 }],
-  ],
+  elevatedStarterStop: { name: 'Glassworks Rail', districtId: 'ac-glassislet', pos: { x: 3060, y: 1280 } },
+  waterDecorPaths: [],
   pierRects: [
-    { x: 1460, y: 1120, w: 46, h: 16, angle: 0 },
-    { x: 1740, y: 1120, w: 46, h: 16, angle: Math.PI },
+    { x: 1410, y: 1240, w: 46, h: 16, angle: 0 },
+    { x: 1680, y: 1200, w: 46, h: 16, angle: Math.PI },
   ],
 };
 
@@ -665,20 +677,15 @@ export const MONTCLAIR_BASIN: CityDef = {
     { id: 'mc-pk-meadow', name: 'Alpine Meadow', polygon: chaikinClosed(rectPoly(260, 1980, 580, 2240), 2) },
   ],
   districts: [
-    // 4 Starter Unlocked Core Districts
-    { id: 'mc-westquay', name: 'West Quay Core', kind: 'core', polygon: rectPoly(120, 860, 1140, 1680), demandDensity: 1.75, blockDensity: 0.9, baseHeight: 0.92, labelPos: { x: 640, y: 1080 }, starterUnlocked: true, unlockCost: 0 },
-    { id: 'mc-pinecrest', name: 'Pinecrest Pass', kind: 'residential', polygon: rectPoly(120, 140, 1280, 860), demandDensity: 1.3, blockDensity: 0.62, baseHeight: 0.46, labelPos: { x: 860, y: 460 }, starterUnlocked: true, unlockCost: 0 },
-    { id: 'mc-southwest', name: 'Southwest Quay', kind: 'market', polygon: rectPoly(120, 1680, 1280, 2480), demandDensity: 1.4, blockDensity: 0.72, baseHeight: 0.56, labelPos: { x: 860, y: 2100 }, starterUnlocked: true, unlockCost: 0 },
-    { id: 'mc-summit', name: 'Summit Ridge', kind: 'campus', polygon: rectPoly(1280, 140, 2140, 860), demandDensity: 1.35, blockDensity: 0.64, baseHeight: 0.52, labelPos: { x: 1700, y: 460 }, starterUnlocked: true, unlockCost: 0 },
-    // 8 Unlockable Outer Districts
-    { id: 'mc-valley', name: 'Valley Station', kind: 'market', polygon: rectPoly(1280, 1700, 2140, 2480), demandDensity: 1.35, blockDensity: 0.66, baseHeight: 0.52, labelPos: { x: 1700, y: 2100 }, unlockCost: 500 },
-    { id: 'mc-watch', name: 'Watchmaker Town', kind: 'historic', polygon: rectPoly(2140, 140, 2860, 860), demandDensity: 1.45, blockDensity: 0.76, baseHeight: 0.66, labelPos: { x: 2500, y: 460 }, unlockCost: 1000 },
-    { id: 'mc-depot', name: 'Glacier Depot', kind: 'industrial', polygon: rectPoly(2140, 1700, 2860, 2480), demandDensity: 1.3, blockDensity: 0.62, baseHeight: 0.48, labelPos: { x: 2500, y: 2100 }, unlockCost: 1500 },
-    { id: 'mc-chapelislet', name: 'Chapel Islet', kind: 'historic', polygon: rectPoly(1440, 920, 2360, 1620), demandDensity: 1.5, blockDensity: 0.74, baseHeight: 0.68, labelPos: { x: 1900, y: 1420 }, unlockCost: 2500 },
-    { id: 'mc-glacier', name: 'Glacier Islet', kind: 'campus', polygon: rectPoly(2480, 940, 3360, 1620), demandDensity: 1.45, blockDensity: 0.66, baseHeight: 0.6, labelPos: { x: 2940, y: 1420 }, unlockCost: 4000 },
-    { id: 'mc-eastmeadow', name: 'East Meadow', kind: 'residential', polygon: rectPoly(2860, 1700, 3480, 2480), demandDensity: 1.15, blockDensity: 0.48, baseHeight: 0.38, labelPos: { x: 3120, y: 2100 }, unlockCost: 6000 },
-    { id: 'mc-eurorail', name: 'Euro-Rail Hub', kind: 'core', polygon: rectPoly(2860, 140, 3480, 860), demandDensity: 1.7, blockDensity: 0.54, baseHeight: 0.68, labelPos: { x: 3140, y: 580 }, unlockCost: 8500 },
-    { id: 'mc-chalet', name: 'Alpine Slopes', kind: 'residential', polygon: rectPoly(120, 2000, 560, 2480), demandDensity: 1.05, blockDensity: 0.38, baseHeight: 0.34, labelPos: { x: 380, y: 2260 }, unlockCost: 10000 },
+    // 2 Starter Unlocked Core Districts
+    { id: 'mc-westquay', name: 'West Quay Core', kind: 'core', polygon: rectPoly(120, 740, 1280, 1760), demandDensity: 1.75, blockDensity: 0.9, baseHeight: 0.92, labelPos: { x: 640, y: 1080 }, starterUnlocked: true, unlockCost: 0 },
+    { id: 'mc-pinecrest', name: 'Pinecrest Pass', kind: 'residential', polygon: rectPoly(120, 140, 1920, 740), demandDensity: 1.32, blockDensity: 0.64, baseHeight: 0.48, labelPos: { x: 1280, y: 420 }, starterUnlocked: true, unlockCost: 0 },
+    // 5 Larger Unlockable Expansion Zones
+    { id: 'mc-southwest', name: 'Southwest Valley', kind: 'market', polygon: rectPoly(120, 1760, 2140, 2480), demandDensity: 1.38, blockDensity: 0.7, baseHeight: 0.56, labelPos: { x: 1120, y: 2140 }, unlockCost: 600 },
+    { id: 'mc-chapelislet', name: 'Chapel Islet', kind: 'historic', polygon: rectPoly(1440, 920, 2360, 1620), demandDensity: 1.5, blockDensity: 0.74, baseHeight: 0.68, labelPos: { x: 1900, y: 1500 }, unlockCost: 1500 },
+    { id: 'mc-glacier', name: 'Glacier Islet', kind: 'campus', polygon: rectPoly(2480, 940, 3360, 1620), demandDensity: 1.45, blockDensity: 0.66, baseHeight: 0.6, labelPos: { x: 2940, y: 1500 }, unlockCost: 3000 },
+    { id: 'mc-eastmeadow', name: 'East Meadow', kind: 'residential', polygon: rectPoly(2140, 1700, 3480, 2480), demandDensity: 1.24, blockDensity: 0.54, baseHeight: 0.42, labelPos: { x: 2880, y: 2120 }, unlockCost: 5500 },
+    { id: 'mc-eurorail', name: 'Euro-Rail Hub', kind: 'core', polygon: rectPoly(1920, 140, 3480, 860), demandDensity: 1.7, blockDensity: 0.58, baseHeight: 0.68, labelPos: { x: 2780, y: 660 }, unlockCost: 9500 },
   ],
   landmarks: [
     { id: 'mc-lm-cathedral', name: 'Chapel Spire', kind: 'cathedral', pos: { x: 1900, y: 1280 }, radius: 185, demandBonus: 0.34 },
@@ -738,14 +745,11 @@ export const MONTCLAIR_BASIN: CityDef = {
   ],
   metroStarterStop: { name: 'Chapel Metro', districtId: 'mc-chapelislet', pos: { x: 1900, y: 1280 } },
   cableStarterStops: [
-    { name: 'Summit Gondola', districtId: 'mc-summit', pos: { x: 1900, y: 460 } },
+    { name: 'Summit Gondola', districtId: 'mc-pinecrest', pos: { x: 1900, y: 460 } },
     { name: 'Glacier Point', districtId: 'mc-glacier', pos: { x: 2940, y: 1280 } },
   ],
-  elevatedStarterStop: { name: 'Watchmaker Rail', districtId: 'mc-watch', pos: { x: 2500, y: 460 } },
-  waterDecorPaths: [
-    [{ x: 1380, y: 1280 }, { x: 1480, y: 1280 }],
-    [{ x: 2340, y: 1280 }, { x: 2500, y: 1280 }],
-  ],
+  elevatedStarterStop: { name: 'Watchmaker Rail', districtId: 'mc-eurorail', pos: { x: 2500, y: 460 } },
+  waterDecorPaths: [],
   pierRects: [
     { x: 1060, y: 1120, w: 46, h: 16, angle: 0 },
     { x: 1580, y: 1120, w: 46, h: 16, angle: Math.PI },

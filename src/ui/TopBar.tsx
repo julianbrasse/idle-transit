@@ -1,4 +1,4 @@
-import { Smile, Meh, Frown } from 'lucide-react';
+import { Frown, Meh, Pause, Play, Smile } from 'lucide-react';
 import { getCityDef } from '../sim/cities';
 import { formatMoney, formatRate, getRushPhaseInfo } from '../sim/engine';
 import type { CityState, CompanyState } from '../sim/types';
@@ -6,22 +6,18 @@ import {
   IconClock,
   IconCompany,
   IconGazette,
-  IconMoon,
-  IconMute,
   IconResearch,
-  IconSound,
-  IconSun,
 } from './Icons';
 import { IconButton } from './kit';
 
 interface TopBarProps {
   company: CompanyState;
   city: CityState;
+  paused: boolean;
+  onTogglePause: () => void;
   onOpenStats: (tab: 'morale' | 'finance') => void;
   onOpenResearch: () => void;
   onOpenGazette: () => void;
-  onToggleTheme: () => void;
-  onToggleMute: () => void;
   onOpenCompany: () => void;
 }
 
@@ -34,11 +30,11 @@ function formatClock(hour: number): string {
 export function TopBar({
   company,
   city,
+  paused,
+  onTogglePause,
   onOpenStats,
   onOpenResearch,
   onOpenGazette,
-  onToggleTheme,
-  onToggleMute,
   onOpenCompany,
 }: TopBarProps) {
   const cityDef = getCityDef(city.cityId);
@@ -76,8 +72,8 @@ export function TopBar({
             className="treasury-sub"
             style={netCashPerSec < 0 ? { color: 'var(--signal-crimson)' } : undefined}
           >
-            <span>{formatRate(netCashPerSec)}</span>
-            {finesPerSec > 0 && (
+            <span>{paused ? 'PAUSED' : formatRate(netCashPerSec)}</span>
+            {!paused && finesPerSec > 0 && (
               <span className="fine-tag">-{formatRate(finesPerSec).replace('+', '')}</span>
             )}
           </div>
@@ -92,7 +88,7 @@ export function TopBar({
             title={`Happiness: ${morale}% — Tap for breakdown, Pop & Tourism`}
             aria-label={`Happiness ${morale} percent. Tap for breakdown`}
           >
-            <svg width="38" height="38" viewBox="0 0 40 40">
+            <svg width="36" height="36" viewBox="0 0 40 40">
               <circle cx="20" cy="20" r={r} fill="var(--surface-well)" stroke="var(--border-steel)" strokeWidth="3.5" />
               <circle
                 cx="20"
@@ -107,7 +103,7 @@ export function TopBar({
               />
             </svg>
             <div className="morale-dial-inner">
-              <MoraleIcon size={12} strokeWidth={2.5} style={{ color: moraleColor }} />
+              <MoraleIcon size={11} strokeWidth={2.5} style={{ color: moraleColor }} />
               <span>{morale}</span>
             </div>
           </button>
@@ -124,26 +120,23 @@ export function TopBar({
             <span>{company.blueprints}</span>
           </button>
 
-          <IconButton
-            id="theme-toggle-btn"
-            onClick={onToggleTheme}
-            aria-label={company.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          <button
+            id="pause-toggle-btn"
+            type="button"
+            className={`it-icon-btn pause-btn ${paused ? 'paused' : ''}`}
+            onClick={onTogglePause}
+            title={paused ? 'Resume Simulation (P)' : 'Pause Simulation (P)'}
+            aria-label={paused ? 'Resume simulation' : 'Pause simulation'}
+            aria-pressed={paused}
           >
-            {company.theme === 'dark' ? <IconSun size={15} /> : <IconMoon size={15} />}
-          </IconButton>
-
-          <IconButton
-            id="mute-toggle-btn"
-            onClick={onToggleMute}
-            aria-label={company.muted ? 'Unmute audio' : 'Mute audio'}
-          >
-            {company.muted ? <IconMute size={15} /> : <IconSound size={15} />}
-          </IconButton>
+            {paused ? <Play size={15} fill="currentColor" /> : <Pause size={15} />}
+          </button>
 
           <IconButton
             id="top-company-btn"
             onClick={onOpenCompany}
-            aria-label="Company HQ"
+            aria-label="Company HQ and Settings"
+            title="Company HQ & Settings"
           >
             <IconCompany size={15} />
           </IconButton>

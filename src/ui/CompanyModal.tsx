@@ -17,12 +17,15 @@ import {
   IconDownload,
   IconEmblem,
   IconMoon,
+  IconMute,
   IconPrestige,
   IconResearch,
+  IconSound,
   IconSun,
   IconTrophy,
   IconUpload,
 } from './Icons';
+import { ColorSwatchPicker } from './kit';
 
 interface CompanyModalProps {
   state: GameState;
@@ -30,6 +33,8 @@ interface CompanyModalProps {
   onOpenResearch: () => void;
   onTriggerPrestige: () => void;
   onToggleTheme: () => void;
+  onToggleMute: () => void;
+  onChangeLiveryColor: (hex: string) => void;
   onImportSave: (imported: GameState) => void;
   onResetGame: () => void;
 }
@@ -59,6 +64,8 @@ export function CompanyModal({
   onOpenResearch,
   onTriggerPrestige,
   onToggleTheme,
+  onToggleMute,
+  onChangeLiveryColor,
   onImportSave,
   onResetGame,
 }: CompanyModalProps) {
@@ -200,19 +207,37 @@ export function CompanyModal({
                 </div>
               </div>
             </div>
-            <div className="panel-row" style={{ marginTop: 2 }}>
-              <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 700 }}>
-                Map &amp; Console Theme
-              </span>
-              <button
-                id="modal-theme-btn"
-                type="button"
-                className="btn-secondary btn-sm"
-                onClick={onToggleTheme}
-              >
-                {company.theme === 'dark' ? <IconSun size={14} /> : <IconMoon size={14} />}
-                {company.theme === 'dark' ? 'Switch to Light' : 'Switch to Dark'}
-              </button>
+            <div className="settings-card" id="company-settings-card">
+              <div className="settings-row">
+                <span className="section-label">Theme &amp; Audio</span>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    id="settings-theme-btn"
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={onToggleTheme}
+                  >
+                    {company.theme === 'dark' ? <IconSun size={14} /> : <IconMoon size={14} />}
+                    {company.theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
+                  </button>
+                  <button
+                    id="settings-mute-btn"
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={onToggleMute}
+                  >
+                    {company.muted ? <IconMute size={14} /> : <IconSound size={14} />}
+                    {company.muted ? 'Sound Off' : 'Sound On'}
+                  </button>
+                </div>
+              </div>
+              <div className="settings-row">
+                <span className="section-label">Company Livery</span>
+                <ColorSwatchPicker
+                  value={company.liveryColor}
+                  onChange={onChangeLiveryColor}
+                />
+              </div>
             </div>
           </div>
 

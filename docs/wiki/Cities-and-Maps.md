@@ -1,6 +1,8 @@
 # Cities & Maps
 
-Each city runs persistently on a **`3600×2600`** island map surrounded by water, featuring **12 districts** (4 unlocked starter core districts + 8 charter-unlockable outer districts), **6 landmarks**, and a unique **International Gateway**.
+Each city runs persistently on a **`3600×2600`** island map surrounded by clean water with soft bathymetry glows, featuring **7 larger districts** (2 unlocked starter districts + 5 charter-unlockable expansion districts priced `$600`–`$9,500`), **6 landmarks**, and a unique **International Gateway**.
+
+In **v9**, *Aurelia Crossing* was rebuilt as an organic Venetian-style archipelago with curved highway spines and its **Cruise Port** moored directly on the southern bay shoreline.
 
 ## 1. Vespera Bay
 - **Biome:** Oceanic Coastal Estuary (dark slate / coastal blueprint atlas)

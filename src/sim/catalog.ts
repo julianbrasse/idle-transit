@@ -184,8 +184,8 @@ export const MODE_META: Record<
     tagline: 'Waterfront dock shuttles crossing straight over bays and lakes — zero traffic.',
   },
   cable: {
-    label: 'Cable',
-    shortLabel: 'Cable',
+    label: 'Cable Car',
+    shortLabel: 'Cable Car',
     unitPlural: 'cabins',
     unitSingular: 'cabin',
     codePrefix: 'C',
@@ -212,8 +212,8 @@ export const MODE_META: Record<
     tagline: 'Deep underground rapid lines completely immune to street traffic.',
   },
   elevated: {
-    label: 'Rail',
-    shortLabel: 'Rail',
+    label: 'Elevated Rail',
+    shortLabel: 'Elevated Rail',
     unitPlural: 'trains',
     unitSingular: 'train',
     codePrefix: 'R',

@@ -521,12 +521,12 @@ button:disabled {
    TACTILE COMMAND CONSOLE
    ========================================================= */
 .console-pane {
-  flex: 0 0 42%;
-  min-height: 292px;
-  max-height: 46%;
+  flex: 0 0 auto;
+  min-height: 0;
+  max-height: 48%;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
   padding: 9px 9px calc(8px + var(--safe-bottom));
   background: var(--surface-console);
@@ -534,14 +534,14 @@ button:disabled {
   box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.35);
   z-index: 18;
   overflow: hidden;
-  transition: flex-basis 240ms var(--ease-ui), min-height 240ms var(--ease-ui);
+  transition: flex-basis 240ms var(--ease-ui), max-height 240ms var(--ease-ui);
 }
 
 .workspace-body.placing .console-pane,
 .workspace-body.editing .console-pane {
   flex: 0 0 auto;
-  min-height: 124px;
-  max-height: min(46%, 340px);
+  min-height: 0;
+  max-height: min(52%, 380px);
   overflow-y: auto;
 }
 
@@ -720,7 +720,7 @@ button:disabled {
   bottom: 0;
   background: linear-gradient(90deg, rgba(34, 211, 238, 0.28) 0%, rgba(56, 189, 248, 0.42) 100%);
   pointer-events: none;
-  transition: width 90ms linear;
+  transition: width 110ms linear;
 }
 
 .surge-content {
@@ -2628,3 +2628,362 @@ button:disabled {
     color: var(--text-secondary);
   }
 }
+
+/* =========================================================
+   V9: UNIFORM TOPBAR HEIGHTS, PAUSE, SETTINGS, CITY PULSE,
+       UNIFIED PLAN & BUILD EDITOR
+   ========================================================= */
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.top-actions .morale-dial,
+.top-actions .morale-dial > svg,
+.top-actions .bp-pill,
+.top-actions .it-icon-btn,
+.top-actions .pause-btn {
+  height: 36px;
+  min-height: 36px;
+  box-sizing: border-box;
+}
+
+.top-actions .morale-dial,
+.top-actions .morale-dial > svg {
+  width: 36px;
+}
+
+.top-actions .it-icon-btn,
+.top-actions .pause-btn {
+  width: 36px;
+}
+
+.top-actions .bp-pill {
+  padding: 0 9px;
+}
+
+@media (max-width: 600px) {
+  .top-actions {
+    gap: 4px;
+  }
+  .top-actions .morale-dial,
+  .top-actions .morale-dial > svg,
+  .top-actions .bp-pill,
+  .top-actions .it-icon-btn,
+  .top-actions .pause-btn {
+    height: 32px;
+    min-height: 32px;
+  }
+  .top-actions .morale-dial,
+  .top-actions .morale-dial > svg {
+    width: 32px;
+  }
+  .top-actions .it-icon-btn,
+  .top-actions .pause-btn {
+    width: 32px;
+  }
+  .top-actions .bp-pill {
+    padding: 0 7px;
+    font-size: 11px;
+  }
+}
+
+.pause-btn.paused {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: var(--signal-amber);
+  color: var(--signal-amber);
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.4);
+}
+
+.surge-bar.is-paused {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Company Modal Settings Card */
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-steel);
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Compact clickable City Pulse bar (Pop, Tourism, Traffic, Fares) */
+.city-pulse-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border-steel);
+  background: var(--surface-well);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 140ms var(--ease-ui), background 140ms var(--ease-ui);
+}
+
+.city-pulse-bar:hover {
+  border-color: var(--signal-cyan);
+  background: var(--surface-elevated);
+}
+
+.pulse-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+}
+
+.pulse-label {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.pulse-val {
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1.15;
+}
+
+/* Unified Plan & Build Editor Tray */
+.console-pane.editor-active {
+  overflow-y: auto;
+  max-height: min(56%, 410px);
+}
+
+.editor-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 2px;
+}
+
+.editor-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.editor-target-pills {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.editor-target-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border-steel);
+  background: var(--surface-well);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.editor-target-pill.active {
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  border-color: var(--signal-cyan);
+}
+
+.editor-pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+}
+
+.editor-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.editor-config-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.editor-mode-chips {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding-bottom: 1px;
+}
+
+.editor-mode-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-steel);
+  background: var(--surface-well);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.editor-mode-chip.active {
+  border-color: var(--signal-cyan);
+  color: var(--signal-cyan);
+  background: rgba(34, 211, 238, 0.12);
+}
+
+.editor-code-color-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.editor-code-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.editor-code-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 900;
+  color: #06101b;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.editor-code-input {
+  height: 28px;
+  max-width: 140px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.editor-stop-counter {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.editor-stops-strip {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 2px 0;
+}
+
+.editor-stop-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 99px;
+  border: 1px solid var(--border-steel);
+  background: var(--surface-well);
+  color: var(--text-primary);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.editor-stop-chip.new {
+  border-color: rgba(34, 211, 238, 0.55);
+  color: var(--signal-cyan);
+}
+
+.editor-status-line {
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.25;
+}
+
+.editor-status-line.warn {
+  color: var(--signal-amber);
+  font-weight: 700;
+}
+
+.editor-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.editor-util-btns,
+.editor-apply-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.editor-cost-breakdown {
+  display: flex;
+  gap: 10px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+@media (min-width: 960px) {
+  .console-pane.editor-active {
+    max-height: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .onboarding-pill {
+    left: 10px;
+    right: 60px;
+    transform: none;
+    max-width: calc(100% - 70px);
+  }
+}
+

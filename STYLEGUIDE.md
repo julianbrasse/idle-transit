@@ -172,6 +172,8 @@ When placing a station, the bottom Command Console gracefully compresses into a 
 
 ## 13. v8 Reusable UI Kit, Compact Console & Unified 12-Color Palette
 
+- **v9 Uniform Chrome & Unified Editor:** TopBar removes Theme/Mute (moved with the 12-color Livery picker into Company HQ Settings) and adds **Pause / Resume** (`P`). All adjacent TopBar controls enforce identical heights (`36px` desktop, `32px` mobile). The mobile console hugs its content (`min-height: 0`), desktop adds a compact clickable **City Pulse** bar (Pop, Tourism %, Traffic %, Fare Mult), Boost fill animates smoothly (`110ms linear`, `60ms` HUD sync), and **`NetworkEditorTray`** unifies station placement, station dragging, line creation, and route editing into one live-running draft tray with free 10-character alphanumeric line codes.
+
 - **Reusable UI Kit (`src/ui/kit/index.tsx` & `src/styles/kit.css`):** Standardized `Button` (4 strict variants: `primary | accent | surface | danger`), `IconButton`, `Modal`, `Card`, `Badge`, `SegmentedTabs`, `ColorSwatchPicker`, and `StatBar`.
 - **Unified 12-Color Palette (`TRANSIT_COLORS`):** One shared 12-color swatch set across Company Founding, Company Livery, Line Creation, and Lines Modal; `Randomize` rolls Name + Emblem + Color together.
 - **Streamlined TopBar:** Removed the city name pill to eliminate clutter. Treasury pill (`#top-stats-btn`) opens `CityStatsModal` (`Fares & Finance` tab), and the Happiness dial (`#top-morale-btn`) pairs a dynamic `Smile`/`Meh`/`Frown` face icon with the numeric score to open `City & Happiness`.

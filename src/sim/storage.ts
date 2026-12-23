@@ -22,8 +22,9 @@ import {
 } from './placement';
 import type { CityId, EmblemId, GameState, TransitMode, Vec2 } from './types';
 
-export const SAVE_STORAGE_KEY = 'idle-transit.save.v8';
+export const SAVE_STORAGE_KEY = 'idle-transit.save.v9';
 const LEGACY_STORAGE_KEYS = [
+  'idle-transit.save.v8',
   'idle-transit.save.v7',
   'idle-transit.save.v6',
   'idle-transit.save.v5',
@@ -128,7 +129,7 @@ export function parseGameState(raw: string): GameState | null {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown> & Partial<GameState>;
     const ver = Number(parsed?.schemaVersion);
-    if (!parsed || ver < 1 || ver > 8 || !Number.isFinite(ver)) {
+    if (!parsed || ver < 1 || ver > 9 || !Number.isFinite(ver)) {
       return null;
     }
     if (!parsed.cities || !parsed.cities['vespera-bay'] || !parsed.cities['aurelia-crossing']) {
@@ -137,6 +138,11 @@ export function parseGameState(raw: string): GameState | null {
     if (!parsed.activeCityId || !VALID_CITY_IDS.includes(parsed.activeCityId)) {
       return null;
     }
+
+    parsed.maxSeenUtcMs = Math.max(
+      Number(parsed.maxSeenUtcMs ?? 0) || 0,
+      Number(parsed.lastSavedAtMs ?? 0) || 0
+    );
 
     const nowMs = Date.now();
     if (parsed.company) {
@@ -219,7 +225,7 @@ export function parseGameState(raw: string): GameState | null {
         parsed.cities[def.id] = fresh;
         recomputeCityTelemetry(fresh, parsed.company ?? null);
       }
-      parsed.schemaVersion = 8;
+      parsed.schemaVersion = 9;
       return parsed as GameState;
     }
 
@@ -308,12 +314,29 @@ export function parseGameState(raw: string): GameState | null {
           s.pos = { ...def.gateway.pos };
         } else if (findLandPolygonIndex(def, s.pos) === -1) {
           s.pos = rescueStationOntoLand(def, s.pos);
-          const distDef = findDistrictAt(def, s.pos);
-          if (distDef) {
-            s.districtId = distDef.id;
-            s.districtName = distDef.name;
-          }
         }
+        const distDef = findDistrictAt(def, s.pos);
+        if (distDef && (ver < 9 || !def.districts.some((d) => d.id === s.districtId))) {
+          s.districtId = distDef.id;
+          s.districtName = distDef.name;
+        }
+      }
+      if (ver < 9) {
+        const validIds = new Set(def.districts.map((d) => d.id));
+        const dSet = new Set(def.districts.filter((d) => d.starterUnlocked).map((d) => d.id));
+        for (const id of c.unlockedDistrictIds ?? []) {
+          if (validIds.has(id)) dSet.add(id);
+        }
+        for (const s of c.stations) {
+          if (s.isInternationalGateway && (c.gatewayLevel ?? 0) < 1) continue;
+          if (s.districtId && validIds.has(s.districtId)) dSet.add(s.districtId);
+        }
+        if ((c.gatewayLevel ?? 0) >= 1 && validIds.has(def.gateway.districtId)) {
+          dSet.add(def.gateway.districtId);
+        } else if ((c.gatewayLevel ?? 0) === 0 && !c.stations.some((s) => !s.isInternationalGateway && s.districtId === def.gateway.districtId)) {
+          dSet.delete(def.gateway.districtId);
+        }
+        c.unlockedDistrictIds = Array.from(dSet);
       }
       for (const l of c.lines) {
         l.mode = mapLegacyMode(l.mode);
@@ -349,7 +372,7 @@ export function parseGameState(raw: string): GameState | null {
       recomputeCityTelemetry(c, parsed.company ?? null);
     }
 
-    parsed.schemaVersion = 8;
+    parsed.schemaVersion = 9;
     return parsed as GameState;
   } catch {
     return null;

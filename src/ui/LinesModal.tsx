@@ -266,9 +266,9 @@ export function LinesModal({
                         type="text"
                         className="draft-code-input"
                         value={draftCode}
-                        maxLength={4}
-                        placeholder={line.code}
-                        onChange={(e) => setDraftCode(e.target.value)}
+                        maxLength={10}
+                        placeholder="EXPRESS1"
+                        onChange={(e) => setDraftCode(e.target.value.replace(/[^0-9A-Za-z]/g, '').toUpperCase().slice(0, 10))}
                         onKeyDown={(e) => e.key === 'Enter' && saveCode(line.id)}
                         autoFocus
                       />

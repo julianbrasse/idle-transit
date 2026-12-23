@@ -4,6 +4,7 @@ import {
   CRISIS_GRACE_SEC,
   GATEWAY_UPGRADE_COSTS,
   MODE_FARE_PRESETS,
+  MODE_META,
   MODE_ORDER,
   MODE_TECH_UNLOCK,
   OVERDRAFT_FLOOR,
@@ -17,6 +18,7 @@ import {
 import { CITY_LIST, getCityDef } from './cities';
 import {
   addStationToLine,
+  applyNetworkDraft,
   assignDispatcher,
   buyMasterplanUpgrade,
   claimAllContracts,
@@ -26,6 +28,7 @@ import {
   createNewGame,
   deleteStation,
   emergencyRelief,
+  evaluateNetworkDraft,
   getLineTicketFare,
   getLineTrafficSpeedMult,
   getLineVehicleCap,
@@ -71,14 +74,19 @@ import {
 import { buildCorridorPath, evaluateStationPlacement, findLandPolygonIndex } from './placement';
 import { parseGameState, serializeGameState } from './storage';
 
-describe('Idle Transit v8 simulation core', () => {
-  it('verifies all 3 edge-to-edge island cities at 3600x2600 with 4 starter & 8 locked districts', () => {
+describe('Idle Transit v9 simulation core', () => {
+  it('verifies all 3 edge-to-edge island cities at 3600x2600 with 7 larger districts (2 starter & 5 locked) and clean water', () => {
+    expect(MODE_META.cable.label).toBe('Cable Car');
+    expect(MODE_META.elevated.label).toBe('Elevated Rail');
     for (const def of CITY_LIST) {
       expect(def.worldWidth).toBe(3600);
       expect(def.worldHeight).toBe(2600);
-      expect(def.districts.length).toBe(12);
-      expect(def.districts.filter((d) => d.starterUnlocked).length).toBe(4);
-      expect(def.districts.filter((d) => !d.starterUnlocked).length).toBe(8);
+      expect(def.districts.length).toBe(7);
+      expect(def.districts.filter((d) => d.starterUnlocked).length).toBe(2);
+      expect(def.districts.filter((d) => !d.starterUnlocked).map((d) => d.unlockCost)).toEqual([
+        600, 1500, 3000, 5500, 9500,
+      ]);
+      expect(def.waterDecorPaths).toEqual([]);
       expect(findLandPolygonIndex(def, def.hubPos)).not.toBe(-1);
       expect(findLandPolygonIndex(def, def.gateway.pos)).not.toBe(-1);
       for (const st of def.starterStops) {
@@ -97,6 +105,8 @@ describe('Idle Transit v8 simulation core', () => {
         expect(findLandPolygonIndex(def, br.to)).not.toBe(-1);
       }
     }
+    const ac = getCityDef('aurelia-crossing');
+    expect(ac.gateway.kind).toBe('cruise-port');
 
     const vb = getCityDef('vespera-bay');
     const path = buildCorridorPath(vb, [vb.hubPos, vb.elevatedStarterStop.pos], 'bus');
@@ -303,10 +313,15 @@ describe('Idle Transit v8 simulation core', () => {
     expect(t9.name).toBe('T9');
     expect(t9.color).toBe(TRANSIT_COLORS[8].hex);
 
-    // Update code-first line number
+    // Free alphanumeric line code up to 10 chars (no forced prefix!)
     expect(setLineCode(state, t9.id, '42').ok).toBe(true);
-    expect(t9.code).toBe('T42');
-    expect(t9.name).toBe('T42');
+    expect(t9.code).toBe('42');
+    expect(t9.name).toBe('42');
+    expect(setLineCode(state, t9.id, 'EXPRESS1').ok).toBe(true);
+    expect(t9.code).toBe('EXPRESS1');
+    expect(t9.name).toBe('EXPRESS1');
+    expect(setLineCode(state, t9.id, 'METRO2026XEXTRA').ok).toBe(true);
+    expect(t9.code).toBe('METRO2026X');
     expect(setLineColor(state, t9.id, TRANSIT_COLORS[5].hex).ok).toBe(true);
     expect(t9.color).toBe(TRANSIT_COLORS[5].hex);
 
@@ -417,21 +432,32 @@ describe('Idle Transit v8 simulation core', () => {
     expect(upgradeVariant(state, 'volvo-7900e').ok).toBe(true);
     expect(getVariantEffectiveStats(volvo, state.company).capacity).toBeGreaterThan(preStats.capacity);
 
-    // Roundtrip v8
+    // Roundtrip v9
     const restored = parseGameState(serializeGameState(state));
-    expect(restored?.schemaVersion).toBe(8);
+    expect(restored?.schemaVersion).toBe(9);
     expect(restored?.cities['vespera-bay'].lines[0].variantId).toBe('volvo-7900e');
 
-    // Legacy v7 -> v8 migration
+    // Legacy v8 -> v9 migration keeps locked gateway locked and remaps valid 7-district IDs
+    const legacyV8 = JSON.parse(serializeGameState(state));
+    legacyV8.schemaVersion = 8;
+    legacyV8.cities['vespera-bay'].gatewayLevel = 0;
+    legacyV8.cities['vespera-bay'].unlockedDistrictIds = ['vb-core', 'obsolete-old-id'];
+    const migratedV8 = parseGameState(JSON.stringify(legacyV8));
+    expect(migratedV8?.schemaVersion).toBe(9);
+    expect(migratedV8?.cities['vespera-bay'].unlockedDistrictIds).toContain('vb-core');
+    expect(migratedV8?.cities['vespera-bay'].unlockedDistrictIds).not.toContain('obsolete-old-id');
+    expect(migratedV8?.cities['vespera-bay'].unlockedDistrictIds).not.toContain('vb-airport');
+
+    // Legacy v7 -> v9 migration
     const legacyV7 = JSON.parse(serializeGameState(state));
     legacyV7.schemaVersion = 7;
     delete legacyV7.company.unlockedTechModes;
     delete legacyV7.cities['vespera-bay'].unlockedDistrictIds;
     delete legacyV7.cities['vespera-bay'].modeFarePrices;
     const migrated = parseGameState(JSON.stringify(legacyV7));
-    expect(migrated?.schemaVersion).toBe(8);
+    expect(migrated?.schemaVersion).toBe(9);
     expect(migrated?.company?.unlockedTechModes).toContain('bus');
-    expect(migrated?.cities['vespera-bay'].unlockedDistrictIds.length).toBeGreaterThanOrEqual(4);
+    expect(migrated?.cities['vespera-bay'].unlockedDistrictIds.length).toBeGreaterThanOrEqual(2);
     expect(migrated?.cities['vespera-bay'].modeFarePrices.bus).toBeGreaterThan(0);
 
     // Deploy cost uses roundNiceCost scaling
@@ -480,7 +506,7 @@ describe('Idle Transit v8 simulation core', () => {
     expect(placed.ok).toBe(true);
     const sid = placed.stationId!;
     renameStation(state, sid, 'Bay Custom');
-    expect(moveStation(state, sid, 390, 800).ok).toBe(true);
+    expect(moveStation(state, sid, 780, 1820).ok).toBe(true);
     expect(city.stations.find((s) => s.id === sid)!.name).toBe('Bay Custom');
     expect(deleteStation(state, sid).ok).toBe(true);
 
@@ -533,5 +559,84 @@ describe('Idle Transit v8 simulation core', () => {
 
     expect(sellVehicle(state, state.cities['vespera-bay'].lines[0].id).ok).toBe(true);
     expect(sellVehicle(state, state.cities['vespera-bay'].lines[0].id).ok).toBe(false);
+  });
+
+  it('enforces v9 locked gateway cap/warning, maxSeenUtcMs guard, and atomic NetworkDraft editor', () => {
+    const state = createNewGame(
+      {
+        companyName: 'V9 Systems Co',
+        emblem: 'compass',
+        liveryColor: TRANSIT_COLORS[0].hex,
+        startingCityId: 'vespera-bay',
+        startingMode: 'bus',
+        startingVariantId: 'solaris-urbino-12',
+      },
+      1_000_000
+    );
+    const city = state.cities['vespera-bay'];
+    const gw = city.stations.find((s) => s.isInternationalGateway)!;
+    const hub = city.stations.find((s) => s.isHub)!;
+
+    // Locked Lv 0 gateway caps at 94%, never enters crisis or charges fines, drags Happiness -4 at >= 75%
+    gw.queue = gw.capacity;
+    city.cash = 1000;
+    for (let i = 0; i < 60; i++) {
+      tickSimulation(state, 0.25, 1_001_000 + i * 250);
+    }
+    expect(gw.queue).toBeLessThanOrEqual(Math.floor(gw.capacity * 0.94));
+    expect(gw.crisisActive).toBe(false);
+    expect(gw.finePerSec).toBe(0);
+    expect(gw.alertLevel).toBe('congested');
+    const morale = computeMoraleBreakdown(city, state.company);
+    expect(morale.factors.some((f) => f.label === 'Unserved Intl Gateway' && f.delta === -4)).toBe(true);
+
+    // maxSeenUtcMs monotonically tracks highest seen UTC time
+    expect(state.maxSeenUtcMs).toBeGreaterThanOrEqual(1_001_000 + 59 * 250);
+    const peakUtc = state.maxSeenUtcMs!;
+    tickSimulation(state, 0.25, 500_000);
+    expect(state.maxSeenUtcMs).toBe(peakUtc);
+
+    // Unified NetworkDraft: Hub/Gateway protected from moving
+    const badMoveDraft = {
+      targetLineId: city.lines[0].id,
+      mode: 'bus' as const,
+      code: 'B1',
+      color: city.lines[0].color,
+      isLoop: false,
+      stopRefs: [...city.lines[0].stopIds],
+      newStations: [],
+      movedStations: [{ stationId: hub.id, pos: { x: hub.pos.x + 80, y: hub.pos.y } }],
+      segmentWaypoints: {},
+    };
+    expect(evaluateNetworkDraft(state, badMoveDraft).valid).toBe(false);
+
+    // Unified NetworkDraft: live affordability reacts to cash & atomically builds line + new stop
+    const draft = {
+      targetLineId: 'new' as const,
+      mode: 'bus' as const,
+      code: 'EXPRESS1',
+      color: TRANSIT_COLORS[4].hex,
+      isLoop: false,
+      stopRefs: [hub.id, 'draft-1'],
+      newStations: [{ tempId: 'draft-1', pos: { x: 1120, y: 460 } }],
+      movedStations: [],
+      segmentWaypoints: {},
+    };
+    city.cash = 100;
+    const evPoor = evaluateNetworkDraft(state, draft);
+    expect(evPoor.valid).toBe(true);
+    expect(evPoor.canAfford).toBe(false);
+    expect(evPoor.resolvedCode).toBe('EXPRESS1');
+    expect(applyNetworkDraft(state, draft).ok).toBe(false);
+
+    city.cash = evPoor.totalCost + 500;
+    const evRich = evaluateNetworkDraft(state, draft);
+    expect(evRich.canAfford).toBe(true);
+    const built = applyNetworkDraft(state, draft, 1_020_000);
+    expect(built.ok).toBe(true);
+    const createdLine = city.lines.find((l) => l.id === built.lineId)!;
+    expect(createdLine.code).toBe('EXPRESS1');
+    expect(createdLine.stopIds.length).toBe(2);
+    expect(city.cash).toBe(500);
   });
 });

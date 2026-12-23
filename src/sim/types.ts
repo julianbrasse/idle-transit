@@ -484,11 +484,12 @@ export interface CompanyState {
 }
 
 export interface GameState {
-  schemaVersion: 8;
+  schemaVersion: 9;
   company: CompanyState | null;
   activeCityId: CityId;
   cities: Record<CityId, CityState>;
   lastSavedAtMs: number;
+  maxSeenUtcMs?: number;
   lastTickAtMs: number;
   simTimeSec: number;
 }
@@ -531,6 +532,47 @@ export interface DraftLineStop {
   stationId?: string;
   pos: Vec2;
   name?: string;
+}
+
+export interface DraftNewStation {
+  tempId: string;
+  pos: Vec2;
+  isDock?: boolean;
+  name?: string;
+}
+
+export interface DraftMovedStation {
+  stationId: string;
+  pos: Vec2;
+}
+
+export interface NetworkDraft {
+  targetLineId: string | 'new';
+  mode: TransitMode;
+  code: string;
+  color: string;
+  isLoop: boolean;
+  stopRefs: string[]; // existing stationIds or tempIds from newStations
+  newStations: DraftNewStation[];
+  movedStations: DraftMovedStation[];
+  segmentWaypoints: Record<number, Vec2>;
+}
+
+export interface NetworkDraftEvaluation {
+  valid: boolean;
+  reason: string | null;
+  canAfford: boolean;
+  totalCost: number;
+  lineFee: number;
+  newStationsCost: number;
+  moveCost: number;
+  moveCount: number;
+  lockedDistrictId?: string;
+  lockedDistrictName?: string;
+  lockedDistrictCost?: number;
+  resolvedCode: string;
+  nonHubStops: number;
+  maxStops: number;
 }
 
 export interface FoundingConfig {

@@ -27,6 +27,7 @@ import {
   MODE_UNLOCK_COST,
   NEW_LINE_COST,
   OVERDRAFT_FLOOR,
+  RELOCATION_COST,
   UPGRADE_COSTS,
   VEHICLE_COST_SCALE,
   createDefaultModeFarePrices,
@@ -82,6 +83,8 @@ import type {
   LineUpgrades,
   MasterplanUpgradeId,
   MoraleFactor,
+  NetworkDraft,
+  NetworkDraftEvaluation,
   OfflineReport,
   RushPhase,
   StationState,
@@ -919,11 +922,12 @@ export function createNewGame(config: FoundingConfig, nowMs: number = Date.now()
   }
 
   const state: GameState = {
-    schemaVersion: 8,
+    schemaVersion: 9,
     company,
     activeCityId: config.startingCityId,
     cities,
     lastSavedAtMs: nowMs,
+    maxSeenUtcMs: nowMs,
     lastTickAtMs: nowMs,
     simTimeSec: 0,
   };
@@ -1069,6 +1073,13 @@ export function computeMoraleBreakdown(
   const broken = city.vehicles.filter((v) => v.brokenDown).length;
   if (broken > 0) {
     factors.push({ label: `Stalled units (${broken})`, delta: -5 * broken });
+  }
+
+  if ((city.gatewayLevel ?? 0) === 0) {
+    const lockedGw = nonHub.find((s) => s.isInternationalGateway && s.queue / Math.max(1, s.capacity) >= 0.75);
+    if (lockedGw) {
+      factors.push({ label: 'Unserved Intl Gateway', delta: -4 });
+    }
   }
 
   const charterRank = company?.masterplanRanks?.['civic-charter'] ?? 0;
@@ -1374,12 +1385,12 @@ function tickCityActive(
     city.surgeHoldElapsedSec = (city.surgeHoldElapsedSec ?? 0) + dt;
     if (city.surgeHoldElapsedSec >= 0.18) {
       if (city.surgeEnergy > 1) {
-        city.surgeEnergy = Math.max(0, city.surgeEnergy - dt * 13);
-        city.surgeBoostPct = Math.min(maxBoostPct, (city.surgeBoostPct ?? 0) + dt * (maxBoostPct * 0.72));
+        city.surgeEnergy = Math.max(0, city.surgeEnergy - dt * 7.5);
+        city.surgeBoostPct = Math.min(maxBoostPct, (city.surgeBoostPct ?? 0) + dt * (maxBoostPct * 0.85));
       } else {
         city.surgeEnergy = 0;
         if ((city.surgeBoostPct ?? 0) > sustainFloor) {
-          city.surgeBoostPct = Math.max(sustainFloor, (city.surgeBoostPct ?? 0) - dt * (maxBoostPct * 0.5));
+          city.surgeBoostPct = Math.max(sustainFloor, (city.surgeBoostPct ?? 0) - dt * (maxBoostPct * 0.18));
         } else {
           city.surgeBoostPct = Math.min(sustainFloor, (city.surgeBoostPct ?? 0) + dt * (maxBoostPct * 0.4));
         }
@@ -1486,20 +1497,27 @@ function tickCityActive(
         ? city.activeCivicEvent.demandMult
         : 1.0;
     const isOrphan = !city.lines.some((l) => l.stopIds.includes(st.id));
+    const isLockedGateway = Boolean(st.isInternationalGateway && (city.gatewayLevel ?? 0) === 0);
     const arrivals =
       (st.effectiveDemandPerMin / 60) *
       demandScale *
       phaseDistrictMult *
       eventDistrictMult *
       dt *
-      (isOrphan ? 0.25 : 1.0) *
+      (isLockedGateway ? 0.1 : isOrphan ? 0.25 : 1.0) *
       (kenjiActive ? 0.35 : 1.0);
-    st.queue = Math.min(st.capacity, st.queue + arrivals);
+    const queueCap = isLockedGateway ? Math.floor(st.capacity * 0.94) : st.capacity;
+    st.queue = Math.min(queueCap, st.queue + arrivals);
 
     const fill = st.queue / Math.max(1, st.capacity);
     const wasCrisis = st.crisisActive;
 
-    if (fill >= 0.95) {
+    if (isLockedGateway) {
+      st.crisisActive = false;
+      st.finePerSec = 0;
+      st.crisisTimer = 0;
+      st.alertLevel = fill >= 0.75 ? 'congested' : 'nominal';
+    } else if (fill >= 0.95) {
       if (!kenjiActive) st.crisisTimer = Math.min(CRISIS_GRACE_SEC, st.crisisTimer + dt);
       if (st.crisisTimer >= CRISIS_GRACE_SEC) {
         st.crisisActive = true;
@@ -1618,18 +1636,7 @@ function tickCityActive(
               const freeSeats = Math.max(0, effCap - v.passengers);
               const boarded = Math.min(maxOutbound, freeSeats, Math.floor(city.hubQueue));
               if (boarded > 0) {
-                const prevQ = city.hubQueue;
-                const frac = prevQ > 0 ? Math.min(1, boarded / prevQ) : 0;
-                const payout = (city.hubPendingCash ?? 0) * frac;
-                city.hubQueue = Math.max(0, prevQ - boarded);
-                city.hubPendingCash = Math.max(0, (city.hubPendingCash ?? 0) - payout);
-                if (payout > 0) {
-                  city.cash += payout;
-                  city.lifetimeCashEarned += payout;
-                  tickCashEarned += payout;
-                }
-                city.lifetimeRiders += boarded;
-                tickRidersCompleted += boarded;
+                city.hubQueue = Math.max(0, city.hubQueue - boarded);
                 v.passengers += boarded;
                 v.lastBoardedCount = boarded;
                 v.lastBoardedTick = state.simTimeSec;
@@ -1910,6 +1917,7 @@ export function tickSimulation(
 
   state.simTimeSec += dt;
   state.lastTickAtMs = nowMs;
+  state.maxSeenUtcMs = Math.max(state.maxSeenUtcMs ?? 0, nowMs);
 
   for (const cityDef of CITY_LIST) {
     const city = state.cities[cityDef.id];
@@ -2775,10 +2783,8 @@ export function setLineCode(
   const city = state.cities[state.activeCityId];
   const line = city.lines.find((l) => l.id === lineId);
   if (!line) return { ok: false, reason: 'Line not found', events: [] };
-  const cleaned = rawNumber.replace(/[^0-9A-Za-z]/g, '').toUpperCase().slice(0, 4);
-  if (!cleaned) return { ok: false, reason: 'Enter a line number', events: [] };
-  const prefix = MODE_META[line.mode].codePrefix;
-  const code = cleaned.startsWith(prefix) ? cleaned : `${prefix}${cleaned}`;
+  const code = rawNumber.replace(/[^0-9A-Za-z]/g, '').toUpperCase().slice(0, 10);
+  if (!code) return { ok: false, reason: 'Enter letters or numbers', events: [] };
   if (city.lines.some((l) => l.id !== lineId && l.code.toUpperCase() === code)) {
     return { ok: false, reason: `Line ${code} already exists`, events: [] };
   }
@@ -2814,8 +2820,8 @@ export function createLineWithStops(
   const meta = MODE_META[mode];
   const existingModeCount = city.lines.filter((l) => l.mode === mode).length;
   const fallbackCode = `${meta.codePrefix}${existingModeCount + 1}`;
-  const rawCode = (opts.code ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase().slice(0, 4);
-  const code = rawCode ? (rawCode.startsWith(meta.codePrefix) ? rawCode : `${meta.codePrefix}${rawCode}`) : fallbackCode;
+  const rawCode = (opts.code ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase().slice(0, 10);
+  const code = rawCode || fallbackCode;
   if (city.lines.some((l) => l.code.toUpperCase() === code)) {
     return { ok: false, reason: `Line ${code} already exists`, events: [] };
   }
@@ -4073,4 +4079,458 @@ export function advanceOnboarding(state: GameState): void {
 export function dismissOnboarding(state: GameState): void {
   if (!state.company) return;
   state.company.onboardingStep = 3;
+}
+
+export function evaluateNetworkDraft(
+  state: GameState,
+  draft: NetworkDraft
+): NetworkDraftEvaluation {
+  const city = state.cities[state.activeCityId];
+  const cityDef = getCityDef(state.activeCityId);
+  const company = state.company;
+  const isNew = draft.targetLineId === 'new';
+  const existingLine = isNew ? null : city.lines.find((l) => l.id === draft.targetLineId) ?? null;
+  const mode: TransitMode = existingLine ? existingLine.mode : draft.mode;
+  const meta = MODE_META[mode];
+
+  const existingModeCount = city.lines.filter((l) => l.mode === mode).length;
+  const fallbackCode = existingLine ? existingLine.code : `${meta.codePrefix}${existingModeCount + 1}`;
+  const cleanedCode = (draft.code ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase().slice(0, 10);
+  const resolvedCode = cleanedCode || fallbackCode;
+
+  const lineFee = isNew ? getNewLineCost(city, mode) : 0;
+  let newStationsCost = 0;
+  for (let i = 0; i < draft.newStations.length; i++) {
+    newStationsCost += roundNiceCost(
+      UPGRADE_COSTS.stationBase * Math.pow(UPGRADE_COSTS.stationScale, city.stationsPlacedCount + i)
+    );
+  }
+
+  const effectiveMoves = draft.movedStations.filter((m) => {
+    const orig = city.stations.find((s) => s.id === m.stationId);
+    if (!orig) return false;
+    return dist(orig.pos, m.pos) > 6;
+  });
+  const moveCount = effectiveMoves.length;
+  const moveCost = moveCount * RELOCATION_COST;
+  const totalCost = lineFee + newStationsCost + moveCost;
+  const canAfford = city.cash >= totalCost;
+
+  const modeVariants = getVariantsForMode(mode);
+  const unlockedVars = new Set(company?.unlockedVariantIds ?? getStarterUnlockedVariantIds());
+  const variant = existingLine
+    ? getVariantById(existingLine.variantId)
+    : modeVariants.find((v) => unlockedVars.has(v.id)) ?? modeVariants[0];
+  const maxStops = variant.maxStops;
+
+  let liveNonHubStops = 0;
+  const seenCountRefs = new Set<string>();
+  for (const ref of draft.stopRefs) {
+    if (seenCountRefs.has(ref)) continue;
+    seenCountRefs.add(ref);
+    const ex = city.stations.find((s) => s.id === ref);
+    if (!ex || !ex.isHub) liveNonHubStops += 1;
+  }
+
+  const fail = (
+    reason: string,
+    extra?: { lockedDistrictId?: string; lockedDistrictName?: string; lockedDistrictCost?: number }
+  ): NetworkDraftEvaluation => ({
+    valid: false,
+    reason,
+    canAfford,
+    totalCost,
+    lineFee,
+    newStationsCost,
+    moveCost,
+    moveCount,
+    resolvedCode,
+    nonHubStops: liveNonHubStops,
+    maxStops,
+    ...extra,
+  });
+
+  if (isNew) {
+    if (!company?.unlockedTechModes?.includes(mode)) {
+      return fail(`Research ${meta.label} in R&D first`);
+    }
+    if (existingModeCount >= MAX_LINES_PER_MODE) {
+      return fail(`Max ${MAX_LINES_PER_MODE} ${meta.label} lines reached`);
+    }
+  } else if (!existingLine) {
+    return fail('Target line no longer exists');
+  }
+
+  if (city.lines.some((l) => l.id !== draft.targetLineId && l.code.toUpperCase() === resolvedCode)) {
+    return fail(`Line ${resolvedCode} already exists`);
+  }
+
+  const unlockedSet = new Set(city.unlockedDistrictIds ?? []);
+  const movedMap = new Map<string, Vec2>();
+  for (const m of effectiveMoves) movedMap.set(m.stationId, m.pos);
+
+  // Build list of final positions for all existing stations (with moves applied)
+  const finalExistingPos = new Map<string, Vec2>();
+  for (const st of city.stations) {
+    finalExistingPos.set(st.id, movedMap.get(st.id) ?? st.pos);
+  }
+
+  // Validate moves
+  for (const m of effectiveMoves) {
+    const st = city.stations.find((s) => s.id === m.stationId);
+    if (!st) return fail('Moved station not found');
+    if (st.isHub || st.isInternationalGateway) {
+      return fail('Hub and Gateway cannot be moved');
+    }
+    let checkPos = m.pos;
+    if (st.isDock) {
+      const shore = snapToShoreline(cityDef, m.pos);
+      if (shore.snapDist > 180) return fail('Keep ferry docks along the shoreline');
+      checkPos = shore.pos;
+    } else if (findLandPolygonIndex(cityDef, m.pos) === -1) {
+      return fail(`${st.name} must stay on solid land`);
+    }
+    const distDef = findDistrictAt(cityDef, checkPos);
+    if (distDef && !unlockedSet.has(distDef.id)) {
+      return fail(`Unlock ${distDef.name} first`, {
+        lockedDistrictId: distDef.id,
+        lockedDistrictName: distDef.name,
+        lockedDistrictCost: distDef.unlockCost,
+      });
+    }
+    const tooCloseOther = city.stations.some(
+      (other) => other.id !== st.id && dist(finalExistingPos.get(other.id)!, checkPos) < MIN_STATION_SPACING
+    );
+    if (tooCloseOther) return fail(`${st.name} is too close to another stop`);
+  }
+
+  // Validate new draft stations
+  const resolvedNewPos = new Map<string, Vec2>();
+  for (const ns of draft.newStations) {
+    const isDock = Boolean(ns.isDock ?? mode === 'ferry');
+    let checkPos = ns.pos;
+    if (isDock) {
+      const shore = snapToShoreline(cityDef, ns.pos);
+      if (shore.snapDist > 180) return fail('Place ferry docks along the shoreline');
+      checkPos = shore.pos;
+    } else if (findLandPolygonIndex(cityDef, ns.pos) === -1) {
+      return fail('New stations must be placed on solid land');
+    }
+    const distDef = findDistrictAt(cityDef, checkPos);
+    if (distDef && !unlockedSet.has(distDef.id)) {
+      return fail(`Unlock ${distDef.name} first`, {
+        lockedDistrictId: distDef.id,
+        lockedDistrictName: distDef.name,
+        lockedDistrictCost: distDef.unlockCost,
+      });
+    }
+    for (const [, ePos] of finalExistingPos) {
+      if (dist(ePos, checkPos) < MIN_STATION_SPACING) {
+        return fail('Stops are too close together');
+      }
+    }
+    for (const [, prevNewPos] of resolvedNewPos) {
+      if (dist(prevNewPos, checkPos) < MIN_STATION_SPACING) {
+        return fail('New stops are too close together');
+      }
+    }
+    resolvedNewPos.set(ns.tempId, checkPos);
+  }
+
+  // Validate stop sequence
+  const uniqueRefs: string[] = [];
+  for (const ref of draft.stopRefs) {
+    if (!uniqueRefs.includes(ref)) uniqueRefs.push(ref);
+  }
+  const hasAnyChange =
+    isNew ||
+    draft.newStations.length > 0 ||
+    moveCount > 0 ||
+    (existingLine &&
+      (resolvedCode !== existingLine.code ||
+        draft.color.toLowerCase() !== existingLine.color.toLowerCase() ||
+        draft.isLoop !== Boolean(existingLine.isLoop) ||
+        uniqueRefs.join(',') !== existingLine.stopIds.join(',') ||
+        JSON.stringify(draft.segmentWaypoints ?? {}) !== JSON.stringify(existingLine.segmentWaypoints ?? {})));
+
+  let nonHubStops = 0;
+  for (const ref of uniqueRefs) {
+    const existingSt = city.stations.find((s) => s.id === ref);
+    if (existingSt) {
+      if (mode === 'ferry' && !existingSt.isDock) {
+        return fail('Ferry lines can only use waterfront docks');
+      }
+      if (mode !== 'ferry' && existingSt.isDock) {
+        return fail('Land lines cannot use ferry docks');
+      }
+      if (!existingSt.isHub) nonHubStops += 1;
+    } else {
+      const ns = draft.newStations.find((n) => n.tempId === ref);
+      if (!ns) return fail('Draft references a missing station');
+      const isDock = Boolean(ns.isDock ?? mode === 'ferry');
+      if (mode === 'ferry' && !isDock) return fail('Ferry lines require waterfront docks');
+      if (mode !== 'ferry' && isDock) return fail('Land lines cannot use ferry docks');
+      nonHubStops += 1;
+    }
+  }
+
+  if (isNew && uniqueRefs.length < 2) {
+    return {
+      valid: false,
+      reason: 'Pick or place at least 2 stops',
+      canAfford,
+      totalCost,
+      lineFee,
+      newStationsCost,
+      moveCost,
+      moveCount,
+      resolvedCode,
+      nonHubStops,
+      maxStops,
+    };
+  }
+  if (!isNew && uniqueRefs.length < 2 && existingLine && existingLine.stopIds.length >= 2) {
+    return fail('A line needs at least 2 stops');
+  }
+  if (nonHubStops > maxStops) {
+    return {
+      valid: false,
+      reason: `${variant.name} supports up to ${maxStops} stops`,
+      canAfford,
+      totalCost,
+      lineFee,
+      newStationsCost,
+      moveCost,
+      moveCount,
+      resolvedCode,
+      nonHubStops,
+      maxStops,
+    };
+  }
+
+  if (!hasAnyChange) {
+    return {
+      valid: false,
+      reason: 'No draft changes yet',
+      canAfford,
+      totalCost,
+      lineFee,
+      newStationsCost,
+      moveCost,
+      moveCount,
+      resolvedCode,
+      nonHubStops,
+      maxStops,
+    };
+  }
+
+  return {
+    valid: true,
+    reason: canAfford ? null : `Need ${formatMoney(totalCost)}`,
+    canAfford,
+    totalCost,
+    lineFee,
+    newStationsCost,
+    moveCost,
+    moveCount,
+    resolvedCode,
+    nonHubStops,
+    maxStops,
+  };
+}
+
+export function applyNetworkDraft(
+  state: GameState,
+  draft: NetworkDraft,
+  nowMs: number = Date.now()
+): { ok: boolean; reason?: string; lineId?: string; events: SimEvent[] } {
+  const ev = evaluateNetworkDraft(state, draft);
+  if (!ev.valid) return { ok: false, reason: ev.reason ?? 'Invalid draft', events: [] };
+  if (!ev.canAfford) return { ok: false, reason: `Need ${formatMoney(ev.totalCost)}`, events: [] };
+
+  const city = state.cities[state.activeCityId];
+  const cityDef = getCityDef(state.activeCityId);
+  const company = state.company;
+  const isNew = draft.targetLineId === 'new';
+  const existingLine = isNew ? null : city.lines.find((l) => l.id === draft.targetLineId) ?? null;
+  const mode: TransitMode = existingLine ? existingLine.mode : draft.mode;
+  const meta = MODE_META[mode];
+  const events: SimEvent[] = [];
+
+  city.cash -= ev.totalCost;
+
+  // 1) Apply station moves
+  for (const m of draft.movedStations) {
+    const st = city.stations.find((s) => s.id === m.stationId);
+    if (!st || st.isHub || st.isInternationalGateway || dist(st.pos, m.pos) <= 6) continue;
+    let nextPos = m.pos;
+    if (st.isDock) {
+      nextPos = snapToShoreline(cityDef, m.pos).pos;
+    }
+    const prevDistId = st.districtId;
+    st.pos = { x: Math.round(nextPos.x), y: Math.round(nextPos.y) };
+    const distDef = findDistrictAt(cityDef, st.pos);
+    if (distDef) {
+      st.districtId = distDef.id;
+      st.districtName = distDef.name;
+      if (distDef.id !== prevDistId) {
+        const existingNames = new Set(city.stations.filter((o) => o.id !== st.id).map((o) => o.name));
+        st.name = generateStationName(distDef.name, existingNames, st.isDock ? 'ferry' : mode);
+      }
+    }
+    events.push({ kind: 'station-moved', message: `Moved ${st.name}` });
+  }
+
+  // 2) Create new stations and map tempId -> realId
+  const existingModeCount = city.lines.filter((l) => l.mode === mode).length;
+  const targetLineId = existingLine ? existingLine.id : makeLineId(city, mode, existingModeCount + 1);
+  const tempToReal = new Map<string, string>();
+  const existingNames = new Set(city.stations.map((s) => s.name));
+  const capMpMult = getMasterplanBonus(company, 'platform-cap', 0.2);
+
+  for (let i = 0; i < draft.newStations.length; i++) {
+    const ns = draft.newStations[i];
+    const isDock = Boolean(ns.isDock ?? mode === 'ferry');
+    const pos = isDock ? snapToShoreline(cityDef, ns.pos).pos : ns.pos;
+    const paidCost = roundNiceCost(
+      UPGRADE_COSTS.stationBase * Math.pow(UPGRADE_COSTS.stationScale, city.stationsPlacedCount)
+    );
+    const distDef = findDistrictAt(cityDef, pos);
+    const stName =
+      ns.name && !existingNames.has(ns.name)
+        ? ns.name
+        : generateStationName(distDef?.name ?? ev.resolvedCode, existingNames, isDock ? 'ferry' : mode);
+    existingNames.add(stName);
+    const st: StationState = {
+      id: makeStationId(city, isDock ? 'dock' : 'st'),
+      name: stName,
+      districtId: distDef?.id ?? cityDef.hubDistrictId,
+      districtName: distDef?.name ?? 'District',
+      pos: { x: Math.round(pos.x), y: Math.round(pos.y) },
+      isHub: false,
+      lineId: targetLineId,
+      queue: 4,
+      capacity: Math.round(46 * (1 + (city.concourseLevel - 1) * 0.2) * capMpMult),
+      baseDemandPerMin: Math.round((distDef?.demandDensity ?? 1.15) * 14 * 10) / 10,
+      effectiveDemandPerMin: 14,
+      catchmentRadius: CATCHMENT_RADIUS,
+      alertLevel: 'nominal',
+      crisisTimer: 0,
+      crisisActive: false,
+      finePerSec: 0,
+      localBoostLevel: 0,
+      buildCostPaid: paidCost,
+      isDock,
+      isMetroPortal: mode === 'metro',
+    };
+    city.stations.push(st);
+    city.stationsPlacedCount += 1;
+    tempToReal.set(ns.tempId, st.id);
+    events.push({ kind: 'station-placed', message: `Built ${st.name}` });
+  }
+
+  // 3) Resolve final stop IDs
+  const stopIds: string[] = [];
+  for (const ref of draft.stopRefs) {
+    const resolved = tempToReal.get(ref) ?? ref;
+    if (city.stations.some((s) => s.id === resolved) && !stopIds.includes(resolved)) {
+      stopIds.push(resolved);
+    }
+  }
+
+  const color = draft.color && /^#[0-9a-fA-F]{6}$/.test(draft.color) ? draft.color : meta.color;
+  const waypoints: Record<number, Vec2> = {};
+  for (const [k, v] of Object.entries(draft.segmentWaypoints ?? {})) {
+    const idx = Number(k);
+    if (Number.isFinite(idx) && v) waypoints[idx] = { x: Math.round(v.x), y: Math.round(v.y) };
+  }
+
+  if (isNew) {
+    if (!city.unlockedModes.includes(mode)) city.unlockedModes.push(mode);
+    const modeVariants = getVariantsForMode(mode);
+    const unlockedVars = new Set(company?.unlockedVariantIds ?? getStarterUnlockedVariantIds());
+    const defaultVariant = modeVariants.find((v) => unlockedVars.has(v.id)) ?? modeVariants[0];
+
+    const line: TransitLineState = {
+      id: targetLineId,
+      code: ev.resolvedCode,
+      name: ev.resolvedCode,
+      mode,
+      color,
+      variantId: defaultVariant.id,
+      isLoop: Boolean(draft.isLoop && stopIds.length >= 3),
+      loadFactor: 0.25,
+      stopIds,
+      segmentWaypoints: waypoints,
+      edgeKeys: [],
+      polyline: [],
+      segmentLengths: [],
+      totalLength: 1,
+      offsetPolyline: [],
+      offsetSegmentLengths: [],
+      offsetTotalLength: 1,
+      congested: false,
+      upgrades: createEmptyLineUpgrades(),
+    };
+    city.lines.push(line);
+    recomputeStationDemands(city, cityDef);
+    rebuildAllLines(cityDef, city);
+
+    const poly = line.offsetPolyline.length >= 2 ? line.offsetPolyline : line.polyline;
+    const lens = line.offsetPolyline.length >= 2 ? line.offsetSegmentLengths : line.segmentLengths;
+    const total = line.offsetPolyline.length >= 2 ? line.offsetTotalLength : line.totalLength;
+    const sampled = samplePolyline(poly, lens, total, 0.2);
+    city.vehicles.push({
+      id: makeVehicleId(city),
+      lineId: targetLineId,
+      mode,
+      variantId: defaultVariant.id,
+      segmentIndex: sampled.segmentIndex,
+      segmentProgress: 0.2,
+      direction: 1,
+      passengers: 0,
+      dwellTimer: 0,
+      pendingBoard: false,
+      reliability: defaultVariant.reliability,
+      brokenDown: false,
+      atStationId: null,
+      pos: sampled.pos,
+      angle: sampled.angle,
+      lastBoardedCount: 0,
+      lastBoardedTick: 0,
+    });
+
+    recomputeCityTelemetry(city, company);
+    if (company) {
+      pushGazette(
+        city,
+        buildStationOpenedArticle(
+          city.cityId,
+          city.gazetteEdition + 1,
+          company.name,
+          `Line ${ev.resolvedCode}`,
+          cityDef.name,
+          nowMs
+        )
+      );
+    }
+    events.push({ kind: 'line-created', message: `Opened ${ev.resolvedCode} (${stopIds.length} stops)` });
+    return { ok: true, lineId: targetLineId, events };
+  } else if (existingLine) {
+    existingLine.code = ev.resolvedCode;
+    existingLine.name = ev.resolvedCode;
+    existingLine.color = color;
+    if (stopIds.length >= 2) {
+      existingLine.stopIds = stopIds;
+    }
+    existingLine.isLoop = Boolean(draft.isLoop && existingLine.stopIds.length >= 3);
+    existingLine.segmentWaypoints = waypoints;
+    recomputeStationDemands(city, cityDef);
+    rebuildAllLines(cityDef, city);
+    recomputeCityTelemetry(city, company);
+    events.push({ kind: 'upgrade', message: `Applied changes to ${existingLine.code}` });
+    return { ok: true, lineId: existingLine.id, events };
+  }
+
+  return { ok: false, reason: 'Target line missing', events: [] };
 }

@@ -11,8 +11,11 @@ function bootstrap(): { state: GameState | null; offline: OfflineReport | null }
     return { state: null, offline: null };
   }
   const now = Date.now();
-  const elapsedSec = Math.max(0, (now - (loaded.lastSavedAtMs || now)) / 1000);
+  const lastRefMs = Math.max(loaded.lastSavedAtMs || now, loaded.maxSeenUtcMs || 0);
+  const elapsedSec = Math.max(0, (now - lastRefMs) / 1000);
   const offline = simulateOffline(loaded, elapsedSec, now);
+  loaded.maxSeenUtcMs = Math.max(loaded.maxSeenUtcMs ?? 0, now);
+  loaded.lastSavedAtMs = now;
   saveGameToStorage(loaded);
   return { state: loaded, offline };
 }

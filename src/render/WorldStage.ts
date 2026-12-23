@@ -4,7 +4,7 @@ import { MIN_STATION_SPACING, getVariantById } from '../sim/catalog';
 import { getCityDef } from '../sim/cities';
 import { findRoadPath } from '../sim/roadGraph';
 import { buildCorridorPath, closestPointOnSegment, dist, pointInPolygon } from '../sim/placement';
-import { AmbientAgentSystem } from './ambientAgents';
+import { AmbientAgentSystem, PERSON_DOT_RADIUS, type BuildingLot } from './ambientAgents';
 import { drawGatewayAsset, drawLandmarkAsset, drawVehicleAsset } from './mapAssets';
 import type {
   CityDef,
@@ -447,16 +447,61 @@ const MONTCLAIR_LIGHT: Palette = {
   waterGlint: 0xeef7fe,
 };
 
+const SOLARA_DARK: Palette = {
+  ...AURELIA_DARK,
+  ocean: 0x05141d,
+  oceanHex: '#05141D',
+  oceanShallow: 0x092434,
+  oceanRim: 0x164a63,
+  land: 0x1c2128,
+  shoreStroke: 0x3b6e84,
+  parkFill: 0x133329,
+  parkStroke: 0x245e4c,
+  treeA: 0x1b4b3b,
+  treeB: 0x2a6d56,
+  coreGlow: 0x38bdf8,
+  roofHigh: 0x333c48,
+  roofMid: 0x28303b,
+  roofLow: 0x212832,
+  roofStroke: 0x455264,
+  roadLocal: 0x2b333f,
+  roadAve: 0x384353,
+  roadArt: 0x465468,
+  roadDash: 0x7a8ca3,
+};
+
+const SOLARA_LIGHT: Palette = {
+  ...AURELIA_LIGHT,
+  ocean: 0x99d0e2,
+  oceanHex: '#99D0E2',
+  oceanShallow: 0xbae2ef,
+  oceanRim: 0x5ca4be,
+  land: 0xf4efe6,
+  shoreStroke: 0x77b0c4,
+  parkFill: 0xcfe4c3,
+  parkStroke: 0x8bb47c,
+  roofHigh: 0xd9cbb8,
+  roofMid: 0xe3d8c9,
+  roofLow: 0xebe3d7,
+  roofStroke: 0xbcae98,
+  roadLocal: 0xdcd3c5,
+  roadAve: 0xd1c7b8,
+  roadArt: 0xc5b9a8,
+  roadDash: 0x8b7e6d,
+};
+
 const DARK_PALETTES: Record<CityId, Palette> = {
   'vespera-bay': VESPERA_DARK,
   'aurelia-crossing': AURELIA_DARK,
   'montclair-basin': MONTCLAIR_DARK,
+  'solara-peninsula': SOLARA_DARK,
 };
 
 const LIGHT_PALETTES: Record<CityId, Palette> = {
   'vespera-bay': VESPERA_LIGHT,
   'aurelia-crossing': AURELIA_LIGHT,
   'montclair-basin': MONTCLAIR_LIGHT,
+  'solara-peninsula': SOLARA_LIGHT,
 };
 
 interface RippleEffect {
@@ -1203,39 +1248,7 @@ export class WorldStage {
       g.stroke({ width: 3.6, color: pal.shoreStroke, alpha: 0.92 });
     }
 
-    // 6. Soft topographic terraces (fill-only, no harsh contour strokes)
-    for (const contour of def.elevationContours) {
-      g.beginPath();
-      g.poly(contour.flatMap((p) => [p.x, p.y]), true);
-      g.fill({ color: pal.contourFill, alpha: this.theme === 'dark' ? 0.28 : 0.24 });
-    }
-
     this.cartoLayer.addChild(g);
-
-    // 7. District terrain shading & core illumination (clipped strictly to island shorelines)
-    const tintG = new Graphics();
-    const tintMask = new Graphics();
-    for (const lp of def.landPolygons) {
-      if (lp.length < 3) continue;
-      tintMask.beginPath();
-      tintMask.moveTo(lp[0].x, lp[0].y);
-      for (let i = 1; i < lp.length; i++) tintMask.lineTo(lp[i].x, lp[i].y);
-      tintMask.closePath();
-      tintMask.fill(0xffffff);
-    }
-    for (const d of def.districts) {
-      const tint = pal.districtTints[d.kind] ?? pal.districtTints.residential;
-      tintG.beginPath();
-      tintG.poly(d.polygon.flatMap((p) => [p.x, p.y]), true);
-      tintG.fill({ color: tint.fill, alpha: tint.alpha });
-      if (d.kind === 'core' || d.kind === 'historic') {
-        tintG.beginPath();
-        tintG.circle(d.labelPos.x, d.labelPos.y + 40, 290);
-        tintG.fill({ color: pal.coreGlow, alpha: this.theme === 'dark' ? 0.045 : 0.03 });
-      }
-    }
-    tintG.mask = tintMask;
-    this.cartoLayer.addChild(tintMask, tintG);
     g = new Graphics();
 
     // 8. Organic parks, forests & canopies
@@ -1274,7 +1287,7 @@ export class WorldStage {
     }
 
     // 9. Lit architectural city blocks (taller stepped skyscrapers in core, sparse suburbs outside)
-    this.drawCityBlocks(g, def, rand, pal);
+    const builtBuildings = this.drawCityBlocks(g, def, rand, pal);
 
     // 9b. Custom International Gateway footprint (Airport / Cruise Port / Euro-Rail)
     this.drawGatewayFootprint(g, def, pal);
@@ -1508,8 +1521,8 @@ export class WorldStage {
       this.districtLabels.push({ text: label, pos, id: d.id });
     }
 
-    // Living ambient agents (right-hand-lane cars, blue residents, yellow tourists, harbor boats)
-    this.ambientSystem.reset(def, cityId.length * 1973 + 9001);
+    // Living ambient agents (uniform 1.9px people with home/work/airport/car/indoors lifecycle + harbor boats)
+    this.ambientSystem.reset(def, cityId.length * 1973 + 9001, builtBuildings);
 
     // Water glints across 3600x2600
     for (let i = 0; i < 75; i++) {
@@ -1543,8 +1556,9 @@ export class WorldStage {
     }
   }
 
-  private drawCityBlocks(g: Graphics, def: CityDef, rand: () => number, pal: Palette): void {
+  private drawCityBlocks(g: Graphics, def: CityDef, rand: () => number, pal: Palette): BuildingLot[] {
     const placed: Vec2[] = [];
+    const buildings: BuildingLot[] = [];
     const drawLot = (
       cx: number,
       cy: number,
@@ -1591,22 +1605,6 @@ export class WorldStage {
           cx - ux * iw + nx * ih, cy - uy * iw + ny * ih,
         ]);
         g.fill({ color: pal.roofStroke, alpha: 0.56 });
-      }
-
-      if (this.theme === 'dark' && rand() < heightBoost * 0.72) {
-        const litColor = rand() < 0.62 ? pal.windowWarm : pal.windowCool;
-        const wx = cx - ux * (hw * 0.42) - nx * (hh * 0.35);
-        const wy = cy - uy * (hw * 0.42) - ny * (hh * 0.35);
-        g.beginPath();
-        g.circle(wx, wy, 2.3);
-        g.fill({ color: litColor, alpha: 0.72 + rand() * 0.25 });
-        if (heightBoost > 0.68 && rand() < 0.62) {
-          const wx2 = cx + ux * (hw * 0.42) + nx * (hh * 0.32);
-          const wy2 = cy + uy * (hw * 0.42) + ny * (hh * 0.32);
-          g.beginPath();
-          g.circle(wx2, wy2, 2.1);
-          g.fill({ color: litColor, alpha: 0.58 });
-        }
       }
     };
 
@@ -1655,6 +1653,12 @@ export class WorldStage {
             if (hitRoad) continue;
             placed.push(pt);
             drawLot(cx, cy, ux, uy, w, h, d?.baseHeight ?? 0.36);
+            buildings.push({
+              pos: { x: cx, y: cy },
+              curbPos: { x: bx + nx * side * 11, y: by + ny * side * 11 },
+              districtKind: d?.kind ?? 'residential',
+              isCarFree: d?.modeRestriction === 'car-free',
+            });
           }
         }
       }
@@ -1683,8 +1687,15 @@ export class WorldStage {
         if (hitRoad) continue;
         placed.push(pt);
         drawLot(pt.x, pt.y, 1, 0, 18 + rand() * 16, 16 + rand() * 14, d?.baseHeight ?? 0.32);
+        buildings.push({
+          pos: { x: pt.x, y: pt.y },
+          curbPos: { x: pt.x, y: pt.y },
+          districtKind: d?.kind ?? 'residential',
+          isCarFree: d?.modeRestriction === 'car-free',
+        });
       }
     }
+    return buildings;
   }
 
   public render(state: GameState, dtSec: number): void {
@@ -1819,7 +1830,11 @@ export class WorldStage {
           ? ' · NO BUS'
           : d.modeRestriction === 'alpine-steep'
             ? ' · NO TRAM'
-            : '';
+            : d.modeRestriction === 'no-metro'
+              ? ' · NO METRO'
+              : d.modeRestriction === 'no-elevated'
+                ? ' · NO ELEV'
+                : '';
       let badge = this.districtLockBadges.get(d.id);
       if (!badge) {
         badge = new Text({
@@ -2786,7 +2801,7 @@ export class WorldStage {
       const x = cp.start.x + (cp.end.x - cp.start.x) * t;
       const y = cp.start.y + (cp.end.y - cp.start.y) * t;
       g.beginPath();
-      g.circle(x, y, 4.2 * (1 - t * 0.4));
+      g.circle(x, y, PERSON_DOT_RADIUS);
       g.fill({ color: cp.color, alpha: 0.9 * (1 - t) });
     }
   }

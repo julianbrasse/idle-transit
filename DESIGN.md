@@ -257,3 +257,17 @@ Based on first hands-on playtesting, v2 adds and upgrades:
 
 
 
+
+---
+
+## 17. v11.0.0 Solara Peninsula, Living Commuters, Mode Switching, Offline Vault Cap & Notifications
+
+- **4th City — *Solara Peninsula* (`solara-peninsula`):** Volcanic headland & reef archipelago with 7 districts (2 starter + 5 unlockable), 6 landmarks (`>= 98px` clear of roads), car-free *Lighthouse Cay* (local lanes only), `no-elevated` *Suncrest Mesa*, and *Solara Intl Airport*.
+- **Uniform District Backgrounds & Car-Free Roads:** Removed per-district `districtTints` and `elevationContours` fills so every island displays one cohesive land color. Downgraded all roads inside `car-free` districts (`Harbor Island`, `Rialto Isle`, `Chapel Islet`, `Lighthouse Cay`) to `tier: 'local'`, and filtered them out of `AmbientAgentSystem`'s `carAdj` graph so zero cars ever drive in car-free zones.
+- **Sensible City-Specific Restrictions (Max 2/city):** Added `no-metro` (soft silt on *East Docks* & *Glassworks Isle*) and `no-elevated` (height limit on *Suncrest Mesa*), keeping `car-free` (no Bus) and `alpine-steep` (*Glacier Islet*, no Tram).
+- **Uniform `1.9px` Living Commuters (`ambientAgents.ts`):** Removed oversized `2.3px`/`2.1px` building window circle dots and unified every resident, tourist, indoors occupant, and boarding particle to `PERSON_DOT_RADIUS = 1.9`. Implemented a full `indoors → to-curb → walking/driving → to-building → indoors` lifecycle driven by rush hour, workplaces, homes, airport/Gateway, landmarks, and stations.
+- **Line Mode Conversion (`changeLineMode`):** Convert any line between unlocked modes inside `LineDetailsPanel` with full validation (tech unlock, dock compatibility, district restrictions, variant stop cap, automatic surface road snapping, waypoint/lane reset).
+- **Offline Vault Cap Research (`offline-cap`):** New Research node expanding offline earnings cap from `2h → 6h → 12h → 24h → Unlimited`.
+- **Opt-In Local Notifications (`@capacitor/local-notifications`):** Toggleable in **Settings & HQ** to schedule offline-earnings-ready and next 08:00 AM Daily Contracts reminders when backgrounded.
+- **Streamlined Editor & Inspector:** Removed the 4 redundant `Add Stop`/`Move`/`Route`/`Bend` tool cards from `NetworkEditorTray` (all direct map gestures work simultaneously alongside `Snap: Road / Free`) and removed the duplicate Line Details button from `StationInspector`.
+- **Save Schema v11:** `idle-transit.save.v11` migrates `v1–v10` saves cleanly, backfilling `solara-peninsula`, `offline-cap: 0`, and `notificationsEnabled: false`.

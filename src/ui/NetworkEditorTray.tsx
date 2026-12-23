@@ -10,18 +10,14 @@ import type {
 import {
   IconCheck,
   IconClose,
-  IconLines,
   IconLock,
   IconLoop,
   IconMagnet,
-  IconMove,
   IconPlus,
   IconReset,
   IconSliders,
-  IconStation,
   ModeIcon,
 } from './Icons';
-import type { EditorToolMode } from './CommandConsole';
 import { Button, ColorSwatchPicker, IconButton } from './kit';
 
 interface NetworkEditorTrayProps {
@@ -29,9 +25,7 @@ interface NetworkEditorTrayProps {
   city: CityState;
   draft: NetworkDraft;
   evaluation: NetworkDraftEvaluation;
-  editorTool: EditorToolMode;
   snapToRoad: boolean;
-  onChangeEditorTool: (tool: EditorToolMode) => void;
   onToggleSnapToRoad: () => void;
   onSelectTargetLine: (targetId: string | 'new') => void;
   onChangeMode: (mode: TransitMode) => void;
@@ -47,21 +41,12 @@ interface NetworkEditorTrayProps {
   onClose: () => void;
 }
 
-const TOOL_HINT: Record<EditorToolMode, string> = {
-  add: 'Tap solid land to place a new draft stop and append it to the route.',
-  move: 'Drag any station or draft pin to relocate it (Hub & Gateway are fixed).',
-  route: 'Tap existing stations to toggle them on or off the active line.',
-  bend: 'Drag midpoint bend handles between stops to route along preferred streets.',
-};
-
 export function NetworkEditorTray({
   company,
   city,
   draft,
   evaluation,
-  editorTool,
   snapToRoad,
-  onChangeEditorTool,
   onToggleSnapToRoad,
   onSelectTargetLine,
   onChangeMode,
@@ -152,50 +137,11 @@ export function NetworkEditorTray({
         </div>
       </div>
 
-      {/* Row 1b: Explicit Editor Tool Mode chips + Road Snap toggle */}
-      <div className="editor-tool-row" role="toolbar" aria-label="Editor tools">
-        <div className="editor-tool-chips">
-          <button
-            id="editor-tool-add"
-            type="button"
-            className={`editor-tool-chip ${editorTool === 'add' ? 'active' : ''}`}
-            onClick={() => onChangeEditorTool('add')}
-            aria-pressed={editorTool === 'add'}
-          >
-            <IconStation size={13} />
-            <span>Add Stop</span>
-          </button>
-          <button
-            id="editor-tool-move"
-            type="button"
-            className={`editor-tool-chip ${editorTool === 'move' ? 'active' : ''}`}
-            onClick={() => onChangeEditorTool('move')}
-            aria-pressed={editorTool === 'move'}
-          >
-            <IconMove size={13} />
-            <span>Move</span>
-          </button>
-          <button
-            id="editor-tool-route"
-            type="button"
-            className={`editor-tool-chip ${editorTool === 'route' ? 'active' : ''}`}
-            onClick={() => onChangeEditorTool('route')}
-            aria-pressed={editorTool === 'route'}
-          >
-            <IconLines size={13} />
-            <span>Route</span>
-          </button>
-          <button
-            id="editor-tool-bend"
-            type="button"
-            className={`editor-tool-chip ${editorTool === 'bend' ? 'active' : ''}`}
-            onClick={() => onChangeEditorTool('bend')}
-            aria-pressed={editorTool === 'bend'}
-          >
-            <IconSliders size={13} />
-            <span>Bend</span>
-          </button>
-        </div>
+      {/* Row 1b: Direct-manipulation hint + Road Snap toggle */}
+      <div className="editor-tool-row" role="toolbar" aria-label="Editor snapping">
+        <span style={{ fontSize: 11, color: 'var(--text-secondary)', flex: 1, minWidth: 0 }}>
+          Tap land: add · Drag stop: move · Tap stop: toggle · Drag dot: bend
+        </span>
 
         <button
           id="editor-snap-toggle"
@@ -203,7 +149,7 @@ export function NetworkEditorTray({
           className={`editor-snap-btn ${snapToRoad ? 'active' : ''}`}
           onClick={onToggleSnapToRoad}
           aria-pressed={snapToRoad}
-          title={snapToRoad ? 'Road Snap ON: stations align to roadside curb (16px offset)' : 'Free Placement: place anywhere on solid land'}
+          title={snapToRoad ? 'Road Snap ON: stations align to road centerline' : 'Free Placement: place anywhere on solid land'}
         >
           <IconMagnet size={13} />
           <span>Snap: {snapToRoad ? 'Road' : 'Free'}</span>
@@ -284,7 +230,7 @@ export function NetworkEditorTray({
 
       {/* Row 4: Concise 1-line guide + live status */}
       <div className={`editor-status-line ${!evaluation.valid && evaluation.reason ? 'warn' : ''}`}>
-        {evaluation.reason ? evaluation.reason : TOOL_HINT[editorTool]}
+        {evaluation.reason ? evaluation.reason : 'Live preview updates automatically as you edit.'}
       </div>
 
       {/* Row 5: Action buttons + reactive Build/Apply CTA */}

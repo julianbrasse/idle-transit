@@ -9,7 +9,7 @@ export type BottleneckStage = 'concourse' | 'fleet' | 'hub';
 
 export type AlertLevel = 'nominal' | 'congested' | 'critical' | 'crisis';
 
-export type CityId = 'vespera-bay' | 'aurelia-crossing' | 'montclair-basin';
+export type CityId = 'vespera-bay' | 'aurelia-crossing' | 'montclair-basin' | 'solara-peninsula';
 
 export type EmblemId = 'compass' | 'tram' | 'anchor' | 'crown' | 'flame' | 'navigation';
 
@@ -27,6 +27,7 @@ export type MasterplanUpgradeId =
   | 'dedicated-lanes'
   | 'dispatch-overdrive'
   | 'night-shift'
+  | 'offline-cap'
   | 'civic-charter'
   | 'drone-radar'
   | 'tourism-promo'
@@ -188,7 +189,7 @@ export interface DistrictDef {
   labelPos: Vec2;
   starterUnlocked?: boolean;
   unlockCost: number;
-  modeRestriction?: 'car-free' | 'alpine-steep';
+  modeRestriction?: 'car-free' | 'alpine-steep' | 'no-metro' | 'no-elevated';
 }
 
 export interface ParkDef {
@@ -492,6 +493,7 @@ export interface CompanyState {
   variantRanks: Record<string, number>;
   theme: ThemeMode;
   muted: boolean;
+  notificationsEnabled?: boolean;
   corporateGrantSentCount: number;
   onboardingStep: number;
   prestigeCount: number;
@@ -501,7 +503,7 @@ export interface CompanyState {
 }
 
 export interface GameState {
-  schemaVersion: 10;
+  schemaVersion: 11;
   company: CompanyState | null;
   activeCityId: CityId;
   cities: Record<CityId, CityState>;
@@ -513,6 +515,8 @@ export interface GameState {
 
 export interface OfflineReport {
   elapsedSec: number;
+  capSec: number | null;
+  wasCapped: boolean;
   cityEarnings: Array<{
     cityId: CityId;
     cityName: string;

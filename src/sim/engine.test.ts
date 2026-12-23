@@ -8,6 +8,7 @@ import {
   MODE_META,
   MODE_ORDER,
   MODE_TECH_UNLOCK,
+  OFFLINE_CAP_TIERS_SEC,
   OVERDRAFT_FLOOR,
   TRANSIT_COLORS,
   VEHICLE_COST_SCALE,
@@ -22,6 +23,7 @@ import {
   applyNetworkDraft,
   assignDispatcher,
   buyMasterplanUpgrade,
+  changeLineMode,
   claimAllContracts,
   claimContract,
   claimDailySweepBonus,
@@ -33,12 +35,14 @@ import {
   emergencyRelief,
   evaluateNetworkDraft,
   getAchievementFareMultiplier,
+  getLineModeChangeCost,
   getLineTicketFare,
   getLineTrafficSpeedMult,
   getLineVehicleCap,
   getMaxLineLaneLevel,
   getMaxSurgeBoostPct,
   getModeFareElasticity,
+  getOfflineCapSeconds,
   getStationInterchangeMult,
   getVariantEffectiveStats,
   getVehicleDeployCost,
@@ -88,8 +92,9 @@ import {
 } from './placement';
 import { parseGameState, serializeGameState } from './storage';
 
-describe('Idle Transit v10 simulation core', () => {
-  it('verifies all 3 edge-to-edge island cities at 3600x2600 with 7 larger districts (2 starter & 5 locked) and clean water', () => {
+describe('Idle Transit v11 simulation core', () => {
+  it('verifies all 4 edge-to-edge island cities at 3600x2600 with 7 larger districts (2 starter & 5 locked) and clean water', () => {
+    expect(CITY_LIST.length).toBe(4);
     expect(MODE_META.cable.label).toBe('Cable Car');
     expect(MODE_META.elevated.label).toBe('Elevated Rail');
     for (const def of CITY_LIST) {
@@ -446,12 +451,24 @@ describe('Idle Transit v10 simulation core', () => {
     expect(upgradeVariant(state, 'volvo-7900e').ok).toBe(true);
     expect(getVariantEffectiveStats(volvo, state.company).capacity).toBeGreaterThan(preStats.capacity);
 
-    // Roundtrip v10
+    // Roundtrip v11
     const restored = parseGameState(serializeGameState(state));
-    expect(restored?.schemaVersion).toBe(10);
+    expect(restored?.schemaVersion).toBe(11);
     expect(restored?.cities['vespera-bay'].lines[0].variantId).toBe('volvo-7900e');
 
-    // Legacy v9 -> v10 migration clamps lanes <= 3, backfills prestigeCount & achievementTiers & Daily Contracts
+    // Legacy v10 -> v11 migration backfills solara-peninsula & notificationsEnabled
+    const legacyV10 = JSON.parse(serializeGameState(state));
+    legacyV10.schemaVersion = 10;
+    delete legacyV10.cities['solara-peninsula'];
+    delete legacyV10.company.notificationsEnabled;
+    delete legacyV10.company.masterplanRanks['offline-cap'];
+    const migratedV10 = parseGameState(JSON.stringify(legacyV10));
+    expect(migratedV10?.schemaVersion).toBe(11);
+    expect(migratedV10?.cities['solara-peninsula']).toBeDefined();
+    expect(migratedV10?.company?.masterplanRanks['offline-cap']).toBe(0);
+    expect(migratedV10?.company?.notificationsEnabled).toBe(false);
+
+    // Legacy v9 -> v11 migration clamps lanes <= 3, backfills prestigeCount & achievementTiers & Daily Contracts
     const legacyV9 = JSON.parse(serializeGameState(state));
     legacyV9.schemaVersion = 9;
     delete legacyV9.company.prestigeCount;
@@ -460,31 +477,31 @@ describe('Idle Transit v10 simulation core', () => {
     legacyV9.cities['vespera-bay'].lines[0].upgrades.lanes = 4;
     legacyV9.cities['vespera-bay'].contracts = [];
     const migratedV9 = parseGameState(JSON.stringify(legacyV9));
-    expect(migratedV9?.schemaVersion).toBe(10);
+    expect(migratedV9?.schemaVersion).toBe(11);
     expect(migratedV9?.company?.prestigeCount).toBe(2);
     expect(migratedV9?.company?.achievementTiers).toEqual({});
     expect(migratedV9?.cities['vespera-bay'].lines[0].upgrades.lanes).toBe(3);
     expect(migratedV9?.cities['vespera-bay'].contracts.length).toBe(4);
 
-    // Legacy v8 -> v10 migration keeps locked gateway locked and remaps valid 7-district IDs
+    // Legacy v8 -> v11 migration keeps locked gateway locked and remaps valid 7-district IDs
     const legacyV8 = JSON.parse(serializeGameState(state));
     legacyV8.schemaVersion = 8;
     legacyV8.cities['vespera-bay'].gatewayLevel = 0;
     legacyV8.cities['vespera-bay'].unlockedDistrictIds = ['vb-core', 'obsolete-old-id'];
     const migratedV8 = parseGameState(JSON.stringify(legacyV8));
-    expect(migratedV8?.schemaVersion).toBe(10);
+    expect(migratedV8?.schemaVersion).toBe(11);
     expect(migratedV8?.cities['vespera-bay'].unlockedDistrictIds).toContain('vb-core');
     expect(migratedV8?.cities['vespera-bay'].unlockedDistrictIds).not.toContain('obsolete-old-id');
     expect(migratedV8?.cities['vespera-bay'].unlockedDistrictIds).not.toContain('vb-airport');
 
-    // Legacy v7 -> v10 migration
+    // Legacy v7 -> v11 migration
     const legacyV7 = JSON.parse(serializeGameState(state));
     legacyV7.schemaVersion = 7;
     delete legacyV7.company.unlockedTechModes;
     delete legacyV7.cities['vespera-bay'].unlockedDistrictIds;
     delete legacyV7.cities['vespera-bay'].modeFarePrices;
     const migrated = parseGameState(JSON.stringify(legacyV7));
-    expect(migrated?.schemaVersion).toBe(10);
+    expect(migrated?.schemaVersion).toBe(11);
     expect(migrated?.company?.unlockedTechModes).toContain('bus');
     expect(migrated?.cities['vespera-bay'].unlockedDistrictIds.length).toBeGreaterThanOrEqual(2);
     expect(migrated?.cities['vespera-bay'].modeFarePrices.bus).toBeGreaterThan(0);
@@ -675,8 +692,8 @@ describe('Idle Transit v10 simulation core', () => {
     expect(city.cash).toBe(500);
   });
 
-  it('enforces v10 landmark clearances (>=85px), terrain bans, roadside curb snapping, Daily Contracts + Sweep Bonus, 5-tier Achievements, and renameCompany', () => {
-    // 1. Every landmark in all 3 cities sits on solid land and >= 85px from every road segment
+  it('enforces v11 landmark clearances (>=85px), 4 terrain bans, car-free local roads, roadside snapping, Daily Contracts, 5-tier Achievements, renameCompany, offline cap & mode conversion', () => {
+    // 1. Every landmark in all 4 cities sits on solid land and >= 85px from every road segment
     for (const def of CITY_LIST) {
       for (const lm of def.landmarks) {
         expect(findLandPolygonIndex(def, lm.pos)).not.toBe(-1);
@@ -689,16 +706,40 @@ describe('Idle Transit v10 simulation core', () => {
         }
         expect(minRoadDist).toBeGreaterThanOrEqual(85);
       }
+
+      // Zero big roads (avenue/arterial/highway) inside any car-free district
+      for (const d of def.districts.filter((x) => x.modeRestriction === 'car-free')) {
+        const xs = d.polygon.map((p) => p.x);
+        const ys = d.polygon.map((p) => p.y);
+        const minX = Math.min(...xs);
+        const maxX = Math.max(...xs);
+        const minY = Math.min(...ys);
+        const maxY = Math.max(...ys);
+        const inPoly = (px: number, py: number) => px >= minX && px <= maxX && py >= minY && py <= maxY;
+        for (const r of def.roads) {
+          if (r.tier === 'local') continue;
+          const hasBigPt = r.points.some((p) => inPoly(p.x, p.y));
+          expect(hasBigPt).toBe(false);
+        }
+      }
     }
 
-    // 2. Terrain mode restrictions: Car-Free blocks Bus; Steep Alpine blocks Tram
+    // 2. All 4 terrain mode restrictions
     const vb = getCityDef('vespera-bay');
+    const mc = getCityDef('montclair-basin');
+    const sp = getCityDef('solara-peninsula');
     const carFree = vb.districts.find((d) => d.id === 'vb-harborisle')!;
-    const steep = vb.districts.find((d) => d.id === 'vb-westbotanic')!;
+    const noMetro = vb.districts.find((d) => d.id === 'vb-docks')!;
+    const steep = mc.districts.find((d) => d.id === 'mc-glacier')!;
+    const noElevated = sp.districts.find((d) => d.id === 'sp-mesa')!;
     expect(checkDistrictModeRestriction(carFree, 'bus')).toBeTruthy();
     expect(checkDistrictModeRestriction(carFree, 'tram')).toBeNull();
+    expect(checkDistrictModeRestriction(noMetro, 'metro')).toBeTruthy();
+    expect(checkDistrictModeRestriction(noMetro, 'bus')).toBeNull();
     expect(checkDistrictModeRestriction(steep, 'tram')).toBeTruthy();
-    expect(checkDistrictModeRestriction(steep, 'bus')).toBeNull();
+    expect(checkDistrictModeRestriction(steep, 'cable')).toBeNull();
+    expect(checkDistrictModeRestriction(noElevated, 'elevated')).toBeTruthy();
+    expect(checkDistrictModeRestriction(noElevated, 'metro')).toBeNull();
 
     // 3. Road centerline snap (0px offset) & persistence
     const snap = snapStationToRoadside(vb, { x: 1120, y: 460 }, 110);
@@ -708,7 +749,7 @@ describe('Idle Transit v10 simulation core', () => {
 
     const state = createNewGame(
       {
-        companyName: 'V10 Transit',
+        companyName: 'V11 Transit',
         emblem: 'compass',
         liveryColor: TRANSIT_COLORS[0].hex,
         startingCityId: 'vespera-bay',
@@ -723,7 +764,41 @@ describe('Idle Transit v10 simulation core', () => {
     expect(placed.ok).toBe(true);
     expect(city.stations.find((s) => s.id === placed.stationId!)!.roadSnapPos).toBeDefined();
 
-    // 4. Daily Contracts: 4/day (easy/standard/hard/major), no infinite respawn, Daily Sweep Bonus
+    // 4. Offline Vault Cap upgrades (2h -> 6h -> 12h -> 24h -> Unlimited)
+    expect(getOfflineCapSeconds(state.company)).toBe(OFFLINE_CAP_TIERS_SEC[0]);
+    const cappedRep = simulateOffline(state, 5 * 3600, 2_001_000);
+    expect(cappedRep?.wasCapped).toBe(true);
+    expect(cappedRep?.capSec).toBe(2 * 3600);
+    state.company!.blueprints = 20;
+    expect(buyMasterplanUpgrade(state, 'platform-cap').ok).toBe(true);
+    expect(buyMasterplanUpgrade(state, 'offline-cap').ok).toBe(true);
+    expect(getOfflineCapSeconds(state.company)).toBe(6 * 3600);
+    expect(buyMasterplanUpgrade(state, 'offline-cap').ok).toBe(true);
+    expect(buyMasterplanUpgrade(state, 'offline-cap').ok).toBe(true);
+    expect(buyMasterplanUpgrade(state, 'offline-cap').ok).toBe(true);
+    expect(getOfflineCapSeconds(state.company)).toBeNull();
+    const unlimitedRep = simulateOffline(state, 30 * 3600, 2_001_000);
+    expect(unlimitedRep?.wasCapped).toBe(false);
+    expect(unlimitedRep?.capSec).toBeNull();
+
+    // 5. Line mode conversion (changeLineMode)
+    const b1 = city.lines[0];
+    city.cash = 50000;
+    expect(changeLineMode(state, b1.id, 'tram').ok).toBe(false); // locked in Research
+    expect(unlockTechMode(state, 'tram').ok).toBe(true);
+    expect(unlockTechMode(state, 'metro').ok).toBe(true);
+    expect(getLineModeChangeCost(b1, 'tram')).toBeGreaterThan(0);
+    expect(changeLineMode(state, b1.id, 'tram').ok).toBe(true);
+    expect(b1.mode).toBe('tram');
+    b1.upgrades.lanes = 2;
+    b1.segmentWaypoints = { '0': { x: 1200, y: 800 } };
+    expect(changeLineMode(state, b1.id, 'metro').ok).toBe(true);
+    expect(b1.mode).toBe('metro');
+    expect(b1.upgrades.lanes).toBe(0);
+    expect(Object.keys(b1.segmentWaypoints).length).toBe(0);
+    expect(changeLineMode(state, b1.id, 'ferry').ok).toBe(false); // non-dock stops
+
+    // 6. Daily Contracts: 4/day (easy/standard/hard/major), no infinite respawn, Daily Sweep Bonus
     expect(city.contracts.length).toBe(4);
     expect(city.contracts.map((c) => c.tier)).toEqual(['easy', 'standard', 'hard', 'major']);
     expect(claimDailySweepBonus(state, 2_001_000).ok).toBe(false);
@@ -741,19 +816,21 @@ describe('Idle Transit v10 simulation core', () => {
     expect(state.company!.blueprints).toBe(preBp + DAILY_SWEEP_BONUS.bp);
     expect(claimDailySweepBonus(state, 2_001_000).ok).toBe(false); // One sweep per day
 
-    // 5. 5-tier Achievements (I–V) scale fare multiplier
+    // 7. 5-tier Achievements (I–V) scale fare multiplier
+    state.company!.achievementTiers = {};
+    city.lifetimeRiders = 0;
     const baseAchMult = getAchievementFareMultiplier(state.company);
     city.lifetimeRiders = 20000; // Crosses passenger-empire Tier I (2500) & II (15000)
     tickSimulation(state, 0.25, 2_002_000);
     expect(state.company!.achievementTiers['passenger-empire']).toBe(2);
     expect(getAchievementFareMultiplier(state.company)).toBeGreaterThan(baseAchMult);
 
-    // 6. renameCompany trims, caps at 28 chars, rejects blank
+    // 8. renameCompany trims, caps at 28 chars, rejects blank
     expect(renameCompany(state, '   ').ok).toBe(false);
     expect(renameCompany(state, '  Horizon Metro Express Auth Extra Long Name ').ok).toBe(true);
     expect(state.company!.name).toBe('Horizon Metro Express Auth E');
 
-    // 7. triggerCompanyPrestige requires all 3 gateways + cumulative riders/cash
+    // 9. triggerCompanyPrestige requires 3+ gateways + cumulative riders/cash
     expect(triggerCompanyPrestige(state, 2_003_000).ok).toBe(false);
   });
 });

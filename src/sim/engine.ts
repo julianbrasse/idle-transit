@@ -29,6 +29,7 @@ import {
   MODE_TECH_UNLOCK,
   MODE_UNLOCK_COST,
   NEW_LINE_COST,
+  OFFLINE_CAP_TIERS_SEC,
   OVERDRAFT_FLOOR,
   RELOCATION_COST,
   UPGRADE_COSTS,
@@ -1005,6 +1006,7 @@ export function createNewGame(config: FoundingConfig, nowMs: number = Date.now()
     variantRanks: {},
     theme: 'dark',
     muted: false,
+    notificationsEnabled: false,
     corporateGrantSentCount: 0,
     onboardingStep: 0,
     prestigeCount: 0,
@@ -1026,7 +1028,7 @@ export function createNewGame(config: FoundingConfig, nowMs: number = Date.now()
   }
 
   const state: GameState = {
-    schemaVersion: 10,
+    schemaVersion: 11,
     company,
     activeCityId: config.startingCityId,
     cities,
@@ -2049,16 +2051,129 @@ export function tickSimulation(
   return events;
 }
 
+export function getOfflineCapSeconds(company: CompanyState | null): number | null {
+  const rank = Math.max(0, Math.min(OFFLINE_CAP_TIERS_SEC.length - 1, company?.masterplanRanks?.['offline-cap'] ?? 0));
+  return OFFLINE_CAP_TIERS_SEC[rank];
+}
+
+export function getLineModeChangeCost(line: TransitLineState, targetMode: TransitMode): number {
+  if (targetMode === line.mode) return 0;
+  const curCost = MODE_BASE_LINE_COST[line.mode];
+  const nextCost = MODE_BASE_LINE_COST[targetMode];
+  if (nextCost <= curCost) return 0;
+  return roundNiceCost(nextCost * 0.5);
+}
+
+export function changeLineMode(
+  state: GameState,
+  lineId: string,
+  targetMode: TransitMode
+): { ok: boolean; reason?: string; cost: number; events: SimEvent[] } {
+  const company = state.company;
+  const city = state.cities[state.activeCityId];
+  const def = getCityDef(state.activeCityId);
+  const line = city.lines.find((l) => l.id === lineId);
+  if (!company || !line) return { ok: false, reason: 'Line not found', cost: 0, events: [] };
+  if (targetMode === line.mode) return { ok: false, reason: 'Already using this mode', cost: 0, events: [] };
+  if (!(company.unlockedTechModes ?? ['bus']).includes(targetMode)) {
+    return { ok: false, reason: `Unlock ${MODE_META[targetMode].label} in Research first`, cost: 0, events: [] };
+  }
+
+  const stops = line.stopIds
+    .map((id) => city.stations.find((s) => s.id === id))
+    .filter((s): s is StationState => Boolean(s));
+
+  if (targetMode === 'ferry') {
+    const nonDock = stops.find((s) => !s.isDock && !s.isHub);
+    if (nonDock || stops.some((s) => s.isHub)) {
+      return { ok: false, reason: 'Ferry lines require waterfront dock stops only (no Hub/land stops)', cost: 0, events: [] };
+    }
+  } else if (line.mode === 'ferry') {
+    if (stops.some((s) => s.isDock)) {
+      return { ok: false, reason: 'Cannot convert waterfront ferry docks to a land transit line', cost: 0, events: [] };
+    }
+  }
+
+  for (const st of stops) {
+    if (st.isHub || st.isInternationalGateway) continue;
+    const d = findDistrictAt(def, st.pos);
+    const banned = checkDistrictModeRestriction(d, targetMode);
+    if (banned) return { ok: false, reason: banned, cost: 0, events: [] };
+  }
+
+  const nonHubStops = stops.filter((s) => !s.isHub).length;
+  const unlockedSet = new Set(company.unlockedVariantIds ?? getStarterUnlockedVariantIds());
+  const candidates = getVariantsForMode(targetMode).filter(
+    (v) => (v.starterUnlocked || unlockedSet.has(v.id)) && v.maxStops >= nonHubStops
+  );
+  if (candidates.length === 0) {
+    return {
+      ok: false,
+      reason: `No unlocked ${MODE_META[targetMode].shortLabel} model supports ${nonHubStops} stops`,
+      cost: 0,
+      events: [],
+    };
+  }
+  const newVariant = candidates.sort((a, b) => b.capacity - a.capacity)[0];
+  const cost = getLineModeChangeCost(line, targetMode);
+  if (city.cash < cost) {
+    return { ok: false, reason: `Need ${formatMoney(cost)} to convert ${line.code}`, cost, events: [] };
+  }
+
+  city.cash -= cost;
+  line.mode = targetMode;
+  line.variantId = newVariant.id;
+  line.segmentWaypoints = {};
+  if (!MODE_META[targetMode].isSurfaceRoad) {
+    line.upgrades.lanes = 0;
+  } else {
+    for (const st of stops) {
+      if (st.isHub || st.isInternationalGateway || st.isDock) continue;
+      const snap = snapStationToRoadside(def, st.pos, 110);
+      if (snap.snapped && snap.roadSnapPos) {
+        st.pos = snap.pos;
+        st.roadSnapPos = snap.roadSnapPos;
+      }
+    }
+  }
+
+  for (const v of city.vehicles) {
+    if (v.lineId !== line.id) continue;
+    v.mode = targetMode;
+    v.variantId = newVariant.id;
+    v.passengers = Math.min(v.passengers, newVariant.capacity);
+    v.segmentProgress = Math.max(0, Math.min(0.95, v.segmentProgress));
+    v.dwellTimer = 0;
+  }
+
+  rebuildAllLines(def, city);
+  recomputeCityTelemetry(city, company);
+  return {
+    ok: true,
+    cost,
+    events: [
+      {
+        kind: 'upgrade',
+        message: `${line.code} converted to ${MODE_META[targetMode].label} (${newVariant.name})`,
+      },
+    ],
+  };
+}
+
 export function simulateOffline(
   state: GameState,
   elapsedSeconds: number,
   nowMs: number = Date.now()
 ): OfflineReport | null {
   if (!state.company || elapsedSeconds < 45) return null;
-  const capped = Math.min(12 * 3600, elapsedSeconds);
+  const capSec = getOfflineCapSeconds(state.company);
+  const capped = capSec === null ? elapsedSeconds : Math.min(capSec, elapsedSeconds);
+  const wasCapped = capSec !== null && elapsedSeconds > capSec;
   const offlineMult = getMasterplanBonus(state.company, 'night-shift', 0.15);
   const report: OfflineReport = {
     elapsedSec: capped,
+    capSec,
+    wasCapped,
     cityEarnings: [],
     totalCashEarned: 0,
     totalRidersServed: 0,

@@ -42,6 +42,7 @@ interface LinesModalProps {
   onSetLineColor: (lineId: string, hex: string) => void;
   onReorderStop: (lineId: string, fromIdx: number, toIdx: number) => void;
   onRemoveStop: (lineId: string, stationId: string) => void;
+  onChangeLineMode: (lineId: string, mode: TransitMode) => void;
   onOpenResearch: () => void;
   onOpenFares: () => void;
 }
@@ -67,6 +68,7 @@ export function LinesModal({
   onSetLineColor,
   onReorderStop,
   onRemoveStop,
+  onChangeLineMode,
   onOpenResearch,
   onOpenFares,
 }: LinesModalProps) {
@@ -261,6 +263,7 @@ export function LinesModal({
                 onSetLineColor={onSetLineColor}
                 onReorderStop={onReorderStop}
                 onRemoveStop={onRemoveStop}
+                onChangeLineMode={onChangeLineMode}
                 onOpenFares={onOpenFares}
               />
             )}

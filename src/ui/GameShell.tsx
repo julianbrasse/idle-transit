@@ -4,6 +4,11 @@ import { WorldStage } from '../render/WorldStage';
 import { DISPATCHERS, TRANSIT_COLORS, getVariantById } from '../sim/catalog';
 import { getCityDef } from '../sim/cities';
 import {
+  cancelPendingNotifications,
+  requestNotificationPermission,
+  scheduleBackgroundNotifications,
+} from '../platform/notifications';
+import {
   addStationToLine,
   advanceOnboarding,
   applyNetworkDraft,
@@ -11,6 +16,7 @@ import {
   boostStationPlatform,
   buyMasterplanUpgrade,
   buyVehicle,
+  changeLineMode,
   claimAllContracts,
   claimContract,
   claimDailySweepBonus,
@@ -71,7 +77,7 @@ import type {
 } from '../sim/types';
 import { CitiesModal } from './CitiesModal';
 import { CityStatsModal } from './CityStatsModal';
-import { CommandConsole, type EditorToolMode } from './CommandConsole';
+import { CommandConsole } from './CommandConsole';
 import { CompanyModal } from './CompanyModal';
 import { ContractsModal } from './ContractsModal';
 import { DispatchersModal } from './DispatchersModal';
@@ -134,7 +140,6 @@ export function GameShell({
   const [selectedStationId, setSelectedStationId] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
   const [networkDraft, setNetworkDraft] = useState<NetworkDraft | null>(null);
-  const [editorTool, setEditorTool] = useState<EditorToolMode>('add');
   const [snapToRoad, setSnapToRoad] = useState(true);
   const [showMiniMap, setShowMiniMap] = useState(false);
   const [showHeatmap, setShowHeatmap] = useState(false);
@@ -142,11 +147,9 @@ export function GameShell({
 
   const pausedRef = useRef(false);
   const networkDraftRef = useRef<NetworkDraft | null>(null);
-  const editorToolRef = useRef<EditorToolMode>('add');
   const snapToRoadRef = useRef(true);
   const draftSeqRef = useRef(1);
   pausedRef.current = paused;
-  editorToolRef.current = editorTool;
   snapToRoadRef.current = snapToRoad;
   networkDraftRef.current = networkDraft;
 
@@ -470,7 +473,6 @@ export function GameShell({
         forceUiSync();
       },
       onDraftTapMap: (worldPos) => {
-        if (editorToolRef.current !== 'add') return;
         sfx.playClick();
         const tempId = `draft-${Date.now()}-${draftSeqRef.current++}`;
         const raw = { x: Math.round(worldPos.x), y: Math.round(worldPos.y) };
@@ -496,7 +498,6 @@ export function GameShell({
         if (!ref.startsWith('draft-')) {
           setSelectedStationId(ref);
         }
-        if (editorToolRef.current === 'move' || editorToolRef.current === 'bend') return;
         sfx.playClick();
         setNetworkDraft((prev) => {
           if (!prev) return prev;
@@ -525,7 +526,6 @@ export function GameShell({
         });
       },
       onDraftMoveStation: (ref, worldPos) => {
-        if (editorToolRef.current === 'bend') return;
         const raw = { x: Math.round(worldPos.x), y: Math.round(worldPos.y) };
         const cityDef = getCityDef(stateRef.current.activeCityId);
         setNetworkDraft((prev) => {
@@ -658,6 +658,11 @@ export function GameShell({
     const persistOnHide = () => {
       stateRef.current.lastSavedAtMs = Date.now();
       saveGameToStorage(stateRef.current);
+      if (document.visibilityState === 'hidden') {
+        void scheduleBackgroundNotifications(stateRef.current);
+      } else {
+        void cancelPendingNotifications();
+      }
     };
     window.addEventListener('pagehide', persistOnHide);
     document.addEventListener('visibilitychange', persistOnHide);
@@ -801,6 +806,45 @@ export function GameShell({
     company.muted = !company.muted;
     sfx.setMuted(company.muted);
     if (!company.muted) sfx.playClick();
+    saveGameToStorage(stateRef.current);
+    forceUiSync();
+  };
+
+  const handleToggleNotifications = () => {
+    sfx.playClick();
+    if (company.notificationsEnabled) {
+      company.notificationsEnabled = false;
+      void cancelPendingNotifications();
+      showToast('Notifications disabled');
+      saveGameToStorage(stateRef.current);
+      forceUiSync();
+      return;
+    }
+    void requestNotificationPermission().then((granted) => {
+      if (!stateRef.current.company) return;
+      if (granted) {
+        stateRef.current.company.notificationsEnabled = true;
+        showToast('Notifications enabled');
+      } else {
+        stateRef.current.company.notificationsEnabled = false;
+        showToast('Notification permission denied');
+      }
+      saveGameToStorage(stateRef.current);
+      forceUiSync();
+    });
+  };
+
+  const handleChangeLineMode = (lineId: string, mode: TransitMode) => {
+    const res = changeLineMode(stateRef.current, lineId, mode);
+    handleSimEvents(res.events);
+    if (res.ok) {
+      sfx.playLineUpgrade();
+      setNetworkDraft((prev) =>
+        prev && prev.targetLineId === lineId ? { ...prev, mode, segmentWaypoints: {} } : prev
+      );
+    } else if (res.reason) {
+      showToast(res.reason);
+    }
     saveGameToStorage(stateRef.current);
     forceUiSync();
   };
@@ -1172,7 +1216,6 @@ export function GameShell({
                 saveGameToStorage(stateRef.current);
                 forceUiSync();
               }}
-              onOpenLineDetails={handleOpenLineDetails}
               onDeployVehicleOnLine={(lineId, stId) => {
                 const res = buyVehicle(stateRef.current, lineId, stId);
                 handleSimEvents(res.events);
@@ -1210,9 +1253,7 @@ export function GameShell({
           paused={paused}
           networkDraft={networkDraft}
           networkDraftEval={networkDraftEval}
-          editorTool={editorTool}
           snapToRoad={snapToRoad}
-          onChangeEditorTool={setEditorTool}
           onToggleSnapToRoad={() => setSnapToRoad((v) => !v)}
           readyContractsCount={readyContractsCount}
           onUpgrade={handleUpgrade}
@@ -1358,6 +1399,7 @@ export function GameShell({
             saveGameToStorage(stateRef.current);
             forceUiSync();
           }}
+          onChangeLineMode={handleChangeLineMode}
           onFocusStation={(id) => {
             const st = stateRef.current.cities[stateRef.current.activeCityId].stations.find(
               (s) => s.id === id
@@ -1521,6 +1563,7 @@ export function GameShell({
             saveGameToStorage(stateRef.current);
             forceUiSync();
           }}
+          onChangeLineMode={handleChangeLineMode}
           onOpenResearch={() => setActiveModal('research')}
           onOpenFares={() => openStatsModal('finance')}
         />
@@ -1663,6 +1706,7 @@ export function GameShell({
           }}
           onToggleTheme={handleToggleTheme}
           onToggleMute={handleToggleMute}
+          onToggleNotifications={handleToggleNotifications}
           onChangeLiveryColor={handleChangeLiveryColor}
           onImportSave={onImportSave}
           onResetGame={onResetGame}

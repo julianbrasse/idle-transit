@@ -14,6 +14,12 @@ function formatDuration(sec: number): string {
   return `${mins}m`;
 }
 
+function formatCapLabel(capSec: number | null): string {
+  if (capSec === null) return 'Cap: Unlimited';
+  const hrs = Math.round(capSec / 3600);
+  return `Cap: ${hrs}h`;
+}
+
 export function OfflineModal({ report, onClose }: OfflineModalProps) {
   const totalRiders = report.cityEarnings.reduce((sum, e) => sum + e.ridersServed, 0);
 
@@ -28,11 +34,17 @@ export function OfflineModal({ report, onClose }: OfflineModalProps) {
         </div>
         <div className="modal-body">
           <div className="panel-row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <span className="pill-badge mono">{formatDuration(report.elapsedSec)} elapsed</span>
+            <span className="pill-badge mono">{formatDuration(report.elapsedSec)} credited</span>
+            <span className="pill-badge mono">{formatCapLabel(report.capSec)}</span>
             <span className="pill-badge mono" style={{ color: 'var(--signal-emerald)' }}>
               Zero Offline Losses
             </span>
           </div>
+          {report.wasCapped && (
+            <div style={{ fontSize: 12, color: 'var(--signal-amber)', fontWeight: 700 }}>
+              Reached your offline cap — upgrade or remove it under Research (Offline Vault Cap).
+            </div>
+          )}
           <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
             Automated night-shift crews kept every corridor running smoothly — zero fines, zero debt, and zero breakdowns while offline.
           </div>
@@ -56,7 +68,7 @@ export function OfflineModal({ report, onClose }: OfflineModalProps) {
             </div>
           </div>
           <button type="button" className="btn-primary" onClick={onClose}>
-            Resume Dispatch (+{formatMoney(report.totalCashEarned)})
+            Claim (+{formatMoney(report.totalCashEarned)})
           </button>
         </div>
       </div>

@@ -162,6 +162,12 @@ export function CityStatsModal({
                           {d.modeRestriction === 'alpine-steep' && (
                             <Badge tone="gold">Steep · No Tram</Badge>
                           )}
+                          {d.modeRestriction === 'no-metro' && (
+                            <Badge tone="cyan">Soft Silt · No Metro</Badge>
+                          )}
+                          {d.modeRestriction === 'no-elevated' && (
+                            <Badge tone="gold">Height Limit · No Elev</Badge>
+                          )}
                         </div>
                         <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                           {d.kind} · Demand {d.demandDensity.toFixed(1)}×

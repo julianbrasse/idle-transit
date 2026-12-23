@@ -34,6 +34,7 @@ interface CompanyModalProps {
   onRenameCompany: (name: string) => void;
   onToggleTheme: () => void;
   onToggleMute: () => void;
+  onToggleNotifications: () => void;
   onChangeLiveryColor: (hex: string) => void;
   onImportSave: (imported: GameState) => void;
   onResetGame: () => void;
@@ -66,6 +67,7 @@ export function CompanyModal({
   onRenameCompany,
   onToggleTheme,
   onToggleMute,
+  onToggleNotifications,
   onChangeLiveryColor,
   onImportSave,
   onResetGame,
@@ -267,6 +269,14 @@ export function CompanyModal({
                   >
                     {company.muted ? <IconMute size={14} /> : <IconSound size={14} />}
                     {company.muted ? 'Muted' : 'Sound On'}
+                  </button>
+                  <button
+                    id="settings-notif-btn"
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={onToggleNotifications}
+                  >
+                    {company.notificationsEnabled ? 'Alerts On' : 'Alerts Off'}
                   </button>
                   <button
                     id="settings-manual-btn"

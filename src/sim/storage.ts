@@ -24,8 +24,9 @@ import {
 } from './placement';
 import type { CityId, EmblemId, GameState, TransitMode, Vec2 } from './types';
 
-export const SAVE_STORAGE_KEY = 'idle-transit.save.v10';
+export const SAVE_STORAGE_KEY = 'idle-transit.save.v11';
 const LEGACY_STORAGE_KEYS = [
+  'idle-transit.save.v10',
   'idle-transit.save.v9',
   'idle-transit.save.v8',
   'idle-transit.save.v7',
@@ -36,7 +37,12 @@ const LEGACY_STORAGE_KEYS = [
 ];
 
 const VALID_EMBLEMS: EmblemId[] = ['compass', 'tram', 'anchor', 'crown', 'flame', 'navigation'];
-const VALID_CITY_IDS: CityId[] = ['vespera-bay', 'aurelia-crossing', 'montclair-basin'];
+const VALID_CITY_IDS: CityId[] = [
+  'vespera-bay',
+  'aurelia-crossing',
+  'montclair-basin',
+  'solara-peninsula',
+];
 
 function mapLegacyMode(mode: string): TransitMode {
   if (mode === 'rail' || mode === 'hsr' || mode === 'maglev') return 'elevated';
@@ -132,7 +138,7 @@ export function parseGameState(raw: string): GameState | null {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown> & Partial<GameState>;
     const ver = Number(parsed?.schemaVersion);
-    if (!parsed || ver < 1 || ver > 10 || !Number.isFinite(ver)) {
+    if (!parsed || ver < 1 || ver > 11 || !Number.isFinite(ver)) {
       return null;
     }
     if (!parsed.cities || !parsed.cities['vespera-bay'] || !parsed.cities['aurelia-crossing']) {
@@ -195,7 +201,7 @@ export function parseGameState(raw: string): GameState | null {
       }
     }
 
-    // Backfill 3rd city if missing
+    // Backfill 3rd & 4th cities if missing
     if (!parsed.cities['montclair-basin']) {
       const def = getCityDef('montclair-basin');
       parsed.cities['montclair-basin'] = createInitialCityState(
@@ -206,6 +212,20 @@ export function parseGameState(raw: string): GameState | null {
         false,
         nowMs
       );
+    }
+    if (!parsed.cities['solara-peninsula']) {
+      const def = getCityDef('solara-peninsula');
+      parsed.cities['solara-peninsula'] = createInitialCityState(
+        def,
+        'bus',
+        'solaris-urbino-12',
+        parsed.company?.name ?? 'Transit Authority',
+        false,
+        nowMs
+      );
+    }
+    if (parsed.company && typeof parsed.company.notificationsEnabled !== 'boolean') {
+      parsed.company.notificationsEnabled = false;
     }
 
     // For pre-v7 saves, cleanly rebuild city maps onto the true-island layouts
@@ -238,7 +258,7 @@ export function parseGameState(raw: string): GameState | null {
         parsed.cities[def.id] = fresh;
         recomputeCityTelemetry(fresh, parsed.company ?? null);
       }
-      parsed.schemaVersion = 10;
+      parsed.schemaVersion = 11;
       ensureDailyContracts(parsed as GameState, nowMs);
       return parsed as GameState;
     }
@@ -392,7 +412,7 @@ export function parseGameState(raw: string): GameState | null {
       recomputeCityTelemetry(c, parsed.company ?? null);
     }
 
-    parsed.schemaVersion = 10;
+    parsed.schemaVersion = 11;
     ensureDailyContracts(parsed as GameState, nowMs);
     return parsed as GameState;
   } catch {

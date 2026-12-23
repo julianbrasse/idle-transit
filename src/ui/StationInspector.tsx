@@ -27,7 +27,6 @@ import {
   IconPlane,
   IconPlus,
   IconRename,
-  IconSliders,
   IconTrash,
   IconWarning,
 } from './Icons';
@@ -45,7 +44,6 @@ interface StationInspectorProps {
   onDeleteStation: (stationId: string) => void;
   onRenameStation: (stationId: string, name: string) => void;
   onToggleLineMembership: (lineId: string, stationId: string, add: boolean) => void;
-  onOpenLineDetails: (lineId: string) => void;
   onDeployVehicleOnLine: (lineId: string, stationId: string) => void;
   onConnectNearest: (stationId: string) => void;
   onUpgradeGateway: () => void;
@@ -63,7 +61,6 @@ export function StationInspector({
   onDeleteStation,
   onRenameStation,
   onToggleLineMembership,
-  onOpenLineDetails,
   onDeployVehicleOnLine,
   onConnectNearest,
   onUpgradeGateway,
@@ -183,7 +180,7 @@ export function StationInspector({
           </div>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
             {gwLvl === 0
-              ? 'Commission this gateway to unlock switching across all 3 cities, boost tourism fares, and enable inter-city cash wires.'
+              ? 'Commission this gateway to unlock switching across all 4 cities, boost tourism fares, and enable inter-city cash wires.'
               : `Wire limit: ${formatMoney(transferLimit)} · Sent: ${formatMoney(city.transfersSentTotal ?? 0)}. Each level adds +15K Pop, +8% Tourism & higher wire caps.`}
           </div>
           <Button
@@ -315,18 +312,6 @@ export function StationInspector({
             title={lineAtCap ? `${primaryLine.code} at cap (${lineUnitsCount}/${lineCap}). Upgrade Depot.` : undefined}
           >
             {lineAtCap ? `Full (${lineUnitsCount}/${lineCap})` : `Unit (${formatMoney(lineUnitCost)})`}
-          </Button>
-        )}
-
-        {primaryLine && (
-          <Button
-            id="inspector-line-details-btn"
-            variant="surface"
-            size="sm"
-            icon={<IconSliders size={13} />}
-            onClick={() => onOpenLineDetails(primaryLine.id)}
-          >
-            Details
           </Button>
         )}
 

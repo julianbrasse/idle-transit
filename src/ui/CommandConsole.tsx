@@ -46,18 +46,14 @@ import { LineDetailsPanel } from './LineDetailsPanel';
 import { NetworkEditorTray } from './NetworkEditorTray';
 import { Badge, Button, SegmentedTabs, StatBar } from './kit';
 
-export type EditorToolMode = 'add' | 'move' | 'route' | 'bend';
-
 interface CommandConsoleProps {
   company: CompanyState;
   city: CityState;
   paused: boolean;
   networkDraft: NetworkDraft | null;
   networkDraftEval: NetworkDraftEvaluation | null;
-  editorTool: EditorToolMode;
   snapToRoad: boolean;
   selectedStationId: string | null;
-  onChangeEditorTool: (tool: EditorToolMode) => void;
   onToggleSnapToRoad: () => void;
   readyContractsCount: number;
   onUpgrade: (stage: BottleneckStage) => void;
@@ -89,6 +85,7 @@ interface CommandConsoleProps {
   onSetLineColor: (lineId: string, hex: string) => void;
   onReorderStop: (lineId: string, fromIdx: number, toIdx: number) => void;
   onRemoveStop: (lineId: string, stationId: string) => void;
+  onChangeLineMode: (lineId: string, mode: TransitMode) => void;
   onFocusStation: (stationId: string) => void;
   onRenameStation: (stationId: string, name: string) => void;
   onBoostStation: (stationId: string) => void;
@@ -112,10 +109,8 @@ export function CommandConsole({
   paused,
   networkDraft,
   networkDraftEval,
-  editorTool,
   snapToRoad,
   selectedStationId,
-  onChangeEditorTool,
   onToggleSnapToRoad,
   readyContractsCount,
   onUpgrade,
@@ -147,6 +142,7 @@ export function CommandConsole({
   onSetLineColor,
   onReorderStop,
   onRemoveStop,
+  onChangeLineMode,
   onFocusStation,
   onRenameStation,
   onBoostStation,
@@ -208,9 +204,7 @@ export function CommandConsole({
           city={city}
           draft={networkDraft}
           evaluation={networkDraftEval}
-          editorTool={editorTool}
           snapToRoad={snapToRoad}
-          onChangeEditorTool={onChangeEditorTool}
           onToggleSnapToRoad={onToggleSnapToRoad}
           onSelectTargetLine={onSelectDraftTarget}
           onChangeMode={onChangeDraftMode}
@@ -256,6 +250,7 @@ export function CommandConsole({
               onSetLineColor={onSetLineColor}
               onReorderStop={onReorderStop}
               onRemoveStop={onRemoveStop}
+              onChangeLineMode={onChangeLineMode}
               onFocusStation={onFocusStation}
               onOpenFares={() => onOpenStats('finance')}
             />

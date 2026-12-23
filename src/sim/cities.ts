@@ -175,7 +175,7 @@ const VB_ISLAND = chaikinClosed(
   ],
   2
 );
-const VB_ISLAND_RING = closedRoad('vb-island-ring', polyInset(VB_ISLAND, 64), 'arterial', 2);
+const VB_ISLAND_RING = closedRoad('vb-island-ring', polyInset(VB_ISLAND, 64), 'local', 2);
 
 const VB_AIRPORT = chaikinClosed(
   [
@@ -248,8 +248,8 @@ export const VESPERA_BAY: CityDef = {
     { id: 'vb-core', name: 'Financial Core', kind: 'core', polygon: rectPoly(620, 140, 1660, 1340), demandDensity: 1.65, blockDensity: 0.88, baseHeight: 0.92, labelPos: { x: 1180, y: 740 }, starterUnlocked: true, unlockCost: 0 },
     { id: 'vb-market', name: 'Market Quay', kind: 'market', polygon: rectPoly(120, 1340, 1660, 2480), demandDensity: 1.4, blockDensity: 0.72, baseHeight: 0.62, labelPos: { x: 760, y: 1860 }, starterUnlocked: true, unlockCost: 0 },
     // 5 Larger Unlockable Expansion Zones
-    { id: 'vb-westbotanic', name: 'Botanic West', kind: 'campus', polygon: rectPoly(120, 140, 620, 1340), demandDensity: 1.2, blockDensity: 0.52, baseHeight: 0.42, labelPos: { x: 380, y: 720 }, unlockCost: 600, modeRestriction: 'alpine-steep' },
-    { id: 'vb-docks', name: 'East Docks', kind: 'market', polygon: rectPoly(1940, 820, 3480, 1640), demandDensity: 1.5, blockDensity: 0.76, baseHeight: 0.68, labelPos: { x: 2420, y: 1320 }, unlockCost: 1500 },
+    { id: 'vb-westbotanic', name: 'Botanic West', kind: 'campus', polygon: rectPoly(120, 140, 620, 1340), demandDensity: 1.2, blockDensity: 0.52, baseHeight: 0.42, labelPos: { x: 380, y: 720 }, unlockCost: 600 },
+    { id: 'vb-docks', name: 'East Docks', kind: 'market', polygon: rectPoly(1940, 820, 3480, 1640), demandDensity: 1.5, blockDensity: 0.76, baseHeight: 0.68, labelPos: { x: 2420, y: 1320 }, unlockCost: 1500, modeRestriction: 'no-metro' },
     { id: 'vb-harborisle', name: 'Harbor Island', kind: 'historic', polygon: rectPoly(1260, 1600, 2240, 2460), demandDensity: 1.4, blockDensity: 0.62, baseHeight: 0.56, labelPos: { x: 1740, y: 2240 }, unlockCost: 3000, modeRestriction: 'car-free' },
     { id: 'vb-bayview', name: 'Bayview Tech', kind: 'campus', polygon: rectPoly(1940, 140, 3480, 820), demandDensity: 1.55, blockDensity: 0.72, baseHeight: 0.78, labelPos: { x: 2940, y: 460 }, unlockCost: 5500 },
     { id: 'vb-airport', name: 'Airport Isle', kind: 'core', polygon: rectPoly(2280, 1780, 3480, 2480), demandDensity: 1.7, blockDensity: 0.36, baseHeight: 0.5, labelPos: { x: 2900, y: 2330 }, unlockCost: 9500 },
@@ -303,9 +303,9 @@ export const VESPERA_BAY: CityDef = {
     { id: 'vb-e-v2', tier: 'highway', points: [snapToNearest({ x: 2940, y: 260 }, vbE), { x: 2940, y: 580 }, { x: 2940, y: 830 }, { x: 2940, y: 1080 }, VB_BR_AIR_N_A] },
     { id: 'vb-e-diag', tier: 'avenue', points: [VB_BR_ISL_E_B, { x: 2440, y: 1080 }, { x: 2940, y: 830 }, snapToNearest({ x: 3300, y: 400 }, vbE)] },
 
-    // Harbor Island cross-avenues
-    { id: 'vb-i-h', tier: 'avenue', points: [VB_BR_ISL_W_B, { x: 1740, y: 1980 }, VB_BR_AIR_W_A] },
-    { id: 'vb-i-v', tier: 'avenue', points: [snapToNearest({ x: 1740, y: 1720 }, vbI), { x: 1740, y: 1980 }, snapToNearest({ x: 1740, y: 2300 }, vbI)] },
+    // Harbor Island car-free lanes
+    { id: 'vb-i-h', tier: 'local', points: [VB_BR_ISL_W_B, { x: 1740, y: 1980 }, VB_BR_AIR_W_A] },
+    { id: 'vb-i-v', tier: 'local', points: [snapToNearest({ x: 1740, y: 1720 }, vbI), { x: 1740, y: 1980 }, snapToNearest({ x: 1740, y: 2300 }, vbI)] },
     { id: 'vb-i-d', tier: 'local', points: [VB_BR_ISL_E_A, { x: 1740, y: 1980 }] },
 
     // Airport Island terminal crossroad
@@ -406,7 +406,7 @@ const AC_DELTA = chaikinClosed(
   ],
   2
 );
-const AC_DELTA_RING = closedRoad('ac-delta-ring', polyInset(AC_DELTA, 56), 'arterial', 2);
+const AC_DELTA_RING = closedRoad('ac-delta-ring', polyInset(AC_DELTA, 56), 'local', 2);
 
 const AC_GLASS = chaikinClosed(
   [
@@ -488,8 +488,8 @@ export const AURELIA_CROSSING: CityDef = {
     // 5 Larger Unlockable Expansion Zones
     { id: 'ac-cypress', name: 'Cypress Shore', kind: 'residential', polygon: rectPoly(120, 1700, 1560, 2480), demandDensity: 1.32, blockDensity: 0.66, baseHeight: 0.5, labelPos: { x: 960, y: 2280 }, unlockCost: 600 },
     { id: 'ac-delta', name: 'Rialto Isle', kind: 'market', polygon: rectPoly(1560, 900, 2600, 1680), demandDensity: 1.55, blockDensity: 0.84, baseHeight: 0.78, labelPos: { x: 2080, y: 1460 }, unlockCost: 1500, modeRestriction: 'car-free' },
-    { id: 'ac-university', name: 'University Ridge', kind: 'campus', polygon: rectPoly(1820, 120, 3480, 960), demandDensity: 1.45, blockDensity: 0.68, baseHeight: 0.6, labelPos: { x: 2680, y: 660 }, unlockCost: 3000, modeRestriction: 'alpine-steep' },
-    { id: 'ac-glassislet', name: 'Glassworks Isle', kind: 'market', polygon: rectPoly(2600, 960, 3480, 1600), demandDensity: 1.5, blockDensity: 0.76, baseHeight: 0.72, labelPos: { x: 2980, y: 1280 }, unlockCost: 5500 },
+    { id: 'ac-university', name: 'University Ridge', kind: 'campus', polygon: rectPoly(1820, 120, 3480, 960), demandDensity: 1.45, blockDensity: 0.68, baseHeight: 0.6, labelPos: { x: 2680, y: 660 }, unlockCost: 3000 },
+    { id: 'ac-glassislet', name: 'Glassworks Isle', kind: 'market', polygon: rectPoly(2600, 960, 3480, 1600), demandDensity: 1.5, blockDensity: 0.76, baseHeight: 0.72, labelPos: { x: 2980, y: 1280 }, unlockCost: 5500, modeRestriction: 'no-metro' },
     { id: 'ac-cruiseport', name: 'Cruise Harbor', kind: 'core', polygon: rectPoly(1560, 1620, 3480, 2480), demandDensity: 1.7, blockDensity: 0.54, baseHeight: 0.66, labelPos: { x: 2440, y: 2140 }, unlockCost: 9500 },
   ],
   landmarks: [
@@ -542,8 +542,9 @@ export const AURELIA_CROSSING: CityDef = {
     { id: 'ac-sm-h', tier: 'arterial', points: [snapToNearest({ x: 540, y: 1360 }, acM), { x: 960, y: 1360 }, AC_BR_MD_A] },
     { id: 'ac-sm-v', tier: 'arterial', points: [AC_BR_SM_N_B, { x: 960, y: 1360 }, AC_BR_SM_S_A] },
     // Rialto Isle cross
-    { id: 'ac-dl-h', tier: 'arterial', points: [AC_BR_MD_B, { x: 2080, y: 1290 }, AC_BR_DG_A] },
-    { id: 'ac-dl-v', tier: 'arterial', points: [AC_BR_DL_N_B, { x: 2080, y: 1290 }, AC_BR_DL_S_A] },
+    // Rialto Isle car-free lanes
+    { id: 'ac-dl-h', tier: 'local', points: [AC_BR_MD_B, { x: 2080, y: 1290 }, AC_BR_DG_A] },
+    { id: 'ac-dl-v', tier: 'local', points: [AC_BR_DL_N_B, { x: 2080, y: 1290 }, AC_BR_DL_S_A] },
     // Glassworks Isle cross
     { id: 'ac-gl-h', tier: 'avenue', points: [AC_BR_DG_B, { x: 3060, y: 1280 }, snapToNearest({ x: 3340, y: 1280 }, acG)] },
     { id: 'ac-gl-v', tier: 'avenue', points: [AC_BR_GL_N_B, { x: 3060, y: 1280 }, AC_BR_GL_S_A] },
@@ -612,7 +613,7 @@ const MC_CHAPEL = chaikinClosed(
   ],
   2
 );
-const MC_CHAPEL_RING = closedRoad('mc-chapel-ring', polyInset(MC_CHAPEL, 58), 'arterial', 2);
+const MC_CHAPEL_RING = closedRoad('mc-chapel-ring', polyInset(MC_CHAPEL, 58), 'local', 2);
 
 const MC_GLACIER = chaikinClosed(
   [
@@ -728,9 +729,9 @@ export const MONTCLAIR_BASIN: CityDef = {
     { id: 'mc-c-s1', tier: 'arterial', points: [MC_BR_CH_S_B, { x: 1900, y: 2100 }, snapToNearest({ x: 1900, y: 2380 }, mcM)] },
     { id: 'mc-c-n2', tier: 'arterial', points: [snapToNearest({ x: 2940, y: 260 }, mcM), { x: 2940, y: 460 }, MC_BR_GL_N_A] },
     { id: 'mc-c-s2', tier: 'arterial', points: [MC_BR_GL_S_B, { x: 2940, y: 2100 }, snapToNearest({ x: 2940, y: 2360 }, mcM)] },
-    // Chapel Islet cross
-    { id: 'mc-ch-h', tier: 'avenue', points: [MC_BR_CH_W_B, { x: 1900, y: 1280 }, MC_BR_CG_A] },
-    { id: 'mc-ch-v', tier: 'avenue', points: [MC_BR_CH_N_B, { x: 1900, y: 1280 }, MC_BR_CH_S_A] },
+    // Chapel Islet car-free lanes
+    { id: 'mc-ch-h', tier: 'local', points: [MC_BR_CH_W_B, { x: 1900, y: 1280 }, MC_BR_CG_A] },
+    { id: 'mc-ch-v', tier: 'local', points: [MC_BR_CH_N_B, { x: 1900, y: 1280 }, MC_BR_CH_S_A] },
     // Glacier Islet cross
     { id: 'mc-gl-h', tier: 'avenue', points: [MC_BR_CG_B, { x: 2940, y: 1280 }, snapToNearest({ x: 3210, y: 1280 }, mcG)] },
     { id: 'mc-gl-v', tier: 'avenue', points: [MC_BR_GL_N_B, { x: 2940, y: 1280 }, MC_BR_GL_S_A] },
@@ -756,13 +757,227 @@ export const MONTCLAIR_BASIN: CityDef = {
   ],
 };
 
+// =========================================================
+// 4. SOLARA PENINSULA — Volcanic Headland & Reef
+// =========================================================
+const SP_HEADLAND = chaikinClosed(
+  [
+    { x: 160, y: 180 },
+    { x: 960, y: 130 },
+    { x: 1780, y: 160 },
+    { x: 2140, y: 340 },
+    { x: 2040, y: 780 },
+    { x: 1720, y: 1120 },
+    { x: 1460, y: 1340 },
+    { x: 1080, y: 1460 },
+    { x: 640, y: 1420 },
+    { x: 220, y: 1220 },
+    { x: 120, y: 720 },
+  ],
+  2
+);
+const SP_HEADLAND_RING = closedRoad('sp-headland-ring', polyInset(SP_HEADLAND, 64), 'highway', 2);
+
+const SP_OLDCAY = chaikinClosed(
+  [
+    { x: 240, y: 1680 },
+    { x: 640, y: 1600 },
+    { x: 1060, y: 1700 },
+    { x: 1160, y: 2020 },
+    { x: 1020, y: 2360 },
+    { x: 620, y: 2440 },
+    { x: 240, y: 2340 },
+    { x: 150, y: 2020 },
+  ],
+  2
+);
+const SP_OLDCAY_RING = closedRoad('sp-oldcay-ring', polyInset(SP_OLDCAY, 58), 'local', 2);
+
+const SP_MARINA = chaikinClosed(
+  [
+    { x: 1320, y: 1680 },
+    { x: 1880, y: 1560 },
+    { x: 2280, y: 1700 },
+    { x: 2320, y: 2100 },
+    { x: 2120, y: 2400 },
+    { x: 1560, y: 2430 },
+    { x: 1280, y: 2180 },
+  ],
+  2
+);
+const SP_MARINA_RING = closedRoad('sp-marina-ring', polyInset(SP_MARINA, 60), 'arterial', 2);
+
+const SP_MESA = chaikinClosed(
+  [
+    { x: 2340, y: 200 },
+    { x: 2940, y: 150 },
+    { x: 3400, y: 260 },
+    { x: 3470, y: 680 },
+    { x: 3380, y: 1160 },
+    { x: 2880, y: 1260 },
+    { x: 2380, y: 1160 },
+    { x: 2240, y: 740 },
+  ],
+  2
+);
+const SP_MESA_RING = closedRoad('sp-mesa-ring', polyInset(SP_MESA, 62), 'arterial', 2);
+
+const SP_AIRPORT = chaikinClosed(
+  [
+    { x: 2500, y: 1520 },
+    { x: 3360, y: 1500 },
+    { x: 3460, y: 1860 },
+    { x: 3400, y: 2340 },
+    { x: 3000, y: 2440 },
+    { x: 2520, y: 2360 },
+    { x: 2440, y: 1920 },
+  ],
+  2
+);
+const SP_AIRPORT_RING = closedRoad('sp-air-ring', polyInset(SP_AIRPORT, 60), 'arterial', 2);
+
+const spH = SP_HEADLAND_RING.points;
+const spO = SP_OLDCAY_RING.points;
+const spM = SP_MARINA_RING.points;
+const spE = SP_MESA_RING.points;
+const spA = SP_AIRPORT_RING.points;
+
+const SP_BR_HM_A = snapToNearest({ x: 1880, y: 640 }, spH);
+const SP_BR_HM_B = snapToNearest({ x: 2360, y: 640 }, spE);
+const SP_BR_HO_A = snapToNearest({ x: 640, y: 1360 }, spH);
+const SP_BR_HO_B = snapToNearest({ x: 640, y: 1680 }, spO);
+const SP_BR_HS_A = snapToNearest({ x: 1440, y: 1280 }, spH);
+const SP_BR_HS_B = snapToNearest({ x: 1640, y: 1640 }, spM);
+const SP_BR_OM_A = snapToNearest({ x: 1080, y: 2020 }, spO);
+const SP_BR_OM_B = snapToNearest({ x: 1360, y: 2020 }, spM);
+const SP_BR_MA_A = snapToNearest({ x: 2240, y: 1960 }, spM);
+const SP_BR_MA_B = snapToNearest({ x: 2520, y: 1960 }, spA);
+const SP_BR_EA_A = snapToNearest({ x: 2940, y: 1180 }, spE);
+const SP_BR_EA_B = snapToNearest({ x: 2940, y: 1580 }, spA);
+
+export const SOLARA_PENINSULA: CityDef = {
+  id: 'solara-peninsula',
+  name: 'Solara Peninsula',
+  regionLabel: 'Volcanic Headland & Reef',
+  subtitle: 'Sun-warmed volcanic headland, car-free Lighthouse Cay, Suncrest Mesa & reef airport.',
+  worldWidth: 3600,
+  worldHeight: 2600,
+  playBounds: { minX: 120, minY: 120, maxX: 3480, maxY: 2480 },
+  hubPos: { x: 1080, y: 680 },
+  hubName: 'Solara Promenade',
+  hubDistrictId: 'sp-promenade',
+  seed: 517283,
+  waterShallowPolygons: [
+    inflatePoly(SP_HEADLAND, 0, 0, 1.06),
+    inflatePoly(SP_OLDCAY, 0, 0, 1.12),
+    inflatePoly(SP_MARINA, 0, 0, 1.09),
+    inflatePoly(SP_MESA, 0, 0, 1.08),
+    inflatePoly(SP_AIRPORT, 0, 0, 1.1),
+  ],
+  waterDeepPaths: [
+    sampleQuadCurve({ x: 120, y: 1520 }, { x: 1220, y: 1460 }, { x: 2380, y: 1380 }, 10),
+    sampleQuadCurve({ x: 2220, y: 140 }, { x: 2180, y: 1280 }, { x: 2360, y: 2480 }, 10),
+  ],
+  landPolygons: [SP_HEADLAND, SP_OLDCAY, SP_MARINA, SP_MESA, SP_AIRPORT],
+  elevationContours: [],
+  parks: [
+    { id: 'sp-pk-bot', name: 'Caldera Gardens', polygon: chaikinClosed(rectPoly(320, 320, 620, 560), 2) },
+    { id: 'sp-pk-cay', name: 'Cay Pine Grove', polygon: chaikinClosed(rectPoly(460, 1860, 740, 2100), 2) },
+    { id: 'sp-pk-mesa', name: 'Suncrest Park', polygon: chaikinClosed(rectPoly(2660, 460, 2940, 680), 2) },
+  ],
+  districts: [
+    // 2 Starter Unlocked Core Districts
+    { id: 'sp-promenade', name: 'Solara Promenade', kind: 'core', polygon: rectPoly(680, 140, 2180, 1420), demandDensity: 1.72, blockDensity: 0.88, baseHeight: 0.9, labelPos: { x: 1180, y: 920 }, starterUnlocked: true, unlockCost: 0 },
+    { id: 'sp-terrace', name: 'Terrace Quarter', kind: 'residential', polygon: rectPoly(120, 140, 680, 1460), demandDensity: 1.32, blockDensity: 0.64, baseHeight: 0.5, labelPos: { x: 400, y: 920 }, starterUnlocked: true, unlockCost: 0 },
+    // 5 Unlockable Expansion Zones
+    { id: 'sp-marina', name: 'Marina Cove', kind: 'market', polygon: rectPoly(1240, 1520, 2360, 2480), demandDensity: 1.48, blockDensity: 0.74, baseHeight: 0.64, labelPos: { x: 1760, y: 2240 }, unlockCost: 600 },
+    { id: 'sp-oldcay', name: 'Lighthouse Cay', kind: 'historic', polygon: rectPoly(120, 1560, 1200, 2480), demandDensity: 1.42, blockDensity: 0.62, baseHeight: 0.54, labelPos: { x: 640, y: 2280 }, unlockCost: 1500, modeRestriction: 'car-free' },
+    { id: 'sp-mesa', name: 'Suncrest Mesa', kind: 'campus', polygon: rectPoly(2200, 140, 3480, 1320), demandDensity: 1.52, blockDensity: 0.68, baseHeight: 0.7, labelPos: { x: 2920, y: 940 }, unlockCost: 3000, modeRestriction: 'no-elevated' },
+    { id: 'sp-quarry', name: 'Basalt Docks', kind: 'industrial', polygon: rectPoly(2360, 1340, 3480, 1680), demandDensity: 1.36, blockDensity: 0.52, baseHeight: 0.52, labelPos: { x: 2880, y: 1610 }, unlockCost: 5500 },
+    { id: 'sp-airport', name: 'Solara Airfield', kind: 'core', polygon: rectPoly(2400, 1680, 3480, 2480), demandDensity: 1.72, blockDensity: 0.36, baseHeight: 0.5, labelPos: { x: 2960, y: 2300 }, unlockCost: 9500 },
+  ],
+  landmarks: [
+    { id: 'sp-lm-basilica', name: 'Solara Basilica', kind: 'cathedral', pos: { x: 1480, y: 400 }, radius: 185, demandBonus: 0.32 },
+    { id: 'sp-lm-obs', name: 'Volcanic Observatory', kind: 'observatory', pos: { x: 410, y: 830 }, radius: 185, demandBonus: 0.3 },
+    { id: 'sp-lm-market', name: 'Cove Market', kind: 'market-hall', pos: { x: 2040, y: 1820 }, radius: 185, demandBonus: 0.32 },
+    { id: 'sp-lm-beacon', name: 'Reef Lighthouse', kind: 'lighthouse', pos: { x: 840, y: 1840 }, radius: 175, demandBonus: 0.28 },
+    { id: 'sp-lm-campus', name: 'Mesa University', kind: 'campus', pos: { x: 3180, y: 420 }, radius: 190, demandBonus: 0.3 },
+    { id: 'sp-lm-stadium', name: 'Sunbowl Arena', kind: 'stadium', pos: { x: 3180, y: 920 }, radius: 205, demandBonus: 0.36 },
+  ],
+  gateway: {
+    kind: 'airport',
+    name: 'Solara Intl Airport',
+    pos: { x: 2960, y: 1960 },
+    districtId: 'sp-airport',
+    unlockCost: 2500,
+  },
+  bridges: [
+    { id: 'sp-br-hm', name: 'Caldera Arch', from: SP_BR_HM_A, to: SP_BR_HM_B, width: 22, style: 'arch' },
+    { id: 'sp-br-ho', name: 'Cay Footbridge', from: SP_BR_HO_A, to: SP_BR_HO_B, width: 16, style: 'arch' },
+    { id: 'sp-br-hs', name: 'Marina Causeway', from: SP_BR_HS_A, to: SP_BR_HS_B, width: 22, style: 'suspension' },
+    { id: 'sp-br-om', name: 'Reef Walk', from: SP_BR_OM_A, to: SP_BR_OM_B, width: 16, style: 'arch' },
+    { id: 'sp-br-ma', name: 'Jetty Span', from: SP_BR_MA_A, to: SP_BR_MA_B, width: 22, style: 'cable-stayed' },
+    { id: 'sp-br-ea', name: 'Mesa Viaduct', from: SP_BR_EA_A, to: SP_BR_EA_B, width: 22, style: 'viaduct' },
+  ],
+  roads: [
+    SP_HEADLAND_RING,
+    SP_OLDCAY_RING,
+    SP_MARINA_RING,
+    SP_MESA_RING,
+    SP_AIRPORT_RING,
+    // Headland spines
+    { id: 'sp-h-h1', tier: 'highway', points: [snapToNearest({ x: 220, y: 680 }, spH), { x: 640, y: 680 }, { x: 1080, y: 680 }, { x: 1580, y: 680 }, SP_BR_HM_A] },
+    { id: 'sp-h-h2', tier: 'arterial', points: [snapToNearest({ x: 260, y: 980 }, spH), { x: 640, y: 980 }, { x: 1080, y: 980 }, { x: 1440, y: 980 }, snapToNearest({ x: 1680, y: 980 }, spH)] },
+    { id: 'sp-h-v1', tier: 'highway', points: [snapToNearest({ x: 1080, y: 220 }, spH), { x: 1080, y: 680 }, { x: 1080, y: 980 }, snapToNearest({ x: 1080, y: 1380 }, spH)] },
+    { id: 'sp-h-v2', tier: 'arterial', points: [snapToNearest({ x: 640, y: 240 }, spH), { x: 640, y: 680 }, { x: 640, y: 980 }, SP_BR_HO_A] },
+    { id: 'sp-h-v3', tier: 'avenue', points: [snapToNearest({ x: 1440, y: 680 }, spH), { x: 1440, y: 980 }, SP_BR_HS_A] },
+    // Lighthouse Cay car-free lanes
+    { id: 'sp-o-h', tier: 'local', points: [snapToNearest({ x: 260, y: 2020 }, spO), { x: 640, y: 2020 }, SP_BR_OM_A] },
+    { id: 'sp-o-v', tier: 'local', points: [SP_BR_HO_B, { x: 640, y: 2020 }, snapToNearest({ x: 640, y: 2350 }, spO)] },
+    // Marina Cove cross
+    { id: 'sp-m-h', tier: 'arterial', points: [SP_BR_OM_B, { x: 1840, y: 2020 }, SP_BR_MA_A] },
+    { id: 'sp-m-v', tier: 'arterial', points: [SP_BR_HS_B, { x: 1840, y: 2020 }, snapToNearest({ x: 1840, y: 2360 }, spM)] },
+    // Suncrest Mesa cross
+    { id: 'sp-e-h', tier: 'arterial', points: [SP_BR_HM_B, { x: 2940, y: 640 }, snapToNearest({ x: 3380, y: 640 }, spE)] },
+    { id: 'sp-e-v', tier: 'arterial', points: [snapToNearest({ x: 2940, y: 240 }, spE), { x: 2940, y: 640 }, SP_BR_EA_A] },
+    // Airport Island cross
+    { id: 'sp-a-h', tier: 'arterial', points: [SP_BR_MA_B, { x: 2940, y: 1960 }, snapToNearest({ x: 3380, y: 1960 }, spA)] },
+    { id: 'sp-a-v', tier: 'arterial', points: [SP_BR_EA_B, { x: 2940, y: 1960 }, snapToNearest({ x: 2940, y: 2360 }, spA)] },
+  ],
+  starterStops: [
+    { name: 'Terrace Square', districtId: 'sp-terrace', pos: { x: 640, y: 680 } },
+    { name: 'Promenade South', districtId: 'sp-promenade', pos: { x: 1080, y: 980 } },
+  ],
+  ferryStarterStops: [
+    { name: 'Solara Pier', districtId: 'sp-promenade', pos: { x: 1420, y: 1260 } },
+    { name: 'Marina Pier', districtId: 'sp-marina', pos: { x: 1680, y: 1680 } },
+  ],
+  metroStarterStop: { name: 'Caldera Metro', districtId: 'sp-promenade', pos: { x: 1580, y: 680 } },
+  cableStarterStops: [
+    { name: 'Promenade Cable', districtId: 'sp-promenade', pos: { x: 1880, y: 640 } },
+    { name: 'Mesa Ridge', districtId: 'sp-mesa', pos: { x: 2360, y: 640 } },
+  ],
+  elevatedStarterStop: { name: 'Marina Rail', districtId: 'sp-marina', pos: { x: 1840, y: 2020 } },
+  waterDecorPaths: [],
+  pierRects: [
+    { x: 1420, y: 1260, w: 46, h: 16, angle: Math.PI * 0.45 },
+    { x: 1680, y: 1680, w: 46, h: 16, angle: -Math.PI * 0.55 },
+  ],
+};
+
 export const CITIES: Record<CityId, CityDef> = {
   'vespera-bay': VESPERA_BAY,
   'aurelia-crossing': AURELIA_CROSSING,
   'montclair-basin': MONTCLAIR_BASIN,
+  'solara-peninsula': SOLARA_PENINSULA,
 };
 
-export const CITY_LIST: CityDef[] = [VESPERA_BAY, AURELIA_CROSSING, MONTCLAIR_BASIN];
+export const CITY_LIST: CityDef[] = [
+  VESPERA_BAY,
+  AURELIA_CROSSING,
+  MONTCLAIR_BASIN,
+  SOLARA_PENINSULA,
+];
 
 export function getCityDef(id: CityId): CityDef {
   return CITIES[id] ?? VESPERA_BAY;

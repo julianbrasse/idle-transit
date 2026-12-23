@@ -975,11 +975,23 @@ export const MASTERPLAN_UPGRADES: MasterplanUpgradeDef[] = [
     tier: 3,
     prereqIds: ['platform-cap'],
     name: 'Night-Shift Staff',
-    description: 'Boosts safe offline earnings across all cities.',
+    description: 'Boosts safe offline earnings rate across all cities.',
     maxRank: 6,
     baseCost: 2,
     costStep: 1,
-    perRankLabel: '+20% Offline',
+    perRankLabel: '+15% Offline',
+  },
+  {
+    id: 'offline-cap',
+    branch: 'operations',
+    tier: 2,
+    prereqIds: ['platform-cap'],
+    name: 'Offline Vault Cap',
+    description: 'Expands maximum offline earnings window: 2h → 6h → 12h → 24h → Unlimited.',
+    maxRank: 4,
+    baseCost: 1,
+    costStep: 1,
+    perRankLabel: '2h→6h→12h→24h→∞',
   },
 
   // Branch 2: Civic & Global Expansion
@@ -1056,6 +1068,7 @@ export function createEmptyMasterplanRanks(): Record<MasterplanUpgradeId, number
     'dedicated-lanes': 0,
     'dispatch-overdrive': 0,
     'night-shift': 0,
+    'offline-cap': 0,
     'civic-charter': 0,
     'drone-radar': 0,
     'tourism-promo': 0,
@@ -1063,6 +1076,15 @@ export function createEmptyMasterplanRanks(): Record<MasterplanUpgradeId, number
     'charter-prestige': 0,
   };
 }
+
+/** Offline earnings time caps by Research rank of 'offline-cap': 2h -> 6h -> 12h -> 24h -> Unlimited (null). */
+export const OFFLINE_CAP_TIERS_SEC: Array<number | null> = [
+  2 * 3600,
+  6 * 3600,
+  12 * 3600,
+  24 * 3600,
+  null,
+];
 
 export function getMasterplanCost(def: MasterplanUpgradeDef, currentRank: number): number {
   return def.baseCost + currentRank * def.costStep;

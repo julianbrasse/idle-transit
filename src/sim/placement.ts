@@ -133,10 +133,16 @@ export function checkDistrictModeRestriction(
 ): string | null {
   if (!district?.modeRestriction) return null;
   if (district.modeRestriction === 'car-free' && mode === 'bus') {
-    return `${district.name} is a Car-Free Historic Zone (no Buses)`;
+    return `${district.name} is car-free — Buses are not allowed`;
   }
   if (district.modeRestriction === 'alpine-steep' && mode === 'tram') {
-    return `${district.name} is a Steep Alpine Ridge (no Trams)`;
+    return `${district.name} is too steep for Trams — use Bus, Cable Car, Metro, or Elevated Rail`;
+  }
+  if (district.modeRestriction === 'no-metro' && mode === 'metro') {
+    return `${district.name} has unstable silt — Underground Metro is blocked`;
+  }
+  if (district.modeRestriction === 'no-elevated' && mode === 'elevated') {
+    return `${district.name} has height limits — Elevated Rail is blocked`;
   }
   return null;
 }

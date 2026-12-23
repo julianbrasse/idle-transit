@@ -107,7 +107,13 @@ export function ResearchModal({
                           </Badge>
                         </div>
                         <div className="mono" style={{ fontSize: 11, color: 'var(--signal-gold)', fontWeight: 800 }}>
-                          {def.perRankLabel}
+                          {def.id === 'offline-cap'
+                            ? (() => {
+                                const labels = ['2h', '6h', '12h', '24h', 'Unlimited'];
+                                const cur = labels[Math.min(4, rank)];
+                                return maxed ? `${cur} (MAX)` : `${cur} → ${labels[Math.min(4, rank + 1)]}`;
+                              })()
+                            : def.perRankLabel}
                         </div>
                         <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.35 }}>
                           {def.description}
@@ -171,7 +177,7 @@ export function ResearchModal({
       {tab === 'fleet' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            Unlock transit modes permanently with Blueprints + local cash, then purchase and rank up real-world vehicle models (Mk I–VI) across all 3 cities.
+            Unlock transit modes permanently with Blueprints + local cash, then purchase and rank up real-world vehicle models (Mk I–VI) across all 4 cities.
           </div>
           {MODE_ORDER.map((mode) => {
             const variants = getVariantsForMode(mode);
@@ -325,7 +331,7 @@ export function ResearchModal({
               <Badge tone="emerald">+{pStatus.rewardBp} BP</Badge>
             </div>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              Reset all 3 cities together to earn Blueprints and raise your permanent global fare multiplier from{' '}
+              Reset all cities together to earn Blueprints and raise your permanent global fare multiplier from{' '}
               <strong>+{(company.prestigeCount ?? 0) * 35}%</strong> to{' '}
               <strong>+{pStatus.nextFareMultPct}%</strong>.
             </div>
@@ -335,7 +341,7 @@ export function ResearchModal({
                 <div className="panel-row" style={{ fontSize: 12 }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                     {pStatus.unlockedCities >= pStatus.requiredCities && <IconCheck size={13} style={{ color: 'var(--signal-emerald)' }} />}
-                    Unlock International Gateways (all 3 cities)
+                    Unlock International Gateways (3+ cities)
                   </span>
                   <span className="mono">{pStatus.unlockedCities}/{pStatus.requiredCities}</span>
                 </div>
@@ -407,7 +413,7 @@ export function ResearchModal({
             <Card tone="default">
               <div className="section-label" style={{ color: 'var(--signal-coral)', marginBottom: 4 }}>Resets on Prestige</div>
               <ul className="manual-list" style={{ margin: 0, paddingLeft: 16 }}>
-                <li>Cash, lines, stations &amp; fleets in all 3 cities</li>
+                <li>Cash, lines, stations &amp; fleets in all cities</li>
                 <li>City upgrade levels (Platforms, Speed, Hub)</li>
                 <li>District unlocks &amp; Gateway levels</li>
                 <li>Hired Staff levels &amp; assignments</li>

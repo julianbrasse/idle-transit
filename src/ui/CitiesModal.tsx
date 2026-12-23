@@ -56,7 +56,7 @@ export function CitiesModal({
                 International Travel Locked
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                Commission <strong>{activeDef.gateway.name}</strong> (Lv 1) in {activeDef.name} to unlock switching across all 3 cities, boost tourism fares, and wire funds.
+                Commission <strong>{activeDef.gateway.name}</strong> (Lv 1) in {activeDef.name} to unlock switching across all 4 cities, boost tourism fares, and wire funds.
               </div>
               <button
                 id="focus-gateway-btn"

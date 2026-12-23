@@ -2,7 +2,14 @@ import type { Graphics } from 'pixi.js';
 import { getRushPhaseInfo } from '../sim/engine';
 import { dist, findDistrictAt, pointInPolygon } from '../sim/placement';
 import { getCityRoadGraph, type RoadGraph } from '../sim/roadGraph';
-import type { CityDef, CityState, ThemeMode, Vec2 } from '../sim/types';
+import type { CityDef, CityState, DistrictDef, ThemeMode, Vec2 } from '../sim/types';
+
+export interface BuildingLot {
+  pos: Vec2;
+  curbPos: Vec2;
+  districtKind: DistrictDef['kind'];
+  isCarFree: boolean;
+}
 
 export interface AmbientCarAgent {
   fromNode: number;
@@ -12,14 +19,25 @@ export interface AmbientCarAgent {
   warm: boolean;
 }
 
+type PersonState = 'indoors' | 'to-curb' | 'walking' | 'driving' | 'to-building';
+
 export interface AmbientPersonAgent {
   kind: 'resident' | 'tourist';
+  state: PersonState;
+  stateTimer: number;
+  homeIdx: number;
+  curBuildingIdx: number;
+  targetBuildingIdx: number | null;
+  targetPos: Vec2;
   fromNode: number;
   toNode: number;
+  stepsRemaining: number;
   t: number;
   side: 1 | -1;
-  speed: number;
-  waitSec: number;
+  walkSpeed: number;
+  carSpeed: number;
+  carWarm: boolean;
+  pos: Vec2;
 }
 
 export interface AmbientBoatAgent {
@@ -29,6 +47,9 @@ export interface AmbientBoatAgent {
   dir: 1 | -1;
   speed: number;
 }
+
+/** Single uniform dot radius for every person (indoors, walking, entering/exiting buildings). */
+export const PERSON_DOT_RADIUS = 1.9;
 
 function seededRand(seed: number): () => number {
   let s = seed >>> 0;
@@ -45,59 +66,63 @@ function isOnAnyLand(def: CityDef, pt: Vec2): boolean {
   return false;
 }
 
-function nodeDemandWeight(def: CityDef, nodePos: Vec2, city: CityState | null): number {
-  const d = findDistrictAt(def, nodePos);
-  let w = d ? d.demandDensity * d.demandDensity : 0.7;
-  for (const lm of def.landmarks) {
-    if (dist(nodePos, lm.pos) <= lm.radius * 1.15) w += 0.9;
-  }
-  if (dist(nodePos, def.gateway.pos) < 260) w += 1.2;
-  if (dist(nodePos, def.hubPos) < 260) w += 1.1;
-  if (city) {
-    for (const st of city.stations) {
-      const anchor = st.roadSnapPos ?? st.pos;
-      if (dist(nodePos, anchor) < 160) {
-        w += 0.8 + (st.queue / Math.max(1, st.capacity)) * 1.1;
-      }
-    }
-  }
-  return w;
+function isCarFreePoint(def: CityDef, pt: Vec2): boolean {
+  return findDistrictAt(def, pt)?.modeRestriction === 'car-free';
 }
 
 export class AmbientAgentSystem {
   private cars: AmbientCarAgent[] = [];
   private people: AmbientPersonAgent[] = [];
   private boats: AmbientBoatAgent[] = [];
+  private buildings: BuildingLot[] = [];
+  private homeIndices: number[] = [];
+  private workIndices: number[] = [];
   private rand: () => number = seededRand(1337);
   private cityDef: CityDef | null = null;
   private graph: RoadGraph | null = null;
-  private weightedNodes: Array<{ id: number; cumWeight: number }> = [];
-  private totalNodeWeight = 0;
+  private carAdj: Array<Array<{ to: number; isBridge?: boolean }>> = [];
+  private carNodes: number[] = [];
+  private walkNodes: number[] = [];
 
-  private pickWeightedNode(rand: () => number): number {
-    if (!this.graph || this.weightedNodes.length === 0) return 0;
-    const r = rand() * this.totalNodeWeight;
-    for (const entry of this.weightedNodes) {
-      if (r <= entry.cumWeight) return entry.id;
+  private findNearestNode(pos: Vec2, allowCarOnly = false): number {
+    const g = this.graph;
+    if (!g) return 0;
+    const pool = allowCarOnly ? this.carNodes : this.walkNodes;
+    if (pool.length === 0) return 0;
+    let best = pool[0];
+    let bestD = Infinity;
+    for (const id of pool) {
+      const n = g.nodes[id];
+      const d = Math.hypot(n.x - pos.x, n.y - pos.y);
+      if (d < bestD) {
+        bestD = d;
+        best = id;
+      }
     }
-    return this.weightedNodes[this.weightedNodes.length - 1].id;
+    return best;
   }
 
-  private pickNextEdge(fromNode: number, prevNode: number, preferPos?: Vec2 | null): number {
-    if (!this.graph) return fromNode;
-    const edges = this.graph.adj[fromNode];
-    if (!edges || edges.length === 0) return fromNode;
-    const candidates = edges.length > 1 ? edges.filter((e) => e.to !== prevNode) : edges;
-    if (preferPos && candidates.length > 1 && this.rand() < 0.72) {
-      const curNode = this.graph.nodes[fromNode];
+  private pickNextEdge(
+    fromNode: number,
+    prevNode: number,
+    preferPos: Vec2 | null,
+    useCarAdj: boolean
+  ): number {
+    const g = this.graph;
+    if (!g) return fromNode;
+    const list = useCarAdj ? this.carAdj[fromNode] : g.adj[fromNode];
+    if (!list || list.length === 0) return fromNode;
+    const candidates = list.length > 1 ? list.filter((e) => e.to !== prevNode) : list;
+    if (preferPos && candidates.length > 1 && this.rand() < 0.78) {
+      const curNode = g.nodes[fromNode];
       const curD = Math.hypot(preferPos.x - curNode.x, preferPos.y - curNode.y);
       let best = candidates[0].to;
       let bestScore = Infinity;
       for (const e of candidates) {
-        const n = this.graph.nodes[e.to];
+        const n = g.nodes[e.to];
         const nd = Math.hypot(preferPos.x - n.x, preferPos.y - n.y);
-        const jitter = (this.rand() - 0.5) * 90;
-        if (nd + jitter < bestScore && nd <= curD + 220) {
+        const jitter = (this.rand() - 0.5) * 85;
+        if (nd + jitter < bestScore && nd <= curD + 240) {
           bestScore = nd + jitter;
           best = e.to;
         }
@@ -107,32 +132,56 @@ export class AmbientAgentSystem {
     return candidates[Math.floor(this.rand() * candidates.length)].to;
   }
 
-  public reset(def: CityDef, seed = 9001): void {
+  public reset(def: CityDef, seed = 9001, buildings: BuildingLot[] = []): void {
     this.cityDef = def;
     this.graph = getCityRoadGraph(def);
     this.rand = seededRand(seed);
     this.cars = [];
     this.people = [];
     this.boats = [];
-    this.weightedNodes = [];
-    this.totalNodeWeight = 0;
+    this.buildings = buildings;
+    this.homeIndices = [];
+    this.workIndices = [];
+    this.carAdj = [];
+    this.carNodes = [];
+    this.walkNodes = [];
 
-    const g = this.graph;
-    const connectedNodes: number[] = [];
-    for (let i = 0; i < g.nodes.length; i++) {
-      if ((g.adj[i]?.length ?? 0) > 0) {
-        connectedNodes.push(i);
-        const w = nodeDemandWeight(def, g.nodes[i], null);
-        this.totalNodeWeight += w;
-        this.weightedNodes.push({ id: i, cumWeight: this.totalNodeWeight });
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (b.districtKind === 'residential' || b.districtKind === 'historic') {
+        this.homeIndices.push(i);
+      }
+      if (b.districtKind === 'core' || b.districtKind === 'market' || b.districtKind === 'campus' || b.districtKind === 'industrial') {
+        this.workIndices.push(i);
       }
     }
+    if (this.homeIndices.length === 0) {
+      this.homeIndices = buildings.map((_, i) => i);
+    }
+    if (this.workIndices.length === 0) {
+      this.workIndices = buildings.map((_, i) => i);
+    }
 
-    // 1. Pre-seed RoadGraph cars (traverse entire network + bridges, turning smoothly at intersections)
-    if (connectedNodes.length > 0) {
-      for (let i = 0; i < 82; i++) {
-        const fromNode = connectedNodes[Math.floor(this.rand() * connectedNodes.length)];
-        const edges = g.adj[fromNode];
+    const g = this.graph;
+    for (let i = 0; i < g.nodes.length; i++) {
+      const edges = g.adj[i] ?? [];
+      if (edges.length > 0) this.walkNodes.push(i);
+      const a = g.nodes[i];
+      const allowed = edges.filter((e) => {
+        const b = g.nodes[e.to];
+        if (!b) return false;
+        const mid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+        return !isCarFreePoint(def, a) && !isCarFreePoint(def, b) && !isCarFreePoint(def, mid);
+      });
+      this.carAdj.push(allowed);
+      if (allowed.length > 0) this.carNodes.push(i);
+    }
+
+    // 1. Background through-traffic cars (strictly excluded from car-free districts!)
+    if (this.carNodes.length > 0) {
+      for (let i = 0; i < 62; i++) {
+        const fromNode = this.carNodes[Math.floor(this.rand() * this.carNodes.length)];
+        const edges = this.carAdj[fromNode];
         const toNode = edges[Math.floor(this.rand() * edges.length)].to;
         this.cars.push({
           fromNode,
@@ -144,55 +193,51 @@ export class AmbientAgentSystem {
       }
     }
 
-    // 2. Pre-seed RoadGraph sidewalk residents (weighted by district density, landmarks & hub)
-    if (this.weightedNodes.length > 0) {
-      for (let i = 0; i < 120; i++) {
-        const fromNode = this.pickWeightedNode(this.rand);
-        const edges = g.adj[fromNode];
-        if (!edges || edges.length === 0) continue;
+    // 2. Commuters & Tourists with real home <-> work <-> airport <-> car <-> indoors lifecycle
+    if (this.walkNodes.length > 0) {
+      const spawnPerson = (kind: 'resident' | 'tourist'): AmbientPersonAgent => {
+        const homeIdx =
+          this.buildings.length > 0
+            ? this.homeIndices[Math.floor(this.rand() * this.homeIndices.length)]
+            : -1;
+        const homeB = homeIdx >= 0 ? this.buildings[homeIdx] : null;
+        const startNode = homeB
+          ? this.findNearestNode(homeB.curbPos, false)
+          : this.walkNodes[Math.floor(this.rand() * this.walkNodes.length)];
+        const edges = g.adj[startNode];
         const toNode = edges[Math.floor(this.rand() * edges.length)].to;
-        this.people.push({
-          kind: 'resident',
-          fromNode,
+        const startState: PersonState =
+          homeB && this.rand() < 0.32 ? 'indoors' : 'walking';
+        const nodePos = g.nodes[startNode];
+        return {
+          kind,
+          state: startState,
+          stateTimer: startState === 'indoors' ? this.rand() * 6 : 0,
+          homeIdx,
+          curBuildingIdx: homeIdx,
+          targetBuildingIdx: null,
+          targetPos: def.hubPos,
+          fromNode: startNode,
           toNode,
+          stepsRemaining: 2 + Math.floor(this.rand() * 6),
           t: this.rand(),
           side: this.rand() < 0.5 ? 1 : -1,
-          speed: 18 + this.rand() * 14,
-          waitSec: this.rand() * 1.5,
-        });
-      }
+          walkSpeed: kind === 'tourist' ? 16 + this.rand() * 10 : 19 + this.rand() * 13,
+          carSpeed: 40 + this.rand() * 26,
+          carWarm: this.rand() < 0.55,
+          pos: startState === 'indoors' && homeB ? { ...homeB.pos } : { ...nodePos },
+        };
+      };
 
-      // 3. Pre-seed tourist sidewalk walkers biased toward Gateway, landmarks & parks
+      for (let i = 0; i < 120; i++) {
+        this.people.push(spawnPerson('resident'));
+      }
       for (let i = 0; i < 65; i++) {
-        const poi = this.pickTouristPoi(def, null);
-        let bestId = this.pickWeightedNode(this.rand);
-        if (this.rand() < 0.72) {
-          let bestD = Infinity;
-          for (const nid of connectedNodes) {
-            const n = g.nodes[nid];
-            const d = Math.hypot(n.x - poi.x, n.y - poi.y);
-            if (d < bestD) {
-              bestD = d;
-              bestId = nid;
-            }
-          }
-        }
-        const edges = g.adj[bestId];
-        if (!edges || edges.length === 0) continue;
-        const toNode = edges[Math.floor(this.rand() * edges.length)].to;
-        this.people.push({
-          kind: 'tourist',
-          fromNode: bestId,
-          toNode,
-          t: this.rand(),
-          side: this.rand() < 0.5 ? 1 : -1,
-          speed: 15 + this.rand() * 11,
-          waitSec: this.rand() * 2,
-        });
+        this.people.push(spawnPerson('tourist'));
       }
     }
 
-    // 4. Harbor ambient boats on open water segments avoiding land polygons
+    // 3. Harbor ambient boats on open water segments avoiding land polygons
     for (let attempt = 0; attempt < 36 && this.boats.length < 7; attempt++) {
       const x1 = 120 + this.rand() * (def.worldWidth - 240);
       const y1 = 120 + this.rand() * (def.worldHeight - 240);
@@ -203,7 +248,13 @@ export class AmbientAgentSystem {
       let clear = true;
       for (let s = 0; s <= 10; s++) {
         const p = { x: x1 + (x2 - x1) * (s / 10), y: y1 + (y2 - y1) * (s / 10) };
-        if (p.x < 40 || p.x > def.worldWidth - 40 || p.y < 40 || p.y > def.worldHeight - 40 || isOnAnyLand(def, p)) {
+        if (
+          p.x < 40 ||
+          p.x > def.worldWidth - 40 ||
+          p.y < 40 ||
+          p.y > def.worldHeight - 40 ||
+          isOnAnyLand(def, p)
+        ) {
           clear = false;
           break;
         }
@@ -222,35 +273,94 @@ export class AmbientAgentSystem {
     }
   }
 
-  private pickTouristPoi(def: CityDef, city: CityState | null): Vec2 {
-    const pois: Vec2[] = [];
-    if (def.gateway?.pos) {
-      pois.push(def.gateway.pos, def.gateway.pos);
-    }
-    for (const lm of def.landmarks) pois.push(lm.pos, lm.pos);
-    if (city) {
-      for (const st of city.stations) {
-        if (st.isHub || st.isInternationalGateway) pois.push(st.roadSnapPos ?? st.pos);
+  private chooseDestination(
+    p: AmbientPersonAgent,
+    def: CityDef,
+    city: CityState
+  ): { targetPos: Vec2; targetBuildingIdx: number | null; useCar: boolean } {
+    const rush = getRushPhaseInfo(city.clockHour ?? 7.5);
+    const curB = p.curBuildingIdx >= 0 ? this.buildings[p.curBuildingIdx] : null;
+    const isAtHome = p.curBuildingIdx === p.homeIdx;
+
+    if (p.kind === 'tourist') {
+      // Tourists circulate between Airport/Gateway, Landmarks, and Stations
+      const roll = this.rand();
+      let dest: Vec2 = def.gateway.pos;
+      let bIdx: number | null = null;
+      if (roll < 0.3) {
+        dest = def.gateway.pos;
+      } else if (roll < 0.68 && def.landmarks.length > 0) {
+        dest = def.landmarks[Math.floor(this.rand() * def.landmarks.length)].pos;
+      } else if (city.stations.length > 0 && roll < 0.88) {
+        const st = city.stations[Math.floor(this.rand() * city.stations.length)];
+        dest = st.roadSnapPos ?? st.pos;
+      } else if (this.workIndices.length > 0) {
+        bIdx = this.workIndices[Math.floor(this.rand() * this.workIndices.length)];
+        dest = this.buildings[bIdx].curbPos;
       }
+      const inCarFree = curB ? curB.isCarFree : isCarFreePoint(def, p.pos);
+      const destCarFree = isCarFreePoint(def, dest);
+      const useCar = !inCarFree && !destCarFree && this.carNodes.length > 0 && this.rand() < 0.25;
+      return { targetPos: dest, targetBuildingIdx: bIdx, useCar };
     }
-    if (pois.length === 0) return { ...def.hubPos };
-    return pois[Math.floor(this.rand() * pois.length)];
+
+    // Resident schedule: morning rush -> work/station; evening rush -> home; else mix
+    let bIdx: number | null = null;
+    let dest: Vec2 = def.hubPos;
+    if (rush.phase === 'morning-rush' || (rush.phase === 'midday' && isAtHome)) {
+      if (city.stations.length > 0 && this.rand() < 0.38) {
+        const st = city.stations[Math.floor(this.rand() * city.stations.length)];
+        dest = st.roadSnapPos ?? st.pos;
+      } else if (this.workIndices.length > 0) {
+        bIdx = this.workIndices[Math.floor(this.rand() * this.workIndices.length)];
+        dest = this.buildings[bIdx].curbPos;
+      }
+    } else if (rush.phase === 'evening-rush' || rush.phase === 'night') {
+      if (p.homeIdx >= 0 && this.buildings[p.homeIdx]) {
+        bIdx = p.homeIdx;
+        dest = this.buildings[p.homeIdx].curbPos;
+      }
+    } else if (this.buildings.length > 0) {
+      bIdx = Math.floor(this.rand() * this.buildings.length);
+      dest = this.buildings[bIdx].curbPos;
+    }
+
+    const inCarFree = curB ? curB.isCarFree : isCarFreePoint(def, p.pos);
+    const destCarFree = isCarFreePoint(def, dest);
+    const distMeters = Math.hypot(dest.x - p.pos.x, dest.y - p.pos.y);
+    const useCar =
+      !inCarFree &&
+      !destCarFree &&
+      distMeters > 260 &&
+      this.carNodes.length > 0 &&
+      this.rand() < 0.35;
+    return { targetPos: dest, targetBuildingIdx: bIdx, useCar };
   }
 
-  private pickResidentBias(def: CityDef, city: CityState): Vec2 | null {
-    const rush = getRushPhaseInfo(city.clockHour ?? 7.5);
-    if (city.stations.length > 0 && (rush.phase === 'morning-rush' || rush.phase === 'evening-rush')) {
-      const crowded = [...city.stations].sort(
-        (a, b) => b.queue / Math.max(1, b.capacity) - a.queue / Math.max(1, a.capacity)
-      );
-      const pick = crowded[Math.floor(this.rand() * Math.min(3, crowded.length))];
-      return pick.roadSnapPos ?? pick.pos;
-    }
-    if (this.rand() < 0.4 && city.stations.length > 0) {
-      const pick = city.stations[Math.floor(this.rand() * city.stations.length)];
-      return pick.roadSnapPos ?? pick.pos;
-    }
-    return def.hubPos;
+  private drawCarShape(
+    g: Graphics,
+    cx: number,
+    cy: number,
+    tx: number,
+    ty: number,
+    warm: boolean,
+    isDark: boolean,
+    pal: { carWarm: number; carCool: number }
+  ): void {
+    const xf = (lx: number, ly: number): [number, number] => [cx + lx * tx - ly * ty, cy + lx * ty + ly * tx];
+    g.beginPath();
+    g.poly([...xf(-4.2, -2.2), ...xf(4.2, -2.2), ...xf(4.2, 2.2), ...xf(-4.2, 2.2)], true);
+    g.fill(warm ? pal.carWarm : pal.carCool);
+    g.beginPath();
+    g.poly([...xf(0.6, -1.6), ...xf(2.8, -1.5), ...xf(2.8, 1.5), ...xf(0.6, 1.6)], true);
+    g.fill(0x0f172a);
+    g.beginPath();
+    g.circle(...xf(4.4, -1.3), 1.0);
+    g.circle(...xf(4.4, 1.3), 1.0);
+    g.fill(isDark ? 0xfef08a : 0xffffff);
+    g.beginPath();
+    g.circle(...xf(-4.4, 0), 0.9);
+    g.fill({ color: 0xef4444, alpha: isDark ? 0.72 : 0.45 });
   }
 
   public updateAndDraw(
@@ -266,7 +376,7 @@ export class AmbientAgentSystem {
     g.clear();
 
     const traffic = Math.max(0, Math.min(100, city.trafficIndex ?? 45));
-    const activeCars = Math.min(this.cars.length, Math.max(20, Math.round(20 + (traffic / 100) * 62)));
+    const activeCars = Math.min(this.cars.length, Math.max(12, Math.round(12 + (traffic / 100) * 50)));
 
     const pop = city.population ?? 120000;
     const activeResidents = Math.min(120, Math.max(36, Math.round(36 + ((pop - 100000) / 350000) * 84)));
@@ -276,6 +386,7 @@ export class AmbientAgentSystem {
     const activeTourists = Math.min(65, Math.max(12, Math.round(12 + (tourism / 100) * 38 + gwLvl * 4)));
 
     const isDark = theme === 'dark';
+    const speedFactor = traffic > 75 ? 0.65 : traffic > 55 ? 0.85 : 1.05;
 
     // 1. Ambient harbor boats
     for (const boat of this.boats) {
@@ -306,8 +417,7 @@ export class AmbientAgentSystem {
       g.stroke({ width: 1.2, color: 0x0284c7, alpha: 0.65 });
     }
 
-    // 2. Full-network RoadGraph cars (+3.8px right-hand lane, turning cleanly at intersections)
-    const speedFactor = traffic > 75 ? 0.65 : traffic > 55 ? 0.85 : 1.05;
+    // 2. Background through-traffic cars (strictly excluded from car-free districts)
     for (let i = 0; i < activeCars; i++) {
       const car = this.cars[i];
       const a = graph.nodes[car.fromNode];
@@ -316,7 +426,7 @@ export class AmbientAgentSystem {
       const segLen = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
       car.t += (car.speed * speedFactor * dt) / segLen;
       if (car.t >= 1) {
-        const next = this.pickNextEdge(car.toNode, car.fromNode);
+        const next = this.pickNextEdge(car.toNode, car.fromNode, null, true);
         car.fromNode = car.toNode;
         car.toNode = next;
         car.t = car.t - Math.floor(car.t);
@@ -329,27 +439,12 @@ export class AmbientAgentSystem {
       const len = Math.max(1, Math.hypot(dx, dy));
       const tx = dx / len;
       const ty = dy / len;
-      // Right-hand lane offset: (-ty, tx) * 3.8
       const cx = p0.x + dx * car.t - ty * 3.8;
       const cy = p0.y + dy * car.t + tx * 3.8;
-      const xf = (lx: number, ly: number): [number, number] => [cx + lx * tx - ly * ty, cy + lx * ty + ly * tx];
-
-      g.beginPath();
-      g.poly([...xf(-4.2, -2.2), ...xf(4.2, -2.2), ...xf(4.2, 2.2), ...xf(-4.2, 2.2)], true);
-      g.fill(car.warm ? pal.carWarm : pal.carCool);
-      g.beginPath();
-      g.poly([...xf(0.6, -1.6), ...xf(2.8, -1.5), ...xf(2.8, 1.5), ...xf(0.6, 1.6)], true);
-      g.fill(0x0f172a);
-      g.beginPath();
-      g.circle(...xf(4.4, -1.3), 1.0);
-      g.circle(...xf(4.4, 1.3), 1.0);
-      g.fill(isDark ? 0xfef08a : 0xffffff);
-      g.beginPath();
-      g.circle(...xf(-4.4, 0), 0.9);
-      g.fill({ color: 0xef4444, alpha: isDark ? 0.72 : 0.45 });
+      this.drawCarShape(g, cx, cy, tx, ty, car.warm, isDark, pal);
     }
 
-    // 3. RoadGraph sidewalk pedestrians (r = 1.6px residents / 1.7px tourists; zero water/house clipping!)
+    // 3. Living Residents & Tourists (uniform PERSON_DOT_RADIUS everywhere: indoors, walking, entering/exiting!)
     const resColor = isDark ? 0x38bdf8 : 0x2563eb;
     const tourColor = isDark ? 0xfacc15 : 0xd97706;
     let resCount = 0;
@@ -364,25 +459,141 @@ export class AmbientAgentSystem {
         tourCount += 1;
       }
 
-      if (p.waitSec > 0) {
-        p.waitSec -= dt;
-      } else {
-        const a = graph.nodes[p.fromNode];
-        const b = graph.nodes[p.toNode];
-        if (!a || !b) continue;
-        const segLen = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
-        p.t += (p.speed * dt) / segLen;
+      if (p.state === 'indoors') {
+        p.stateTimer -= dt;
+        const curB = p.curBuildingIdx >= 0 ? this.buildings[p.curBuildingIdx] : null;
+        if (curB) {
+          p.pos = curB.pos;
+          g.beginPath();
+          g.circle(curB.pos.x, curB.pos.y, PERSON_DOT_RADIUS);
+          g.fill({
+            color: p.kind === 'tourist' ? tourColor : resColor,
+            alpha: isDark ? 0.62 : 0.48,
+          });
+        }
+        if (p.stateTimer <= 0) {
+          const dest = this.chooseDestination(p, def, city);
+          p.targetPos = dest.targetPos;
+          p.targetBuildingIdx = dest.targetBuildingIdx;
+          if (curB) {
+            p.state = 'to-curb';
+            p.t = 0;
+            // Temporarily store intended car mode inside stepsRemaining negative flag? Simpler: check after arriving at curb.
+          } else {
+            p.state = dest.useCar ? 'driving' : 'walking';
+            p.stepsRemaining = 3 + Math.floor(this.rand() * 5);
+            const node = this.findNearestNode(p.pos, dest.useCar);
+            p.fromNode = node;
+            p.toNode = this.pickNextEdge(node, node, p.targetPos, dest.useCar);
+            p.t = 0;
+          }
+        }
+        continue;
+      }
+
+      if (p.state === 'to-curb') {
+        const curB = p.curBuildingIdx >= 0 ? this.buildings[p.curBuildingIdx] : null;
+        if (!curB) {
+          p.state = 'walking';
+          continue;
+        }
+        const d = Math.max(1, dist(curB.pos, curB.curbPos));
+        p.t += (p.walkSpeed * dt) / d;
+        const f = Math.min(1, p.t);
+        p.pos = {
+          x: curB.pos.x + (curB.curbPos.x - curB.pos.x) * f,
+          y: curB.pos.y + (curB.curbPos.y - curB.pos.y) * f,
+        };
         if (p.t >= 1) {
-          const bias =
-            p.kind === 'tourist'
-              ? this.pickTouristPoi(def, city)
-              : this.pickResidentBias(def, city);
-          const next = this.pickNextEdge(p.toNode, p.fromNode, bias);
+          const inCarFree = curB.isCarFree;
+          const destCarFree = isCarFreePoint(def, p.targetPos);
+          const tripDist = dist(p.pos, p.targetPos);
+          const useCar =
+            !inCarFree &&
+            !destCarFree &&
+            tripDist > 260 &&
+            this.carNodes.length > 0 &&
+            this.rand() < (p.kind === 'resident' ? 0.36 : 0.22);
+          p.state = useCar ? 'driving' : 'walking';
+          p.fromNode = this.findNearestNode(curB.curbPos, useCar);
+          p.toNode = this.pickNextEdge(p.fromNode, p.fromNode, p.targetPos, useCar);
+          p.stepsRemaining = 3 + Math.floor(this.rand() * 6);
+          p.t = 0;
+        }
+        g.beginPath();
+        g.circle(p.pos.x, p.pos.y, PERSON_DOT_RADIUS);
+        g.fill({ color: p.kind === 'tourist' ? tourColor : resColor, alpha: isDark ? 0.9 : 0.84 });
+        continue;
+      }
+
+      if (p.state === 'to-building') {
+        const tb = p.targetBuildingIdx !== null ? this.buildings[p.targetBuildingIdx] : null;
+        if (!tb) {
+          p.state = 'walking';
+          continue;
+        }
+        const d = Math.max(1, dist(tb.curbPos, tb.pos));
+        p.t += (p.walkSpeed * dt) / d;
+        const f = Math.min(1, p.t);
+        p.pos = {
+          x: tb.curbPos.x + (tb.pos.x - tb.curbPos.x) * f,
+          y: tb.curbPos.y + (tb.pos.y - tb.curbPos.y) * f,
+        };
+        if (p.t >= 1) {
+          p.curBuildingIdx = p.targetBuildingIdx ?? -1;
+          p.state = 'indoors';
+          p.stateTimer = 3.5 + this.rand() * 7.5;
+          p.t = 0;
+        }
+        g.beginPath();
+        g.circle(p.pos.x, p.pos.y, PERSON_DOT_RADIUS);
+        g.fill({ color: p.kind === 'tourist' ? tourColor : resColor, alpha: isDark ? 0.9 : 0.84 });
+        continue;
+      }
+
+      const isDriving = p.state === 'driving';
+      const a = graph.nodes[p.fromNode];
+      const b = graph.nodes[p.toNode];
+      if (!a || !b) {
+        p.state = 'walking';
+        p.fromNode = this.findNearestNode(p.pos, false);
+        p.toNode = this.pickNextEdge(p.fromNode, p.fromNode, p.targetPos, false);
+        p.t = 0;
+        continue;
+      }
+      const segLen = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
+      p.t += ((isDriving ? p.carSpeed * speedFactor : p.walkSpeed) * dt) / segLen;
+      if (p.t >= 1) {
+        p.stepsRemaining -= 1;
+        const reachedTarget =
+          p.stepsRemaining <= 0 || dist(b, p.targetPos) < 120;
+        if (reachedTarget) {
+          if (p.targetBuildingIdx !== null && this.buildings[p.targetBuildingIdx]) {
+            p.state = 'to-building';
+            p.t = 0;
+            p.pos = { ...this.buildings[p.targetBuildingIdx].curbPos };
+            continue;
+          }
+          // Arrived at Airport / Landmark / Station — pick a new destination immediately
+          const nextDest = this.chooseDestination(p, def, city);
+          p.targetPos = nextDest.targetPos;
+          p.targetBuildingIdx = nextDest.targetBuildingIdx;
+          p.state = nextDest.useCar && !isCarFreePoint(def, b) ? 'driving' : 'walking';
+          p.stepsRemaining = 3 + Math.floor(this.rand() * 5);
+        }
+        const stillCar = p.state === 'driving';
+        const next = this.pickNextEdge(p.toNode, p.fromNode, p.targetPos, stillCar);
+        if (stillCar && next === p.toNode) {
+          // Dead end on car graph (e.g., border of car-free zone) -> park & continue on foot!
+          p.state = 'walking';
+          const walkNext = this.pickNextEdge(p.toNode, p.fromNode, p.targetPos, false);
+          p.fromNode = p.toNode;
+          p.toNode = walkNext;
+        } else {
           p.fromNode = p.toNode;
           p.toNode = next;
-          p.t = 0;
-          if (this.rand() < 0.22) p.waitSec = 0.5 + this.rand() * 1.4;
         }
+        p.t = 0;
       }
 
       const p0 = graph.nodes[p.fromNode];
@@ -391,23 +602,30 @@ export class AmbientAgentSystem {
       const dx = p1.x - p0.x;
       const dy = p1.y - p0.y;
       const len = Math.max(1, Math.hypot(dx, dy));
-      const nx = -dy / len;
-      const ny = dx / len;
-      const sidewalkOffset = 11 * p.side;
-      const px = p0.x + dx * p.t + nx * sidewalkOffset;
-      const py = p0.y + dy * p.t + ny * sidewalkOffset;
+      const tx = dx / len;
+      const ty = dy / len;
 
-      // Stay strictly on road sidewalks (allow bridges since road graph bridges connect islands)
-      const isBridgeEdge = graph.adj[p.fromNode]?.some((e) => e.to === p.toNode && e.isBridge);
-      const drawX = isBridgeEdge || isOnAnyLand(def, { x: px, y: py }) ? px : p0.x + dx * p.t;
-      const drawY = isBridgeEdge || isOnAnyLand(def, { x: px, y: py }) ? py : p0.y + dy * p.t;
-
-      g.beginPath();
-      g.circle(drawX, drawY, p.kind === 'tourist' ? 1.7 : 1.6);
-      g.fill({
-        color: p.kind === 'tourist' ? tourColor : resColor,
-        alpha: isDark ? 0.88 : 0.82,
-      });
+      if (p.state === 'driving') {
+        const cx = p0.x + dx * p.t - ty * 3.8;
+        const cy = p0.y + dy * p.t + tx * 3.8;
+        p.pos = { x: cx, y: cy };
+        this.drawCarShape(g, cx, cy, tx, ty, p.carWarm, isDark, pal);
+      } else {
+        const nx = -ty;
+        const ny = tx;
+        const px = p0.x + dx * p.t + nx * 11 * p.side;
+        const py = p0.y + dy * p.t + ny * 11 * p.side;
+        const isBridgeEdge = graph.adj[p.fromNode]?.some((e) => e.to === p.toNode && e.isBridge);
+        const drawX = isBridgeEdge || isOnAnyLand(def, { x: px, y: py }) ? px : p0.x + dx * p.t;
+        const drawY = isBridgeEdge || isOnAnyLand(def, { x: px, y: py }) ? py : p0.y + dy * p.t;
+        p.pos = { x: drawX, y: drawY };
+        g.beginPath();
+        g.circle(drawX, drawY, PERSON_DOT_RADIUS);
+        g.fill({
+          color: p.kind === 'tourist' ? tourColor : resColor,
+          alpha: isDark ? 0.9 : 0.84,
+        });
+      }
     }
   }
 }

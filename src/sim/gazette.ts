@@ -264,6 +264,28 @@ const CITY_FLAVOR_DISPATCHES: Record<CityId, Array<{ headline: string; body: str
       body: 'After twelve kilometers of switchbacks, hikers unanimously declared public transit humanity’s finest invention.',
     },
   ],
+  'solara-peninsula': [
+    {
+      headline: 'Lighthouse Cay Remains Blissfully Quiet After Dusk',
+      body: 'With zero cars and narrow local lanes, evening island strolls draw record visitors from Solara Promenade.',
+    },
+    {
+      headline: 'Volcanic Observatory Spots Record Sunset Ferry Wake',
+      body: 'Staff briefly paused star calibration to photograph glowing turquoise ripples sweeping across Marina Cove.',
+    },
+    {
+      headline: 'Suncrest Mesa Residents Celebrate Clear Horizon Lines',
+      body: 'Height limits keep elevated viaducts off the mesa ridge while underground metro and trams glide silently below.',
+    },
+    {
+      headline: 'Basalt Docks Espresso Cart Sets Morning Commuter Record',
+      body: 'Baristas poured 420 cortados before 9 AM as harbor shift workers lined up along the sea wall.',
+    },
+    {
+      headline: 'Solara Airfield Posts Best Tourism Season on Record',
+      body: 'Fresh coastal breezes and reliable airport connections turned the volcanic headland into a year-round favorite.',
+    },
+  ],
 };
 
 const UNIVERSAL_QUIRKY_NEWS: Array<{ headline: string; body: string }> = [

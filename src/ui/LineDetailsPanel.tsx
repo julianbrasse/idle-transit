@@ -6,6 +6,7 @@ import {
   MAX_LINE_DEPOT_LEVEL,
   MAX_VARIANT_RANK,
   MODE_META,
+  MODE_ORDER,
   getStarterUnlockedVariantIds,
   getVariantById,
   getVariantUpgradeCost,
@@ -14,6 +15,7 @@ import {
 import {
   formatMoney,
   getLineEffectiveCapacity,
+  getLineModeChangeCost,
   getLineTicketFare,
   getLineTrafficSpeedMult,
   getLineUpgradeCost,
@@ -22,7 +24,7 @@ import {
   getVariantEffectiveStats,
   getVehicleDeployCost,
 } from '../sim/engine';
-import type { CityState, CompanyState, TransitLineState } from '../sim/types';
+import type { CityState, CompanyState, TransitLineState, TransitMode } from '../sim/types';
 import {
   IconCheck,
   IconClose,
@@ -57,6 +59,7 @@ export interface LineDetailsPanelProps {
   onSetLineColor: (lineId: string, hex: string) => void;
   onReorderStop: (lineId: string, fromIdx: number, toIdx: number) => void;
   onRemoveStop: (lineId: string, stationId: string) => void;
+  onChangeLineMode?: (lineId: string, mode: TransitMode) => void;
   onFocusStation?: (stationId: string) => void;
   onOpenFares?: () => void;
 }
@@ -78,6 +81,7 @@ export function LineDetailsPanel({
   onSetLineColor,
   onReorderStop,
   onRemoveStop,
+  onChangeLineMode,
   onFocusStation,
   onOpenFares,
 }: LineDetailsPanelProps) {
@@ -222,6 +226,47 @@ export function LineDetailsPanel({
             idPrefix={`line-color-${line.code}`}
           />
         </>
+      )}
+
+      {/* Line Mode Switcher */}
+      {onChangeLineMode && (company.unlockedTechModes ?? ['bus']).length > 1 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span className="section-label">Transit Mode</span>
+          <div className="lines-filter-row" aria-label={`Convert ${line.code} mode`}>
+            {MODE_ORDER.filter((m) => (company.unlockedTechModes ?? ['bus']).includes(m)).map((m) => {
+              const active = line.mode === m;
+              const cost = getLineModeChangeCost(line, m);
+              return (
+                <button
+                  key={m}
+                  id={`line-mode-switch-${line.code}-${m}`}
+                  type="button"
+                  className={`line-toggle-chip ${active ? 'active' : ''}`}
+                  style={
+                    active
+                      ? { borderColor: MODE_META[m].color, background: `${MODE_META[m].color}22` }
+                      : undefined
+                  }
+                  disabled={active}
+                  onClick={() => onChangeLineMode(line.id, m)}
+                  title={
+                    active
+                      ? `Current mode: ${MODE_META[m].label}`
+                      : `Convert ${line.code} to ${MODE_META[m].label} (${cost === 0 ? 'Free' : formatMoney(cost)})`
+                  }
+                >
+                  <ModeIcon mode={m} size={13} />
+                  <span>{MODE_META[m].shortLabel}</span>
+                  {!active && (
+                    <span className="mono" style={{ fontSize: 11, color: 'var(--signal-gold)' }}>
+                      {cost === 0 ? 'Free' : formatMoney(cost)}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       )}
 
       {/* Vehicle Deploy / Retire */}

@@ -816,13 +816,6 @@ button:disabled {
 }
 
 /* Placement Mode Tray */
-.placement-tray {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  justify-content: space-between;
-  height: 100%;
-}
 
 .placement-info-row {
   display: flex;
@@ -1779,10 +1772,6 @@ button:disabled {
     justify-content: flex-start;
   }
 
-  .placement-tray {
-    height: auto;
-    gap: 12px;
-  }
 
   .placement-desktop-guide {
     display: flex;
@@ -3441,4 +3430,342 @@ button:disabled {
 .it-upgrade-row-btn {
   flex-shrink: 0;
   max-width: 118px;
+}
+
+/* =========================================================================
+ * v13.0.0: Unified VehicleModelCard, Time-of-Day Schedule, Depots & Charter
+ * ========================================================================= */
+
+.vmc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-elevated, var(--surface-well));
+  border: 1px solid var(--border-subtle);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.vmc-card--equipped {
+  border-color: var(--signal-cyan);
+  box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.25);
+}
+
+.vmc-card--locked {
+  opacity: 0.92;
+  border-style: dashed;
+}
+
+.vmc-card--compact {
+  padding: 8px 10px;
+  gap: 6px;
+}
+
+.vmc-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vmc-title-col {
+  min-width: 0;
+  flex: 1;
+}
+
+.vmc-mfr {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.vmc-name {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.vmc-tagline {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.vmc-unit-cost {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.vmc-unit-lbl {
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.vmc-unit-cost strong {
+  font-size: 12.5px;
+  color: var(--signal-gold);
+}
+
+.vmc-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.vmc-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 6px;
+  border-radius: 7px;
+  background: var(--surface-well);
+  border: 1px solid var(--border-subtle);
+}
+
+.vmc-stat-lbl {
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.vmc-stat-val {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.vmc-delta {
+  font-style: normal;
+  color: var(--signal-emerald);
+  font-size: 10.5px;
+}
+
+.vmc-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.vmc-actions > button {
+  flex: 1 1 120px;
+}
+
+/* Time-of-Day Schedule Matrix */
+.sched-matrix {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-well);
+  border: 1px solid var(--border-subtle);
+}
+
+.sched-periods {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.sched-period-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+}
+
+.sched-period-row.is-now {
+  background: rgba(34, 211, 238, 0.09);
+  border-color: rgba(34, 211, 238, 0.32);
+}
+
+.sched-period-lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.sched-period-lbl em {
+  font-style: normal;
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-left: 3px;
+}
+
+.sched-freq-btns {
+  display: flex;
+  gap: 4px;
+}
+
+.sched-freq-btn {
+  padding: 3px 7px;
+  font-size: 10.5px;
+  font-weight: 800;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.sched-freq-btn.is-active {
+  background: var(--signal-cyan);
+  border-color: var(--signal-cyan);
+  color: #06101c;
+}
+
+/* Floating Inspectors (DepotInspector & DistrictCharterCard) */
+.inspector-card {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  max-width: 400px;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-strong, var(--border-subtle));
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(12px);
+}
+
+.inspector-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inspector-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.inspector-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  color: var(--text-primary);
+}
+
+.inspector-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.depot-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.depot-stat-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: var(--surface-well);
+  border: 1px solid var(--border-subtle);
+}
+
+.depot-stat-box span {
+  font-size: 10px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.depot-stat-box strong {
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+.depot-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.charter-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.charter-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.charter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.depot-place-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--surface-panel);
+  border: 1px solid var(--signal-cyan);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .vmc-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .depot-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .inspector-card {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    max-width: none;
+  }
 }

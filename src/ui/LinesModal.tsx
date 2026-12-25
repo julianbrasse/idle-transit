@@ -1,22 +1,27 @@
 import { useState } from 'react';
 import {
-  DEPOT_UPGRADE_COSTS,
-  MAX_CITY_DEPOT_LEVEL,
   MODE_META,
   MODE_ORDER,
   getVariantById,
 } from '../sim/catalog';
 import {
   formatMoney,
-  formatRate,
-  getCityDepotVehicleBonus,
+  getCityDepotAutoRepairSec,
+  getCityDepotCapacity,
   getLineTicketFare,
   getLineTrafficSpeedMult,
   getLineVehicleCap,
+  getNextDepotBuildCost,
   getVariantEffectiveStats,
-  isDepotsUnlocked,
 } from '../sim/engine';
-import type { CityState, CompanyState, ServiceSchedule, TransitMode } from '../sim/types';
+import type {
+  CityState,
+  CompanyState,
+  DayPeriod,
+  ScheduleFrequency,
+  SchedulePresetId,
+  TransitMode,
+} from '../sim/types';
 import {
   IconChevronDown,
   IconChevronUp,
@@ -27,7 +32,7 @@ import {
   ModeIcon,
 } from './Icons';
 import { LineDetailsPanel } from './LineDetailsPanel';
-import { Badge, Button, Card, IconButton, Modal, StatBar, UpgradeRow } from './kit';
+import { Badge, Button, Card, IconButton, Modal, StatBar } from './kit';
 
 interface LinesModalProps {
   company: CompanyState;
@@ -41,6 +46,7 @@ interface LinesModalProps {
   onUnlockVariant: (variantId: string) => void;
   onUpgradeVariant: (variantId: string) => void;
   onStartCreateLine: () => void;
+  onStartPlaceDepot?: () => void;
   onPlaceOnLine: (lineId: string) => void;
   onEditRoute: (lineId: string) => void;
   onToggleLoop: (lineId: string) => void;
@@ -49,8 +55,8 @@ interface LinesModalProps {
   onReorderStop: (lineId: string, fromIdx: number, toIdx: number) => void;
   onRemoveStop: (lineId: string, stationId: string) => void;
   onChangeLineMode: (lineId: string, mode: TransitMode) => void;
-  onUpgradeCityDepot?: () => void;
-  onSetLineSchedule?: (lineId: string, schedule: ServiceSchedule) => void;
+  onSetLineSchedulePreset?: (lineId: string, presetId: SchedulePresetId) => void;
+  onSetLinePeriodFrequency?: (lineId: string, period: DayPeriod, freq: ScheduleFrequency) => void;
   onOpenResearch: () => void;
   onOpenFares: () => void;
 }
@@ -69,6 +75,7 @@ export function LinesModal({
   onUnlockVariant,
   onUpgradeVariant,
   onStartCreateLine,
+  onStartPlaceDepot,
   onPlaceOnLine,
   onEditRoute,
   onToggleLoop,
@@ -77,8 +84,8 @@ export function LinesModal({
   onReorderStop,
   onRemoveStop,
   onChangeLineMode,
-  onUpgradeCityDepot,
-  onSetLineSchedule,
+  onSetLineSchedulePreset,
+  onSetLinePeriodFrequency,
   onOpenResearch,
   onOpenFares,
 }: LinesModalProps) {
@@ -91,12 +98,11 @@ export function LinesModal({
   const lockedModes = MODE_ORDER.filter((m) => !(company.unlockedTechModes ?? ['bus']).includes(m));
   const visibleLines =
     filterMode === 'all' ? city.lines : city.lines.filter((l) => l.mode === filterMode);
-  const depotsOpen = isDepotsUnlocked(company, city);
-  const depotLvl = city.depotLevel ?? 0;
-  const depotMaxed = depotLvl >= MAX_CITY_DEPOT_LEVEL;
-  const depotCost = DEPOT_UPGRADE_COSTS[depotLvl] ?? 80000;
-  const depotBonusUnits = getCityDepotVehicleBonus(city);
-  const upkeepPerSec = city.telemetry.maintenancePerSec ?? 0;
+  const depotCount = city.depots?.length ?? 0;
+  const totalBays = getCityDepotCapacity(city, company);
+  const autoRepairSec = getCityDepotAutoRepairSec(city);
+  const nextDepotCost = getNextDepotBuildCost(city);
+  const baysFull = city.vehicles.length >= totalBays;
 
   return (
     <Modal
@@ -121,34 +127,36 @@ export function LinesModal({
       onClose={onClose}
       closeLabel="Close Lines"
     >
-      {/* Mid-game City Depot & Maintenance Card */}
-      <Card tone={depotsOpen ? 'default' : 'default'}>
-        {depotsOpen ? (
-          <UpgradeRow
-            id="city-depot-upgrade-row"
-            title="City Depot & Maintenance"
-            level={depotLvl}
-            maxLevel={MAX_CITY_DEPOT_LEVEL}
-            deltaText={
-              depotMaxed
-                ? `+${depotBonusUnits} Cap/Line · -${Math.round(Math.min(55, depotLvl * 8))}% Upkeep`
-                : `Upkeep ${formatRate(-upkeepPerSec)} · -8%/lv`
-            }
-            subtitle="Auto-repairs stalled units & boosts fleet cap (+1 unit/line every 2 levels). Upkeep is capped at 35% of revenue & $0 offline."
-            costText={formatMoney(depotCost)}
-            canAfford={city.cash >= depotCost}
-            maxed={depotMaxed}
-            accentColor="var(--signal-emerald)"
-            onUpgrade={() => onUpgradeCityDepot?.()}
-          />
-        ) : (
-          <div className="panel-row" style={{ gap: 8 }}>
-            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              <strong>City Depots &amp; Maintenance</strong> unlock after commissioning Gateway Lv 1 or researching your 2nd transit mode.
-            </span>
-            <Badge tone="gold">Locked</Badge>
+      {/* Physical Fleet Depots Summary Card */}
+      <Card tone={baysFull ? 'gold' : 'default'}>
+        <div className="panel-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontWeight: 800, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span>Fleet Depots ({depotCount})</span>
+              <Badge tone={baysFull ? 'coral' : 'cyan'}>
+                Bays {city.vehicles.length}/{totalBays}
+              </Badge>
+              <Badge tone={autoRepairSec > 0 ? 'emerald' : 'muted'}>
+                {autoRepairSec > 0 ? `Auto-Repair ${autoRepairSec}s` : 'Repair: Lv 2+'}
+              </Badge>
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+              Physical map depots provide citywide vehicle bays and Lv 2+ auto-repair — zero upkeep taxes. Tap any depot on the map to upgrade it.
+            </div>
           </div>
-        )}
+          {onStartPlaceDepot && (
+            <Button
+              id="lines-place-depot-btn"
+              variant={city.cash >= nextDepotCost ? 'primary' : 'surface'}
+              size="sm"
+              icon={<IconPlus size={13} />}
+              disabled={city.cash < nextDepotCost}
+              onClick={onStartPlaceDepot}
+            >
+              Place Depot · {formatMoney(nextDepotCost)}
+            </Button>
+          )}
+        </div>
       </Card>
 
       {/* Mode Filter Bar */}
@@ -243,6 +251,7 @@ export function LinesModal({
                     <ModeIcon mode={line.mode} size={14} />
                     <span>{MODE_META[line.mode].shortLabel}</span>
                     <Badge tone="cyan">${ticketFare.toFixed(2)}</Badge>
+                    <Badge tone="emerald">{formatMoney(line.cashPerMin ?? 0)}/m</Badge>
                     {isSurface && trafficPenaltyPct > 0 && (
                       <Badge tone="coral">-{trafficPenaltyPct}% traffic</Badge>
                     )}
@@ -310,7 +319,8 @@ export function LinesModal({
                 onReorderStop={onReorderStop}
                 onRemoveStop={onRemoveStop}
                 onChangeLineMode={onChangeLineMode}
-                onSetLineSchedule={onSetLineSchedule}
+                onSetLineSchedulePreset={onSetLineSchedulePreset}
+                onSetLinePeriodFrequency={onSetLinePeriodFrequency}
                 onOpenFares={onOpenFares}
               />
             )}

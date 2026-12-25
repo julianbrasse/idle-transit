@@ -1,8 +1,5 @@
 export type TransitMode = 'bus' | 'tram' | 'ferry' | 'cable' | 'metro' | 'elevated';
 
-/** @deprecated Legacy v7 type retained only for save migration. */
-export type FareClass = 'economy' | 'standard' | 'executive';
-
 export type ThemeMode = 'dark' | 'light';
 
 export type BottleneckStage = 'concourse' | 'fleet' | 'hub';
@@ -20,15 +17,37 @@ export type CityId = BuiltInCityId | (string & {});
 
 export type TerrainMode = 'island' | 'landlocked';
 
-export type ServiceSchedule = 'all-day' | 'rush-surge' | 'night-eco';
+export type DayPeriod = 'morning' | 'midday' | 'evening' | 'night';
+
+export type ScheduleFrequency = 0.5 | 1.0 | 1.3 | 1.6;
+
+export type SchedulePresetId =
+  | 'balanced'
+  | 'commuter-peak'
+  | 'night-owl'
+  | 'express-surge'
+  | 'gentle-saver';
+
+export type LineScheduleMatrix = Record<DayPeriod, ScheduleFrequency>;
 
 export type GatewayKind = 'airport' | 'cruise-port' | 'euro-rail' | 'highway-bridge';
 
-export interface ElevationZone {
+export interface RiverDef {
   id: string;
   name: string;
-  polygon: Vec2[];
-  elevationM: number;
+  points: Vec2[];
+  width: number;
+  extendsPastEdges?: boolean;
+}
+
+export interface DepotState {
+  id: string;
+  name: string;
+  pos: Vec2;
+  roadSnapPos?: Vec2;
+  level: number; // 1..5
+  isStarter?: boolean;
+  districtId: string;
 }
 
 export type EmblemId = 'compass' | 'tram' | 'anchor' | 'crown' | 'flame' | 'navigation';
@@ -162,7 +181,7 @@ export interface CityAnalytics {
 }
 
 export interface DispatcherDef {
-  id: 'marta-vance' | 'kenji-sato' | 'elena-rostova' | 'devon-brooks';
+  id: 'marta-vance' | 'kenji-sato' | 'elena-rostova' | 'devon-brooks' | 'henrik-lind';
   name: string;
   title: string;
   description: string;
@@ -171,7 +190,7 @@ export interface DispatcherDef {
   cooldownSec: number;
   hireCost: number;
   upgradeBaseCost: number;
-  effectKind: 'fleet-surge' | 'hub-lockdown' | 'fleet-repair-shield' | 'fare-audit';
+  effectKind: 'fleet-surge' | 'hub-lockdown' | 'fleet-repair-shield' | 'fare-audit' | 'depot-overhaul';
 }
 
 export interface AchievementTierDef {
@@ -209,6 +228,7 @@ export interface DistrictDef {
   labelPos: Vec2;
   starterUnlocked?: boolean;
   unlockCost: number;
+  adjacentDistrictIds?: string[];
   modeRestriction?: 'car-free' | 'alpine-steep' | 'no-metro' | 'no-elevated';
 }
 
@@ -221,7 +241,19 @@ export interface ParkDef {
 export interface LandmarkDef {
   id: string;
   name: string;
-  kind: 'cathedral' | 'stadium' | 'campus' | 'lighthouse' | 'citadel' | 'observatory' | 'market-hall';
+  kind:
+    | 'cathedral'
+    | 'stadium'
+    | 'campus'
+    | 'lighthouse'
+    | 'citadel'
+    | 'observatory'
+    | 'market-hall'
+    | 'botanical-dome'
+    | 'opera-house'
+    | 'thermal-spa'
+    | 'tech-spire'
+    | 'castle';
   pos: Vec2;
   radius: number;
   demandBonus: number;
@@ -261,7 +293,7 @@ export interface CityDef {
   playBounds: { minX: number; minY: number; maxX: number; maxY: number };
   terrainMode?: TerrainMode;
   lakes?: Vec2[][];
-  elevationZones?: ElevationZone[];
+  rivers?: RiverDef[];
   isCustom?: boolean;
   hubPos: Vec2;
   hubName: string;
@@ -269,7 +301,6 @@ export interface CityDef {
   waterShallowPolygons: Vec2[][];
   waterDeepPaths: Vec2[][];
   landPolygons: Vec2[][];
-  elevationContours: Vec2[][];
   parks: ParkDef[];
   districts: DistrictDef[];
   landmarks: LandmarkDef[];
@@ -343,6 +374,7 @@ export interface VehicleState {
   lastBoardedTick: number;
   headwayPaceSec?: number;
   headwaySpeedMult?: number;
+  autoRepairProgress?: number;
 }
 
 export interface LineUpgrades {
@@ -360,9 +392,10 @@ export interface TransitLineState {
   mode: TransitMode;
   color: string;
   variantId: string;
-  /** @deprecated Legacy v7 field migrated to city.modeFarePrices. */
-  fareClass?: FareClass;
-  schedule?: ServiceSchedule;
+  scheduleMatrix?: LineScheduleMatrix;
+  schedulePreset?: SchedulePresetId | 'custom';
+  recentEarnings?: Array<{ tSec: number; amount: number }>;
+  cashPerMin?: number;
   isLoop: boolean;
   loadFactor: number;
   stopIds: string[];
@@ -396,7 +429,7 @@ export interface DispatcherRuntime {
   level: number; // 1..5
   activeRemainingSec: number;
   cooldownRemainingSec: number;
-  assignedTargetId?: string | null; // 'hub' or a lineId
+  assignedTargetId?: string | null; // 'hub', a depotId, or a lineId
 }
 
 export interface GazetteArticle {
@@ -430,7 +463,6 @@ export interface CityTelemetry {
   projectedCashPerSec: number;
   actualCashPerSec: number;
   finesPerSec: number;
-  maintenancePerSec?: number;
   netCashPerSec: number;
   avgLoadFactor: number;
   crisisStationCount: number;
@@ -466,9 +498,8 @@ export interface CityState {
   concourseLevel: number;
   fleetLevel: number;
   hubLevel: number;
-  depotLevel?: number;
   sharedLaneLevel?: number;
-  depotsUnlocked?: boolean;
+  depots: DepotState[];
   hubQueue: number;
   hubPendingCash: number;
   hubCapacity: number;
@@ -526,7 +557,6 @@ export interface CompanyState {
   theme: ThemeMode;
   muted: boolean;
   notificationsEnabled?: boolean;
-  showContours?: boolean;
   corporateGrantSentCount: number;
   onboardingStep: number;
   prestigeCount: number;
@@ -536,7 +566,7 @@ export interface CompanyState {
 }
 
 export interface GameState {
-  schemaVersion: 12;
+  schemaVersion: 13;
   company: CompanyState | null;
   activeCityId: CityId;
   cities: Record<CityId, CityState>;
@@ -626,7 +656,6 @@ export interface NetworkDraftEvaluation {
   moveCount: number;
   trackInfraCost: number;
   sharedDiscount: number;
-  elevationSurchargePct: number;
   lockedDistrictId?: string;
   lockedDistrictName?: string;
   lockedDistrictCost?: number;

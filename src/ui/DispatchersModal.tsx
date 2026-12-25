@@ -135,26 +135,46 @@ export function DispatchersModal({
                   >
                     Hub
                   </button>
-                  {city.lines.map((ln) => {
-                    const isHere = assigned === ln.id;
+                  {(def.id === 'henrik-lind' ? city.depots ?? [] : []).map((dp) => {
+                    const isHere = assigned === dp.id;
                     return (
                       <button
-                        key={ln.id}
-                        id={`assign-${def.id}-${ln.code}`}
+                        key={dp.id}
+                        id={`assign-${def.id}-${dp.id}`}
                         type="button"
                         className={`line-toggle-chip ${isHere ? 'active' : ''}`}
                         style={
                           isHere
-                            ? { borderColor: ln.color, background: `${ln.color}28`, color: 'var(--text-primary)' }
+                            ? { borderColor: 'var(--signal-cyan)', background: 'rgba(34, 211, 238, 0.16)', color: 'var(--signal-cyan)' }
                             : undefined
                         }
-                        onClick={() => onAssign(def.id, ln.id)}
+                        onClick={() => onAssign(def.id, dp.id)}
                       >
-                        <span className="line-toggle-dot" style={{ background: ln.color }} />
-                        {ln.code}
+                        {dp.name}
                       </button>
                     );
                   })}
+                  {def.id !== 'henrik-lind' &&
+                    city.lines.map((ln) => {
+                      const isHere = assigned === ln.id;
+                      return (
+                        <button
+                          key={ln.id}
+                          id={`assign-${def.id}-${ln.code}`}
+                          type="button"
+                          className={`line-toggle-chip ${isHere ? 'active' : ''}`}
+                          style={
+                            isHere
+                              ? { borderColor: ln.color, background: `${ln.color}28`, color: 'var(--text-primary)' }
+                              : undefined
+                          }
+                          onClick={() => onAssign(def.id, ln.id)}
+                        >
+                          <span className="line-toggle-dot" style={{ background: ln.color }} />
+                          {ln.code}
+                        </button>
+                      );
+                    })}
                 </div>
 
                 <Button

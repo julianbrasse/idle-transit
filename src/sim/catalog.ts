@@ -2,11 +2,14 @@ import type {
   AchievementDef,
   ColorOption,
   ContractDef,
+  DayPeriod,
   DispatcherDef,
   EmblemId,
-  FareClass,
+  LineScheduleMatrix,
   MasterplanUpgradeDef,
   MasterplanUpgradeId,
+  ScheduleFrequency,
+  SchedulePresetId,
   TransitMode,
   VariantDef,
 } from './types';
@@ -35,13 +38,15 @@ export const MAX_LINES_PER_MODE = 12;
 export const MAX_LINE_LANE_LEVEL = 3;
 export const MAX_LINE_CAPACITY_LEVEL = 8;
 export const MAX_DISPATCHER_LEVEL = 5;
-export const MAX_INTERCHANGE_LEVEL = 5;
 export const MAX_STATION_LEVEL = 8;
-export const MAX_CITY_DEPOT_LEVEL = 6;
-export const DEPOT_UPGRADE_COSTS = [1200, 3200, 7500, 16000, 36000, 80000];
 export const SHARED_CORRIDOR_DISCOUNT = 0.45;
-export const VEHICLE_COST_SCALE = 1.4;
 export const MAX_VARIANT_RANK = 5;
+
+export const MAX_DEPOT_LEVEL = 5;
+export const DEPOT_BUILD_BASE_COST = 1400;
+export const DEPOT_BAY_CAPACITY = [0, 6, 9, 13, 18, 24];
+export const DEPOT_UPGRADE_COSTS = [0, 1200, 2800, 6500, 15000];
+export const DEPOT_AUTO_REPAIR_SEC = [0, 0, 14, 9, 5, 2.5];
 
 export const MODE_INFRA_COST_PER_100PX: Record<TransitMode, number> = {
   bus: 30,
@@ -52,50 +57,69 @@ export const MODE_INFRA_COST_PER_100PX: Record<TransitMode, number> = {
   metro: 185,
 };
 
-export const MODE_MAINT_PER_100PX: Record<TransitMode, number> = {
-  bus: 1.5,
-  ferry: 3.0,
-  tram: 3.2,
-  cable: 4.5,
-  elevated: 6.0,
-  metro: 8.5,
-};
+export const DAY_PERIODS: Array<{ id: DayPeriod; label: string; hours: string }> = [
+  { id: 'morning', label: 'Morning', hours: '07–10' },
+  { id: 'midday', label: 'Midday', hours: '10–16' },
+  { id: 'evening', label: 'Evening', hours: '16–20' },
+  { id: 'night', label: 'Night', hours: '20–07' },
+];
 
-export const MODE_VEHICLE_MAINT_PER_MIN: Record<TransitMode, number> = {
-  bus: 12,
-  tram: 22,
-  ferry: 28,
-  cable: 24,
-  metro: 42,
-  elevated: 62,
-};
+export const SCHEDULE_FREQUENCIES: Array<{
+  value: ScheduleFrequency;
+  label: string;
+  shortLabel: string;
+  speedMult: number;
+  wearMult: number;
+  regenPerSec: number;
+}> = [
+  { value: 0.5, label: 'Low', shortLabel: '0.5×', speedMult: 0.82, wearMult: 0.25, regenPerSec: 2.2 },
+  { value: 1.0, label: 'Normal', shortLabel: '1.0×', speedMult: 1.0, wearMult: 1.0, regenPerSec: 0 },
+  { value: 1.3, label: 'High', shortLabel: '1.3×', speedMult: 1.15, wearMult: 1.35, regenPerSec: 0 },
+  { value: 1.6, label: 'Peak', shortLabel: '1.6×', speedMult: 1.3, wearMult: 1.85, regenPerSec: 0 },
+];
 
-export const SERVICE_SCHEDULE_META: Record<
-  import('./types').ServiceSchedule,
-  { label: string; shortLabel: string; description: string; speedMult: number; upkeepMult: number }
+export const SCHEDULE_PRESETS: Record<
+  SchedulePresetId,
+  { label: string; tagline: string; matrix: LineScheduleMatrix }
 > = {
-  'all-day': {
-    label: 'All-Day Balanced',
-    shortLabel: 'All-Day',
-    description: 'Consistent frequency & upkeep around the clock.',
-    speedMult: 1.0,
-    upkeepMult: 1.0,
+  balanced: {
+    label: 'Balanced',
+    tagline: 'Steady 1.0× frequency across the entire day.',
+    matrix: { morning: 1.0, midday: 1.0, evening: 1.0, night: 1.0 },
   },
-  'rush-surge': {
-    label: 'Rush Surge',
-    shortLabel: 'Rush+',
-    description: '+22% speed during Morning/Evening Rush, +20% upkeep.',
-    speedMult: 1.22,
-    upkeepMult: 1.2,
+  'commuter-peak': {
+    label: 'Commuter',
+    tagline: 'Peak rush bursts, calm night reliability recovery.',
+    matrix: { morning: 1.6, midday: 1.0, evening: 1.6, night: 0.5 },
   },
-  'night-eco': {
-    label: 'Night Eco',
-    shortLabel: 'Eco',
-    description: '-28% upkeep & gentler wear during off-peak/night hours.',
-    speedMult: 0.9,
-    upkeepMult: 0.72,
+  'night-owl': {
+    label: 'Night Owl',
+    tagline: 'Low midday, strong evening & night service.',
+    matrix: { morning: 1.0, midday: 0.5, evening: 1.3, night: 1.6 },
+  },
+  'express-surge': {
+    label: 'All-Out',
+    tagline: 'High throughput all day — watch fleet wear!',
+    matrix: { morning: 1.6, midday: 1.3, evening: 1.6, night: 1.0 },
+  },
+  'gentle-saver': {
+    label: 'Saver',
+    tagline: 'Restores reliability heavily off-peak.',
+    matrix: { morning: 1.0, midday: 0.5, evening: 1.0, night: 0.5 },
   },
 };
+
+export const SCHEDULE_PRESET_ORDER: SchedulePresetId[] = [
+  'balanced',
+  'commuter-peak',
+  'night-owl',
+  'express-surge',
+  'gentle-saver',
+];
+
+export function createDefaultScheduleMatrix(): LineScheduleMatrix {
+  return { morning: 1.0, midday: 1.0, evening: 1.0, night: 1.0 };
+}
 
 export const LANE_TIER_META: Array<{
   tier: number;
@@ -332,48 +356,6 @@ export const MODE_META: Record<
     fareBonus: 2.8,
     isSurfaceRoad: false,
     tagline: 'Grade-separated viaduct & high-speed express rail — zero traffic.',
-  },
-};
-
-/** @deprecated Kept for legacy save migration only. */
-export const FARE_CLASSES: Record<
-  FareClass,
-  {
-    id: FareClass;
-    label: string;
-    shortLabel: string;
-    fareMult: number;
-    demandMult: number;
-    moraleDriftPerSec: number;
-    summary: string;
-  }
-> = {
-  economy: {
-    id: 'economy',
-    label: 'Economy',
-    shortLabel: 'Eco',
-    fareMult: 0.82,
-    demandMult: 1.25,
-    moraleDriftPerSec: 0.1,
-    summary: 'Legacy',
-  },
-  standard: {
-    id: 'standard',
-    label: 'Standard',
-    shortLabel: 'Std',
-    fareMult: 1.0,
-    demandMult: 1.0,
-    moraleDriftPerSec: 0,
-    summary: 'Legacy',
-  },
-  executive: {
-    id: 'executive',
-    label: 'Executive',
-    shortLabel: 'Exec',
-    fareMult: 1.5,
-    demandMult: 0.8,
-    moraleDriftPerSec: -0.05,
-    summary: 'Legacy',
   },
 };
 
@@ -874,6 +856,18 @@ export const DISPATCHERS: DispatcherDef[] = [
     hireCost: 2500,
     upgradeBaseCost: 1600,
     effectKind: 'fare-audit',
+  },
+  {
+    id: 'henrik-lind',
+    name: 'Henrik Lind',
+    title: 'Depot Chief',
+    description: 'Instant fleet overhaul: repairs all stalled units, 100% reliability & +25% speed with zero wear for 25s.',
+    passiveLabel: 'Depot/Hub: +2 bays & +35% faster auto-repairs/lv',
+    durationSec: 25,
+    cooldownSec: 75,
+    hireCost: 1500,
+    upgradeBaseCost: 2200,
+    effectKind: 'depot-overhaul',
   },
 ];
 

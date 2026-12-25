@@ -1,20 +1,23 @@
 import { useState } from 'react';
 import {
+  DAY_PERIODS,
   DISPATCHERS,
   LANE_TIER_META,
   MAX_LINE_CAPACITY_LEVEL,
   MAX_LINE_DEPOT_LEVEL,
-  MAX_VARIANT_RANK,
   MODE_META,
   MODE_ORDER,
-  SERVICE_SCHEDULE_META,
-  getStarterUnlockedVariantIds,
+  SCHEDULE_FREQUENCIES,
+  SCHEDULE_PRESETS,
+  SCHEDULE_PRESET_ORDER,
+  createDefaultScheduleMatrix,
   getVariantById,
-  getVariantUpgradeCost,
   getVariantsForMode,
 } from '../sim/catalog';
 import {
   formatMoney,
+  getCityDepotCapacity,
+  getDayPeriodForHour,
   getLineEffectiveCapacity,
   getLineModeChangeCost,
   getLineTicketFare,
@@ -25,12 +28,13 @@ import {
   getVariantEffectiveStats,
   getVariantSwitchCost,
   getVehicleDeployCost,
-  isDepotsUnlocked,
 } from '../sim/engine';
 import type {
   CityState,
   CompanyState,
-  ServiceSchedule,
+  DayPeriod,
+  ScheduleFrequency,
+  SchedulePresetId,
   TransitLineState,
   TransitMode,
 } from '../sim/types';
@@ -38,7 +42,6 @@ import {
   IconCheck,
   IconClose,
   IconDown,
-  IconLock,
   IconLoop,
   IconMinus,
   IconPlus,
@@ -46,10 +49,8 @@ import {
   IconUp,
   ModeIcon,
 } from './Icons';
+import { VehicleModelCard } from './VehicleModelCard';
 import { Badge, Button, ColorSwatchPicker, StatBar, UpgradeRow } from './kit';
-
-const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
-const SCHEDULE_ORDER: ServiceSchedule[] = ['all-day', 'rush-surge', 'night-eco'];
 
 export interface LineDetailsPanelProps {
   company: CompanyState;
@@ -70,7 +71,8 @@ export interface LineDetailsPanelProps {
   onReorderStop: (lineId: string, fromIdx: number, toIdx: number) => void;
   onRemoveStop: (lineId: string, stationId: string) => void;
   onChangeLineMode?: (lineId: string, mode: TransitMode) => void;
-  onSetLineSchedule?: (lineId: string, schedule: ServiceSchedule) => void;
+  onSetLineSchedulePreset?: (lineId: string, presetId: SchedulePresetId) => void;
+  onSetLinePeriodFrequency?: (lineId: string, period: DayPeriod, freq: ScheduleFrequency) => void;
   onFocusStation?: (stationId: string) => void;
   onOpenFares?: () => void;
 }
@@ -93,19 +95,22 @@ export function LineDetailsPanel({
   onReorderStop,
   onRemoveStop,
   onChangeLineMode,
-  onSetLineSchedule,
+  onSetLineSchedulePreset,
+  onSetLinePeriodFrequency,
   onFocusStation,
   onOpenFares,
 }: LineDetailsPanelProps) {
   const [editingCode, setEditingCode] = useState(false);
   const [draftCode, setDraftCode] = useState('');
 
-  const unlockedVariantSet = new Set(company.unlockedVariantIds ?? getStarterUnlockedVariantIds());
   const activeVar = getVariantById(line.variantId);
   const activeStats = getVariantEffectiveStats(activeVar, company);
   const vehicles = city.vehicles.filter((v) => v.lineId === line.id);
   const lineCap = getLineVehicleCap(line, company, city);
-  const atCap = vehicles.length >= lineCap;
+  const cityBayCap = getCityDepotCapacity(city, company);
+  const lineCapFull = vehicles.length >= lineCap;
+  const cityBaysFull = city.vehicles.length >= cityBayCap;
+  const atCap = lineCapFull || cityBaysFull;
   const deployCost = getVehicleDeployCost(city, line, activeVar);
   const nonHubStops = line.stopIds.filter(
     (id) => !city.stations.find((s) => s.id === id)?.isHub
@@ -120,8 +125,9 @@ export function LineDetailsPanel({
   const maxLaneLv = getMaxLineLaneLevel(company, line.mode);
   const ticketFare = getLineTicketFare(city, company, line);
   const effectiveCap = getLineEffectiveCapacity(line, activeVar.capacity, company);
-  const depotsOpen = isDepotsUnlocked(company, city);
-  const activeSchedule: ServiceSchedule = line.schedule ?? 'all-day';
+  const scheduleMatrix = line.scheduleMatrix ?? createDefaultScheduleMatrix();
+  const activePreset = line.schedulePreset ?? 'balanced';
+  const currentPeriod = getDayPeriodForHour(city.clockHour ?? 7.5);
 
   const saveCode = () => {
     const clean = draftCode.trim();
@@ -284,40 +290,74 @@ export function LineDetailsPanel({
         </div>
       )}
 
-      {/* Service Schedule Selector (Depots unlock) */}
-      {depotsOpen && onSetLineSchedule && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span className="section-label">Service Schedule</span>
-          <div className="lines-filter-row" aria-label={`Service schedule for ${line.code}`}>
-            {SCHEDULE_ORDER.map((sched) => {
-              const meta = SERVICE_SCHEDULE_META[sched];
-              const active = activeSchedule === sched;
-              return (
-                <button
-                  key={sched}
-                  id={`line-sched-${line.code}-${sched}`}
-                  type="button"
-                  className={`line-toggle-chip ${active ? 'active' : ''}`}
-                  style={
-                    active
-                      ? { borderColor: 'var(--signal-cyan)', background: 'rgba(34, 211, 238, 0.14)' }
-                      : undefined
-                  }
-                  onClick={() => onSetLineSchedule(line.id, sched)}
-                  title={meta.description}
-                >
-                  <span>{meta.shortLabel}</span>
-                  <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                    {sched === 'all-day' ? '1.0×' : sched === 'rush-surge' ? '+22% rush' : '-28% upkeep'}
-                  </span>
-                </button>
-              );
-            })}
+      {/* Time-of-Day Service Schedule Matrix (5 presets + 4 periods) */}
+      {(onSetLineSchedulePreset || onSetLinePeriodFrequency) && (
+        <div className="sched-matrix">
+          <div className="panel-row" style={{ marginBottom: 4 }}>
+            <span className="section-label">Time-of-Day Schedule</span>
+            <Badge tone="cyan">
+              Now: {DAY_PERIODS.find((p) => p.id === currentPeriod)?.label ?? 'Midday'} ·{' '}
+              {(scheduleMatrix[currentPeriod] ?? 1).toFixed(1)}×
+            </Badge>
           </div>
+          {onSetLineSchedulePreset && (
+            <div className="lines-filter-row" aria-label={`Schedule presets for ${line.code}`}>
+              {SCHEDULE_PRESET_ORDER.map((pid) => {
+                const preset = SCHEDULE_PRESETS[pid];
+                const active = activePreset === pid;
+                return (
+                  <button
+                    key={pid}
+                    id={`line-sched-preset-${line.code}-${pid}`}
+                    type="button"
+                    className={`line-toggle-chip ${active ? 'active' : ''}`}
+                    style={
+                      active
+                        ? { borderColor: 'var(--signal-cyan)', background: 'rgba(34, 211, 238, 0.14)' }
+                        : undefined
+                    }
+                    title={preset.tagline}
+                    onClick={() => onSetLineSchedulePreset(line.id, pid)}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {onSetLinePeriodFrequency && (
+            <div className="sched-periods">
+              {DAY_PERIODS.map((pd) => {
+                const curFreq = scheduleMatrix[pd.id] ?? 1.0;
+                const isNow = pd.id === currentPeriod;
+                return (
+                  <div key={pd.id} className={`sched-period-row ${isNow ? 'is-now' : ''}`}>
+                    <span className="sched-period-lbl">
+                      {pd.label} <em className="mono">{pd.hours}</em>
+                    </span>
+                    <div className="sched-freq-btns">
+                      {SCHEDULE_FREQUENCIES.map((opt) => (
+                        <button
+                          key={opt.value}
+                          id={`line-sched-${line.code}-${pd.id}-${opt.value}`}
+                          type="button"
+                          className={`sched-freq-btn mono ${curFreq === opt.value ? 'is-active' : ''}`}
+                          onClick={() => onSetLinePeriodFrequency(line.id, pd.id, opt.value)}
+                          title={`${opt.label}: ${Math.round(opt.speedMult * 100)}% speed`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Vehicle Deploy / Retire */}
+      {/* Vehicle Deploy / Retire (Flat per-unit cost!) */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <Button
           id={`line-deploy-${line.code}`}
@@ -328,9 +368,11 @@ export function LineDetailsPanel({
           onClick={() => onBuyVehicle(line.id)}
           style={{ flex: 1 }}
         >
-          {atCap
-            ? `Cap Full (${vehicles.length}/${lineCap}) — Upgrade Depot`
-            : `Deploy ${activeVar.name} (${effectiveCap} cap · ${formatMoney(deployCost)})`}
+          {cityBaysFull
+            ? `Depot Bays Full (${city.vehicles.length}/${cityBayCap})`
+            : lineCapFull
+              ? `Line Cap Full (${vehicles.length}/${lineCap})`
+              : `Deploy ${activeVar.name} (${effectiveCap} cap · ${formatMoney(deployCost)})`}
         </Button>
         <Button
           variant="surface"
@@ -503,115 +545,29 @@ export function LineDetailsPanel({
         </div>
       </div>
 
-      {/* Real-World Vehicle Models */}
+      {/* Real-World Vehicle Models (Unified VehicleModelCard) */}
       <div className="section-label" style={{ marginTop: 2 }}>
         Fleet Model ({MODE_META[line.mode].shortLabel})
       </div>
       <div className="variant-list">
         {variants.map((v) => {
-          const isUnlocked = v.starterUnlocked || unlockedVariantSet.has(v.id);
           const selected = v.id === line.variantId;
           const stopBlocked = nonHubStops > v.maxStops;
-          const stats = getVariantEffectiveStats(v, company);
-          const upgMaxed = stats.rank >= MAX_VARIANT_RANK;
-          const upgCost = getVariantUpgradeCost(v, stats.rank);
-          const canUnlock =
-            !isUnlocked &&
-            company.blueprints >= v.unlockBlueprints &&
-            city.cash >= v.unlockCash;
-          const switchCost = isUnlocked && !selected ? getVariantSwitchCost(city, line, v.id) : 0;
-          const canAffordSwitch = city.cash >= switchCost;
-
+          const switchCost = !selected ? getVariantSwitchCost(city, line, v.id) : 0;
           return (
-            <div
+            <VehicleModelCard
               key={v.id}
-              className={`variant-card ${selected ? 'selected' : ''} ${!isUnlocked ? 'locked' : ''}`}
-            >
-              <div className="panel-row">
-                <div style={{ minWidth: 0 }}>
-                  <div
-                    style={{
-                      fontWeight: 800,
-                      fontSize: 13,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 5,
-                    }}
-                  >
-                    {!isUnlocked && <IconLock size={12} style={{ color: 'var(--signal-gold)' }} />}
-                    <span>{v.name}</span>
-                    {isUnlocked && (
-                      <Badge tone="cyan">Mk {ROMAN[stats.rank] ?? stats.rank + 1}</Badge>
-                    )}
-                  </div>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    {v.manufacturer} · {v.tagline}
-                  </div>
-                </div>
-              </div>
-
-              <div className="stat-bars">
-                <div className="stat-cell">
-                  <span className="stat-name">Cap</span>
-                  <span className="stat-val">{stats.capacity}</span>
-                </div>
-                <div className="stat-cell">
-                  <span className="stat-name">Spd</span>
-                  <span className="stat-val">{stats.speedMult.toFixed(2)}x</span>
-                </div>
-                <div className="stat-cell">
-                  <span className="stat-name">Stops</span>
-                  <span className="stat-val">{v.maxStops}</span>
-                </div>
-                <div className="stat-cell">
-                  <span className="stat-name">Rel.</span>
-                  <span className="stat-val">{stats.reliability}%</span>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                {isUnlocked ? (
-                  <>
-                    <Button
-                      variant={selected || !canAffordSwitch ? 'surface' : 'primary'}
-                      size="sm"
-                      style={{ flex: 1 }}
-                      disabled={selected || stopBlocked || !canAffordSwitch}
-                      onClick={() => onSelectVariant(line.id, v.id)}
-                    >
-                      {selected
-                        ? 'Equipped'
-                        : stopBlocked
-                          ? `Max ${v.maxStops} stops`
-                          : switchCost > 0
-                            ? `Equip (${formatMoney(switchCost)})`
-                            : 'Equip (Free)'}
-                    </Button>
-                    <Button
-                      id={`variant-upg-${v.id}`}
-                      variant={!upgMaxed && city.cash >= upgCost ? 'accent' : 'surface'}
-                      size="sm"
-                      disabled={upgMaxed || city.cash < upgCost}
-                      onClick={() => onUpgradeVariant(v.id)}
-                    >
-                      {upgMaxed ? 'MAX' : `Mk ${ROMAN[stats.rank + 1]} (${formatMoney(upgCost)})`}
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    id={`variant-unlock-${v.id}`}
-                    variant={canUnlock ? 'accent' : 'surface'}
-                    size="sm"
-                    fullWidth
-                    icon={<IconLock size={12} />}
-                    disabled={!canUnlock}
-                    onClick={() => onUnlockVariant(v.id)}
-                  >
-                    Unlock ({v.unlockBlueprints} BP + {formatMoney(v.unlockCash)})
-                  </Button>
-                )}
-              </div>
-            </div>
+              variant={v}
+              company={company}
+              cityCash={city.cash}
+              isEquipped={selected}
+              switchCost={switchCost}
+              canEquipReason={stopBlocked ? `Max ${v.maxStops} stops` : null}
+              onUnlock={onUnlockVariant}
+              onEquip={(id) => onSelectVariant(line.id, id)}
+              onUpgrade={onUpgradeVariant}
+              compact={hideIdentityControls}
+            />
           );
         })}
       </div>

@@ -1,19 +1,16 @@
 import { useState } from 'react';
 import {
   MASTERPLAN_UPGRADES,
-  MAX_VARIANT_RANK,
   MODE_META,
   MODE_ORDER,
   MODE_TECH_UNLOCK,
   getMasterplanCost,
   getStarterUnlockedVariantIds,
-  getVariantUpgradeCost,
   getVariantsForMode,
 } from '../sim/catalog';
 import {
   formatMoney,
   getCompanyPrestigeStatus,
-  getVariantEffectiveStats,
 } from '../sim/engine';
 import type {
   GameState,
@@ -31,6 +28,7 @@ import {
   IconSliders,
   ModeIcon,
 } from './Icons';
+import { VehicleModelCard } from './VehicleModelCard';
 import { Badge, Button, Card, Modal, SegmentedTabs, StatBar, UpgradeRow } from './kit';
 
 interface ResearchModalProps {
@@ -45,7 +43,6 @@ interface ResearchModalProps {
 
 type RdTab = 'fleet' | 'tree' | 'prestige';
 
-const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
 
 export function ResearchModal({
   state,
@@ -258,46 +255,16 @@ export function ResearchModal({
 
                 {isExpanded && (
                   <div className="variant-list" style={{ marginTop: 8 }}>
-                    {variants.map((v) => {
-                      const isUnlocked = v.starterUnlocked || unlockedSet.has(v.id);
-                      const stats = getVariantEffectiveStats(v, company);
-                      const maxed = stats.rank >= MAX_VARIANT_RANK;
-                      const upgCost = getVariantUpgradeCost(v, stats.rank);
-                      const canUnlock =
-                        !isUnlocked &&
-                        company.blueprints >= v.unlockBlueprints &&
-                        city.cash >= v.unlockCash;
-                      const nextCap = Math.round(v.capacity * (1 + (stats.rank + 1) * 0.15));
-                      return (
-                        <UpgradeRow
-                          key={v.id}
-                          id={isUnlocked ? `rd-upg-${v.id}` : `rd-unlock-${v.id}`}
-                          title={v.name}
-                          level={isUnlocked ? stats.rank + 1 : 0}
-                          maxLevel={MAX_VARIANT_RANK + 1}
-                          levelLabel={isUnlocked ? `Mk ${ROMAN[stats.rank] ?? stats.rank + 1}` : 'Locked'}
-                          deltaText={
-                            isUnlocked
-                              ? maxed
-                                ? `Cap ${stats.capacity} · ${stats.speedMult.toFixed(2)}× · ${stats.reliability}% Rel`
-                                : `Cap ${stats.capacity} → ${nextCap} · +spd/rel`
-                              : `Cap ${v.capacity} · ${v.speedMult.toFixed(2)}× · Max ${v.maxStops} stops`
-                          }
-                          subtitle={`${v.manufacturer} · ${v.tagline}`}
-                          costText={
-                            isUnlocked
-                              ? formatMoney(upgCost)
-                              : `${v.unlockBlueprints} BP + ${formatMoney(v.unlockCash)}`
-                          }
-                          canAfford={isUnlocked ? city.cash >= upgCost : canUnlock}
-                          maxed={isUnlocked && maxed}
-                          accentColor={MODE_META[mode].color}
-                          onUpgrade={() =>
-                            isUnlocked ? onUpgradeVariant(v.id) : onUnlockVariant(v.id)
-                          }
-                        />
-                      );
-                    })}
+                    {variants.map((v) => (
+                      <VehicleModelCard
+                        key={v.id}
+                        variant={v}
+                        company={company}
+                        cityCash={city.cash}
+                        onUnlock={onUnlockVariant}
+                        onUpgrade={onUpgradeVariant}
+                      />
+                    ))}
                   </div>
                 )}
               </Card>

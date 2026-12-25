@@ -1,6 +1,6 @@
 import type { Graphics } from 'pixi.js';
 import { getRushPhaseInfo } from '../sim/engine';
-import { dist, findDistrictAt, pointInPolygon } from '../sim/placement';
+import { dist, findDistrictAt, isPointInRiver, pointInPolygon } from '../sim/placement';
 import { getCityRoadGraph, type RoadGraph } from '../sim/roadGraph';
 import type { CityDef, CityState, DistrictDef, ThemeMode, Vec2 } from '../sim/types';
 
@@ -60,6 +60,7 @@ function seededRand(seed: number): () => number {
 }
 
 function isOnAnyLand(def: CityDef, pt: Vec2): boolean {
+  if (isPointInRiver(def, pt, 12)) return false;
   if (def.lakes?.some((lake) => lake.length >= 3 && pointInPolygon(pt, lake))) {
     return false;
   }

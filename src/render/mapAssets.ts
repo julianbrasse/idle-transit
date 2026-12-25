@@ -488,128 +488,163 @@ export function drawGatewayAsset(
       }
       g.stroke({ width: 2.0, color: 0xf8fafc, alpha: 0.85 });
     }
-    // Concourse terminal wings + jetbridges
+    // Taxiway cross-connectors
     g.beginPath();
-    g.moveTo(x - 42, y - 16).lineTo(x - 62, y - 32);
-    g.moveTo(x + 42, y - 16).lineTo(x + 62, y - 32);
+    for (const tx of [-92, -32, 32, 92]) {
+      g.moveTo(x + tx, y - 54).lineTo(x + tx, y + 54);
+    }
+    g.stroke({ width: 6, color: dark ? 0x1e293b : 0x64748b, alpha: 0.8 });
+    // Concourse terminal wings + jetbridges + parked planes
+    g.beginPath();
+    g.moveTo(x - 42, y - 16).lineTo(x - 62, y - 34);
+    g.moveTo(x + 42, y - 16).lineTo(x + 62, y - 34);
     g.moveTo(x - 42, y + 16).lineTo(x - 62, y + 34);
     g.moveTo(x + 42, y + 16).lineTo(x + 62, y + 34);
     g.stroke({ width: 4.5, color: dark ? 0x475569 : 0x94a3b8 });
     g.beginPath();
-    g.roundRect(x - 64, y - 18, 128, 36, 9);
+    g.roundRect(x - 72, y - 20, 144, 40, 10);
     g.fill(dark ? 0x253b59 : 0xf8fafc);
-    g.stroke({ width: 2.4, color: gold, alpha: 0.94 });
-    // Control tower octagon
+    g.stroke({ width: 2.6, color: gold, alpha: 0.94 });
+    // Skylight spine
     g.beginPath();
-    g.circle(x + 92, y, 11);
+    g.roundRect(x - 56, y - 6, 112, 12, 4);
+    g.fill({ color: 0x38bdf8, alpha: dark ? 0.52 : 0.35 });
+    // Control tower octagon + radar ring
+    g.beginPath();
+    g.circle(x + 96, y, 13);
     g.fill(dark ? 0x334155 : 0xe2e8f0);
-    g.stroke({ width: 2.2, color: 0x38bdf8 });
+    g.stroke({ width: 2.4, color: 0x38bdf8 });
     g.beginPath();
-    g.circle(x + 92, y, 4);
+    g.circle(x + 96, y, 5);
     g.fill(0xfef08a);
   } else if (kind === 'cruise-port') {
     // Concrete shoreline terminal quay on land
     g.beginPath();
-    g.roundRect(x - 108, y - 50, 216, 74, 12);
+    g.roundRect(x - 116, y - 54, 232, 78, 12);
     g.fill({ color: dark ? 0x332721 : 0xe8dccb, alpha: 0.96 });
-    g.stroke({ width: 2.4, color: gold, alpha: 0.72 });
+    g.stroke({ width: 2.6, color: gold, alpha: 0.78 });
+    // Bollards along quay edge
+    for (let bx = -100; bx <= 100; bx += 25) {
+      g.beginPath();
+      g.circle(x + bx, y + 18, 2.2);
+      g.fill(gold);
+    }
     // Terminal hall on quay with skylight ridge
     g.beginPath();
-    g.roundRect(x - 62, y - 34, 124, 42, 8);
+    g.roundRect(x - 68, y - 38, 136, 46, 9);
     g.fill(dark ? 0x4d3a2f : 0xfffaf2);
     g.stroke({ width: 2.4, color: gold, alpha: 0.92 });
     g.beginPath();
-    g.moveTo(x - 48, y - 13).lineTo(x + 48, y - 13);
-    g.stroke({ width: 2.4, color: 0x38bdf8, alpha: 0.65 });
+    g.moveTo(x - 54, y - 15).lineTo(x + 54, y - 15);
+    g.stroke({ width: 3.0, color: 0x38bdf8, alpha: 0.65 });
 
     // Twin harbor finger piers extending south directly into open bay water
-    for (const px of [-78, 78]) {
+    for (const px of [-84, 84]) {
       g.beginPath();
-      g.roundRect(x + px - 10, y + 18, 20, 88, 5);
+      g.roundRect(x + px - 11, y + 18, 22, 96, 5);
       g.fill(dark ? 0x3a2f29 : 0xd6c7b4);
       g.stroke({ width: 2, color: dark ? 0x6b5648 : 0x9c8669 });
+      // Pier beacon light
+      g.beginPath();
+      g.circle(x + px, y + 108, 3.6);
+      g.fill(0x22d3ee);
     }
-    // Boarding gangway connecting quay to moored ship
+    // Boarding gangways
     g.beginPath();
-    g.moveTo(x - 16, y + 20).lineTo(x - 16, y + 58);
-    g.moveTo(x + 16, y + 20).lineTo(x + 16, y + 58);
+    g.moveTo(x - 18, y + 20).lineTo(x - 18, y + 58);
+    g.moveTo(x + 18, y + 20).lineTo(x + 18, y + 58);
     g.stroke({ width: 4, color: gold, alpha: 0.85 });
 
-    // Moored luxury cruise ship hull sitting directly in harbor water south of shore
-    const sy = y + 78;
-    // Water reflection shadow
+    // Moored luxury cruise ship hull sitting directly in harbor water
+    const sy = y + 80;
     g.beginPath();
-    g.poly([x - 104, sy - 14, x + 90, sy - 14, x + 126, sy + 6, x + 90, sy + 24, x - 104, sy + 24], true);
+    g.poly([x - 108, sy - 14, x + 94, sy - 14, x + 132, sy + 6, x + 94, sy + 24, x - 108, sy + 24], true);
     g.fill({ color: 0x02060c, alpha: dark ? 0.42 : 0.18 });
-    // White hull
     g.beginPath();
-    g.poly([x - 106, sy - 18, x + 88, sy - 18, x + 124, sy, x + 88, sy + 18, x - 106, sy + 18], true);
+    g.poly([x - 110, sy - 19, x + 92, sy - 19, x + 130, sy, x + 92, sy + 19, x - 110, sy + 19], true);
     g.fill(0xf8fafc);
-    g.stroke({ width: 2.4, color: gold, alpha: 0.92 });
-    // Stepped upper decks
+    g.stroke({ width: 2.5, color: gold, alpha: 0.92 });
     g.beginPath();
-    g.roundRect(x - 86, sy - 12, 152, 24, 5);
+    g.roundRect(x - 90, sy - 12, 160, 24, 5);
     g.fill(0xe2e8f0);
-    // Pool deck turquoise patches
     g.beginPath();
-    g.roundRect(x - 42, sy - 6.5, 28, 13, 3);
-    g.roundRect(x + 4, sy - 6.5, 22, 13, 3);
+    g.roundRect(x - 44, sy - 6.5, 30, 13, 3);
+    g.roundRect(x + 4, sy - 6.5, 24, 13, 3);
     g.fill(dark ? 0x0d9488 : 0x14b8a6);
-    // Twin navy funnels
-    for (const fx of [-66, -48]) {
+    for (const fx of [-68, -48]) {
       g.beginPath();
-      g.roundRect(x + fx, sy - 6, 12, 12, 2);
+      g.roundRect(x + fx, sy - 6, 13, 12, 2);
       g.fill(0x1e3a5f);
       g.stroke({ width: 1.5, color: gold });
     }
-    // Navigation bridge glass at bow
     g.beginPath();
-    g.roundRect(x + 56, sy - 9, 12, 18, 3);
+    g.roundRect(x + 60, sy - 9, 12, 18, 3);
     g.fill(0x0f172a);
   } else if (kind === 'highway-bridge') {
-    // Highway Intercity Gate / Toll Plaza & Viaduct Approach
+    // Highway Intercity Gate / Multi-lane Toll Plaza & Viaduct Approach
     g.beginPath();
-    g.roundRect(x - 104, y - 56, 208, 112, 12);
-    g.fill({ color: dark ? 0x1e2c3c : 0xdce6f0, alpha: 0.94 });
-    g.stroke({ width: 2.4, color: gold, alpha: 0.72 });
-    // Dual carriageway deck
-    g.beginPath();
-    g.roundRect(x - 118, y - 24, 236, 48, 6);
-    g.fill(dark ? 0x263445 : 0x94a3b8);
-    // Toll canopy gantry across lanes
-    g.beginPath();
-    g.roundRect(x - 24, y - 40, 48, 80, 6);
-    g.fill(dark ? 0x334155 : 0xf8fafc);
-    g.stroke({ width: 2.4, color: gold, alpha: 0.95 });
-    g.beginPath();
-    g.moveTo(x - 96, y).lineTo(x + 96, y);
-    g.stroke({ width: 2.2, color: 0xfbbf24, alpha: 0.65 });
-  } else {
-    // Euro-Rail Terminus: grand arched glass train shed + track fan + forecourt
-    g.beginPath();
-    g.roundRect(x - 126, y - 70, 252, 140, 14);
+    g.roundRect(x - 116, y - 62, 232, 124, 14);
     g.fill({ color: dark ? 0x1e2c3c : 0xdce6f0, alpha: 0.95 });
-    g.stroke({ width: 2.6, color: gold, alpha: 0.72 });
+    g.stroke({ width: 2.5, color: gold, alpha: 0.78 });
+    // Dual carriageway deck + shoulder stripes
+    g.beginPath();
+    g.roundRect(x - 128, y - 28, 256, 56, 6);
+    g.fill(dark ? 0x263445 : 0x94a3b8);
+    g.beginPath();
+    g.moveTo(x - 124, y - 24).lineTo(x + 124, y - 24);
+    g.moveTo(x - 124, y + 24).lineTo(x + 124, y + 24);
+    g.stroke({ width: 1.8, color: 0xf8fafc, alpha: 0.65 });
+    // Center median
+    g.beginPath();
+    g.moveTo(x - 124, y).lineTo(x + 124, y);
+    g.stroke({ width: 2.6, color: 0xfbbf24, alpha: 0.85 });
+    // Toll canopy gantry with booths
+    g.beginPath();
+    g.roundRect(x - 28, y - 46, 56, 92, 8);
+    g.fill(dark ? 0x334155 : 0xf8fafc);
+    g.stroke({ width: 2.6, color: gold, alpha: 0.95 });
+    for (const by of [-30, -10, 10, 30]) {
+      g.beginPath();
+      g.roundRect(x - 8, y + by - 4, 16, 8, 2);
+      g.fill(0x22d3ee);
+    }
+  } else {
+    // Euro-Rail Terminus: grand arched glass train shed + 5-track fan + platforms + forecourt
+    g.beginPath();
+    g.roundRect(x - 138, y - 76, 276, 152, 16);
+    g.fill({ color: dark ? 0x1e2c3c : 0xdce6f0, alpha: 0.96 });
+    g.stroke({ width: 2.8, color: gold, alpha: 0.78 });
+    // Platforms between tracks
+    for (const py of [-33, -11, 11, 33]) {
+      g.beginPath();
+      g.roundRect(x - 126, y + py - 5, 252, 10, 2);
+      g.fill({ color: dark ? 0x334155 : 0xcbd5e1, alpha: 0.85 });
+    }
     // Multi-track approach fan
     g.beginPath();
     for (const ty of [-44, -22, 0, 22, 44]) {
-      g.moveTo(x - 122, y + ty).lineTo(x + 122, y + ty);
+      g.moveTo(x - 136, y + ty).lineTo(x + 136, y + ty);
     }
-    g.stroke({ width: 2.5, color: dark ? 0x64748b : 0x475569, alpha: 0.85 });
-    // Forecourt plaza semicircle on south side
+    g.stroke({ width: 2.6, color: dark ? 0x94a3b8 : 0x475569, alpha: 0.92 });
+    // Forecourt clock plaza on south side
     g.beginPath();
-    g.roundRect(x - 52, y + 48, 104, 24, 10);
+    g.roundRect(x - 58, y + 52, 116, 24, 10);
     g.fill(dark ? 0x26384d : 0xf1f5f9);
-    // Grand vaulted glass canopy with structural ribs
+    g.stroke({ width: 1.8, color: gold, alpha: 0.65 });
+    // Grand vaulted glass canopy with structural steel ribs
     g.beginPath();
-    g.roundRect(x - 70, y - 52, 140, 100, 12);
+    g.roundRect(x - 76, y - 54, 152, 104, 14);
     g.fill({ color: dark ? 0x27425c : 0xf1f5f9, alpha: 0.88 });
-    g.stroke({ width: 2.8, color: gold, alpha: 0.94 });
+    g.stroke({ width: 3.0, color: gold, alpha: 0.96 });
     g.beginPath();
-    for (let rx = -52; rx <= 52; rx += 26) {
-      g.moveTo(x + rx, y - 50).lineTo(x + rx, y + 46);
+    for (let rx = -56; rx <= 56; rx += 22.4) {
+      g.moveTo(x + rx, y - 52).lineTo(x + rx, y + 48);
     }
-    g.stroke({ width: 2.0, color: coreGlow, alpha: 0.55 });
+    g.stroke({ width: 2.0, color: coreGlow, alpha: 0.6 });
+    // Skylight ridge
+    g.beginPath();
+    g.moveTo(x - 72, y - 2).lineTo(x + 72, y - 2);
+    g.stroke({ width: 2.5, color: 0x38bdf8, alpha: 0.72 });
   }
 }
 
@@ -646,7 +681,6 @@ export function drawLandmarkAsset(
     g.ellipse(x, y, r * 1.18, r * 0.84);
     g.fill(dark ? 0x2c3f58 : 0xe2e8f0);
     g.stroke({ width: 3.4, color: dark ? 0x60a5fa : 0x2563eb, alpha: 0.9 });
-    // Inner pitch + center line + center circle
     g.beginPath();
     g.ellipse(x, y, r * 0.72, r * 0.48);
     g.fill(0x15803d);
@@ -657,7 +691,6 @@ export function drawLandmarkAsset(
     g.beginPath();
     g.circle(x, y, r * 0.14);
     g.stroke({ width: 1.4, color: 0xf8fafc, alpha: 0.65 });
-    // Floodlight pylons
     for (const [lx, ly] of [
       [-r * 0.92, -r * 0.6],
       [r * 0.92, -r * 0.6],
@@ -669,7 +702,6 @@ export function drawLandmarkAsset(
       g.fill(0xfef08a);
     }
   } else if (kind === 'cathedral') {
-    // Cruciform nave with shadow & copper ribbed dome
     g.beginPath();
     g.rect(x - r * 0.88 + 4, y - r * 0.28 + 4, r * 1.76, r * 0.56);
     g.rect(x - r * 0.28 + 4, y - r * 0.88 + 4, r * 0.56, r * 1.76);
@@ -691,12 +723,10 @@ export function drawLandmarkAsset(
     g.roundRect(x - r * 0.88, y - r * 0.7, r * 1.76, r * 1.4, 7);
     g.fill(pal.parkFill);
     g.stroke({ width: 2.0, color: pal.parkStroke });
-    // Quad lawn cross walkways
     g.beginPath();
     g.moveTo(x - r * 0.6, y).lineTo(x + r * 0.6, y);
     g.moveTo(x, y - r * 0.45).lineTo(x, y + r * 0.45);
     g.stroke({ width: 2.5, color: dark ? 0x334155 : 0xf1f5f9, alpha: 0.65 });
-    // U-shaped academic wings
     g.beginPath();
     g.rect(x - r * 0.78, y - r * 0.6, r * 1.56, r * 0.24);
     g.rect(x - r * 0.78, y + r * 0.36, r * 1.56, r * 0.24);
@@ -712,7 +742,6 @@ export function drawLandmarkAsset(
     g.circle(x, y, r * 0.36);
     g.fill(0xfef2f2);
     g.stroke({ width: 3.8, color: 0xef4444 });
-    // Rotating light beam cones
     g.beginPath();
     g.poly([x, y, x + r * 1.4, y - r * 0.45, x + r * 1.4, y + r * 0.45], true);
     g.fill({ color: 0xfef08a, alpha: dark ? 0.14 : 0.1 });
@@ -748,6 +777,108 @@ export function drawLandmarkAsset(
     g.beginPath();
     g.circle(x, y, r * 0.16);
     g.fill(0x38bdf8);
+  } else if (kind === 'botanical-dome') {
+    // Glass geodesic conservatory surrounded by manicured garden rings
+    g.beginPath();
+    g.circle(x + 3, y + 4, r * 0.86);
+    g.fill({ color: 0x02060c, alpha: dark ? 0.28 : 0.12 });
+    g.beginPath();
+    g.circle(x, y, r * 0.86);
+    g.fill(dark ? 0x134e4a : 0xd1fae5);
+    g.stroke({ width: 2.6, color: 0x34d399, alpha: 0.92 });
+    // Geodesic steel ribs
+    g.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      g.moveTo(x, y).lineTo(x + Math.cos(a) * r * 0.84, y + Math.sin(a) * r * 0.84);
+    }
+    g.stroke({ width: 1.5, color: dark ? 0xa7f3d0 : 0x047857, alpha: 0.7 });
+    g.beginPath();
+    g.circle(x, y, r * 0.44);
+    g.fill({ color: 0x38bdf8, alpha: dark ? 0.38 : 0.26 });
+    g.stroke({ width: 2, color: 0x6ee7b7 });
+  } else if (kind === 'opera-house') {
+    // Sculptural overlapping shell sails (waterfront acoustic landmark)
+    g.beginPath();
+    g.roundRect(x - r * 0.98, y - r * 0.62, r * 1.96, r * 1.24, 14);
+    g.fill(dark ? 0x263445 : 0xe2e8f0);
+    g.stroke({ width: 2.0, color: 0xf59e0b, alpha: 0.8 });
+    for (const [ox, oy, sr] of [
+      [-r * 0.36, 0, r * 0.56],
+      [r * 0.08, -r * 0.06, r * 0.62],
+      [r * 0.46, r * 0.08, r * 0.42],
+    ]) {
+      g.beginPath();
+      g.poly(
+        [x + ox - sr * 0.6, y + oy + sr * 0.5, x + ox, y + oy - sr * 0.82, x + ox + sr * 0.72, y + oy + sr * 0.42],
+        true,
+      );
+      g.fill(dark ? 0xf1f5f9 : 0xffffff);
+      g.stroke({ width: 1.8, color: dark ? 0x94a3b8 : 0x64748b });
+    }
+  } else if (kind === 'thermal-spa') {
+    // Terraced mineral pools with stone deck & steam halo
+    g.beginPath();
+    g.roundRect(x - r * 0.92, y - r * 0.72, r * 1.84, r * 1.44, 16);
+    g.fill(dark ? 0x3c342e : 0xe7e0d6);
+    g.stroke({ width: 2.0, color: dark ? 0x9c8669 : 0xa89f91 });
+    g.beginPath();
+    g.ellipse(x - r * 0.24, y - r * 0.1, r * 0.48, r * 0.34);
+    g.fill(0x2dd4bf);
+    g.stroke({ width: 1.8, color: 0x99f6e4 });
+    g.beginPath();
+    g.ellipse(x + r * 0.34, y + r * 0.18, r * 0.36, r * 0.28);
+    g.fill(0x38bdf8);
+    g.stroke({ width: 1.6, color: 0xe0f2fe });
+    g.beginPath();
+    g.circle(x - r * 0.24, y - r * 0.1, r * 0.16);
+    g.fill({ color: 0xffffff, alpha: 0.42 });
+  } else if (kind === 'tech-spire') {
+    // Modern crystalline glass spire with helipad ring & diagonal bracing
+    const hex: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+      hex.push(x + Math.cos(a) * r * 0.78, y + Math.sin(a) * r * 0.78);
+    }
+    g.beginPath();
+    g.poly(hex, true);
+    g.fill(dark ? 0x1e3a5f : 0xcbd5e1);
+    g.stroke({ width: 2.6, color: 0x38bdf8 });
+    g.beginPath();
+    g.moveTo(x - r * 0.56, y).lineTo(x + r * 0.56, y);
+    g.moveTo(x, y - r * 0.66).lineTo(x, y + r * 0.66);
+    g.stroke({ width: 1.8, color: 0x7dd3fc, alpha: 0.75 });
+    g.beginPath();
+    g.circle(x, y, r * 0.34);
+    g.fill(dark ? 0x0f172a : 0xe0f2fe);
+    g.stroke({ width: 2.2, color: 0x22d3ee });
+    g.beginPath();
+    g.circle(x, y, r * 0.12);
+    g.fill(0xfef08a);
+  } else if (kind === 'castle') {
+    // Stone ramparts + 4 corner round turrets + central red-roofed keep
+    g.beginPath();
+    g.roundRect(x - r * 0.8 + 4, y - r * 0.72 + 4, r * 1.6, r * 1.44, 6);
+    g.fill({ color: 0x02060c, alpha: dark ? 0.34 : 0.14 });
+    g.beginPath();
+    g.roundRect(x - r * 0.82, y - r * 0.74, r * 1.64, r * 1.48, 5);
+    g.fill(dark ? 0x475569 : 0xd6d3d1);
+    g.stroke({ width: 2.6, color: dark ? 0x94a3b8 : 0x78716c });
+    for (const [tx, ty] of [
+      [-r * 0.78, -r * 0.7],
+      [r * 0.78, -r * 0.7],
+      [-r * 0.78, r * 0.7],
+      [r * 0.78, r * 0.7],
+    ]) {
+      g.beginPath();
+      g.circle(x + tx, y + ty, r * 0.22);
+      g.fill(dark ? 0x64748b : 0xb4afa8);
+      g.stroke({ width: 1.8, color: 0xef4444 });
+    }
+    g.beginPath();
+    g.roundRect(x - r * 0.38, y - r * 0.34, r * 0.76, r * 0.68, 4);
+    g.fill(dark ? 0x991b1b : 0xdc2626);
+    g.stroke({ width: 1.8, color: 0xfde68a });
   } else {
     // Vaulted market hall with colonnade ribs
     g.beginPath();
@@ -762,5 +893,73 @@ export function drawLandmarkAsset(
     g.beginPath();
     g.moveTo(x - r * 0.9, y).lineTo(x + r * 0.9, y);
     g.stroke({ width: 2.4, color: 0xfde68a, alpha: 0.75 });
+  }
+}
+
+/**
+ * Physical Fleet Depot building silhouette (Lv 1–5) with bay doors,
+ * occupancy bar, and level pips. Zero Graphics.arc() calls.
+ */
+export function drawDepotAsset(
+  g: import('pixi.js').Graphics,
+  pos: Vec2,
+  level: number,
+  theme: ThemeMode,
+  bayRatio: number,
+  selected = false
+): void {
+  const { x, y } = pos;
+  const dark = theme === 'dark';
+  const w = 44 + Math.min(5, Math.max(1, level)) * 4;
+  const h = 30;
+  const accent = selected ? 0x38bdf8 : level >= 2 ? 0x22d3ee : 0xf59e0b;
+
+  // Drop shadow
+  g.beginPath();
+  g.roundRect(x - w * 0.5 + 3, y - h * 0.5 + 4, w, h, 7);
+  g.fill({ color: 0x02060c, alpha: dark ? 0.42 : 0.16 });
+
+  // Outer apron pad
+  g.beginPath();
+  g.roundRect(x - w * 0.5 - 5, y - h * 0.5 - 5, w + 10, h + 10, 9);
+  g.fill({ color: dark ? 0x162438 : 0xe2e8f0, alpha: 0.85 });
+  g.stroke({ width: selected ? 2.6 : 1.8, color: accent, alpha: selected ? 1 : 0.72 });
+
+  // Main shed roof
+  g.beginPath();
+  g.roundRect(x - w * 0.5, y - h * 0.5, w, h, 6);
+  g.fill(dark ? 0x1e293b : 0xf8fafc);
+  g.stroke({ width: 2.0, color: accent });
+
+  // Bay doors along south facade
+  const doorCount = Math.min(5, 2 + Math.floor(level * 0.8));
+  const doorGap = (w - 10) / doorCount;
+  for (let i = 0; i < doorCount; i++) {
+    const dx = x - (w - 10) * 0.5 + i * doorGap + 1.5;
+    g.beginPath();
+    g.roundRect(dx, y + h * 0.5 - 8, Math.max(4, doorGap - 3), 7, 1.5);
+    g.fill(dark ? 0x0f172a : 0x64748b);
+  }
+
+  // Citywide bay occupancy bar across roof
+  const barW = w - 12;
+  const fillW = Math.max(0, Math.min(barW, barW * bayRatio));
+  const barColor = bayRatio >= 0.95 ? 0xef4444 : bayRatio >= 0.75 ? 0xf59e0b : 0x22c55e;
+  g.beginPath();
+  g.roundRect(x - barW * 0.5, y - 6, barW, 5, 2);
+  g.fill(dark ? 0x0f172a : 0xcbd5e1);
+  if (fillW > 0.5) {
+    g.beginPath();
+    g.roundRect(x - barW * 0.5, y - 6, fillW, 5, 2);
+    g.fill(barColor);
+  }
+
+  // Level pips
+  const clampedLv = Math.max(1, Math.min(5, level));
+  const pipSpan = (clampedLv - 1) * 7;
+  for (let i = 0; i < clampedLv; i++) {
+    g.beginPath();
+    g.circle(x - pipSpan * 0.5 + i * 7, y + 3, 2.2);
+    g.fill(accent);
   }
 }

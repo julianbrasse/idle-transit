@@ -2,24 +2,20 @@ import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Text, TextStyle } from 'pixi.js';
 import { MIN_STATION_SPACING, getVariantById } from '../sim/catalog';
 import { getCityDef } from '../sim/cities';
-import { getLineEffectiveCapacity } from '../sim/engine';
-import { findRoadPath } from '../sim/roadGraph';
-import { buildCorridorPath, closestPointOnSegment, dist, pointInPolygon } from '../sim/placement';
+import { getCityDepotCapacity, getLineEffectiveCapacity } from '../sim/engine';
+import { buildCorridorPath, closestPointOnSegment, dist, isPointInRiver, pointInPolygon } from '../sim/placement';
 import { AmbientAgentSystem, PERSON_DOT_RADIUS, type BuildingLot } from './ambientAgents';
-import { drawGatewayAsset, drawLandmarkAsset, drawVehicleAsset } from './mapAssets';
+import { drawDepotAsset, drawGatewayAsset, drawLandmarkAsset, drawVehicleAsset } from './mapAssets';
 import type {
   CityDef,
   CityId,
   CityState,
-  DraftLineStop,
   GameState,
   NetworkDraft,
   NetworkDraftEvaluation,
-  PlacementEvaluation,
   StationState,
   ThemeMode,
   TransitLineState,
-  TransitMode,
   Vec2,
   VehicleState,
 } from '../sim/types';
@@ -30,6 +26,7 @@ function isPointInLake(def: CityDef, pt: Vec2): boolean {
 
 function isSolidLandForScatter(def: CityDef, pt: Vec2): boolean {
   if (isPointInLake(def, pt)) return false;
+  if (isPointInRiver(def, pt, 18)) return false;
   // Margin check so building roofs never overhang lake water
   if (def.lakes && def.lakes.length > 0) {
     const m = 18;
@@ -93,8 +90,6 @@ interface Palette {
   landShadow: number;
   land: number;
   shoreStroke: number;
-  contourFill: number;
-  contourStroke: number;
   parkFill: number;
   parkStroke: number;
   treeA: number;
@@ -142,8 +137,6 @@ const VESPERA_DARK: Palette = {
   landShadow: 0x02060c,
   land: 0x111d2e,
   shoreStroke: 0x2a4a72,
-  contourFill: 0x17263c,
-  contourStroke: 0x223856,
   parkFill: 0x112d26,
   parkStroke: 0x205245,
   treeA: 0x184237,
@@ -199,8 +192,6 @@ const AURELIA_DARK: Palette = {
   landShadow: 0x070a0d,
   land: 0x241d1a,
   shoreStroke: 0x6f5847,
-  contourFill: 0x2e241f,
-  contourStroke: 0x4e3c31,
   parkFill: 0x1e2e1d,
   parkStroke: 0x3a5a32,
   treeA: 0x2c4727,
@@ -256,8 +247,6 @@ const MONTCLAIR_DARK: Palette = {
   landShadow: 0x040910,
   land: 0x16202a,
   shoreStroke: 0x54738c,
-  contourFill: 0x223242,
-  contourStroke: 0x4c6e8a,
   parkFill: 0x102821,
   parkStroke: 0x24594a,
   treeA: 0x163d32,
@@ -312,8 +301,6 @@ const VESPERA_LIGHT: Palette = {
   landShadow: 0x7f9bb3,
   land: 0xedf1f5,
   shoreStroke: 0x8fa7be,
-  contourFill: 0xe3e9ef,
-  contourStroke: 0xcbd6e2,
   parkFill: 0xc7e0d0,
   parkStroke: 0x90ba9f,
   treeA: 0xa4cfb4,
@@ -369,8 +356,6 @@ const AURELIA_LIGHT: Palette = {
   landShadow: 0x8d8274,
   land: 0xf4ede1,
   shoreStroke: 0xb29a7c,
-  contourFill: 0xebe0ce,
-  contourStroke: 0xd4c1a5,
   parkFill: 0xcfdcc0,
   parkStroke: 0x91ad79,
   treeA: 0xa5c188,
@@ -426,8 +411,6 @@ const MONTCLAIR_LIGHT: Palette = {
   landShadow: 0x7c8e9e,
   land: 0xf5f8fa,
   shoreStroke: 0x7d99b0,
-  contourFill: 0xe5edf2,
-  contourStroke: 0xabc2d4,
   parkFill: 0xbcdbc6,
   parkStroke: 0x76ad8b,
   treeA: 0x86bf9b,
@@ -588,13 +571,6 @@ interface FloatingPopup {
   maxLife: number;
 }
 
-interface BendHandle {
-  lineId: string;
-  legIndex: number;
-  pos: Vec2;
-  color: number;
-  isCustom: boolean;
-}
 
 interface CommuterParticle {
   start: Vec2;
@@ -608,17 +584,14 @@ export interface WorldStageCallbacks {
   onStationTap: (stationId: string) => void;
   onDroneTap: (droneId: string) => void;
   onVehicleTap: (vehicleId: string) => void;
-  onPlacementDrag: (worldPos: Vec2) => void;
-  onPlacementTap: (worldPos: Vec2) => void;
-  onPlacementConfirmDirect: () => void;
-  onWaypointDrag: (lineId: string, legIndex: number, worldPos: Vec2) => void;
-  onDragConnectStations: (lineId: string, fromStationId: string, toStationId: string) => void;
   onDistrictTap?: (districtId: string) => void;
-  onDraftLineTap?: (worldPos: Vec2) => void;
+  onDepotTap?: (depotId: string) => void;
+  onDepotPlaceTap?: (worldPos: Vec2) => void;
   onDraftTapMap?: (worldPos: Vec2) => void;
   onDraftTapStation?: (stationId: string) => void;
   onDraftMoveStation?: (stationRef: string, worldPos: Vec2) => void;
   onDraftWaypointDrag?: (legIndex: number, worldPos: Vec2) => void;
+  onDraftConnectStations?: (fromRef: string, toRef: string) => void;
 }
 
 export class WorldStage {
@@ -632,9 +605,9 @@ export class WorldStage {
   private boundsMask: Graphics;
   private heatmapLayer: Graphics;
   private linesLayer: Graphics;
-  private routeEditLayer: Graphics;
   private placementLayer: Graphics;
   private effectsLayer: Graphics;
+  private depotsLayer: Graphics;
   private stationsLayer: Container;
   private vehiclesLayer: Graphics;
   private dronesLayer: Graphics;
@@ -654,13 +627,11 @@ export class WorldStage {
   private theme: ThemeMode = 'dark';
   private builtCityId: CityId | null = null;
   private builtTheme: ThemeMode | null = null;
-  private builtShowContours = true;
   private gatewayTrafficLayer = new Graphics();
   private waterGlints: Array<{ x: number; y: number; len: number; phase: number; speed: number }> = [];
   private ripples: RippleEffect[] = [];
   private popups: FloatingPopup[] = [];
   private commuterParticles: CommuterParticle[] = [];
-  private bendHandles: BendHandle[] = [];
   private lastRippleTime = 0;
 
   private camX = 1600;
@@ -672,27 +643,19 @@ export class WorldStage {
   private viewWidth = 390;
   private viewHeight = 480;
 
-  private placementMode = false;
   private heatmapEnabled = false;
-  private placementEval: PlacementEvaluation | null = null;
-  private draftLine: { active: boolean; mode: TransitMode; color: string; stops: DraftLineStop[] } = {
-    active: false,
-    mode: 'bus',
-    color: '#22D3EE',
-    stops: [],
-  };
+  private depotPlaceMode = false;
+  private depotHoverPos: Vec2 | null = null;
+  private selectedDepotId: string | null = null;
   private networkDraft: NetworkDraft | null = null;
   private networkDraftEval: NetworkDraftEvaluation | null = null;
   private draftBendHandles: Array<{ legIndex: number; pos: Vec2 }> = [];
   private draggingStationRef: string | null = null;
   private draggingDraftHandle: number | null = null;
-  private routeEditLineId: string | null = null;
+  private draftConnectSourceRef: string | null = null;
+  private draftConnectCursor: Vec2 | null = null;
   private activePointers = new Map<number, { x: number; y: number }>();
   private dragStart: { x: number; y: number; camX: number; camY: number } | null = null;
-  private draggingPin = false;
-  private draggingHandle: { lineId: string; legIndex: number } | null = null;
-  private dragConnectSourceId: string | null = null;
-  private dragConnectCursor: Vec2 | null = null;
   private movedBeyondTap = false;
   private lastPinchDist = 0;
   private latestState: GameState | null = null;
@@ -712,9 +675,9 @@ export class WorldStage {
     this.boundsLayer.mask = this.boundsMask;
     this.heatmapLayer = new Graphics();
     this.linesLayer = new Graphics();
-    this.routeEditLayer = new Graphics();
     this.placementLayer = new Graphics();
     this.effectsLayer = new Graphics();
+    this.depotsLayer = new Graphics();
     this.stationsLayer = new Container();
     this.vehiclesLayer = new Graphics();
     this.dronesLayer = new Graphics();
@@ -764,9 +727,9 @@ export class WorldStage {
       this.boundsLayer,
       this.heatmapLayer,
       this.linesLayer,
-      this.routeEditLayer,
       this.effectsLayer,
       this.placementLayer,
+      this.depotsLayer,
       this.stationsLayer,
       this.vehiclesLayer,
       this.gatewayTrafficLayer,
@@ -803,12 +766,13 @@ export class WorldStage {
     }
   }
 
-  public setRouteEditLine(lineId: string | null): void {
-    this.routeEditLineId = lineId;
-    if (!lineId) {
-      this.dragConnectSourceId = null;
-      this.dragConnectCursor = null;
-    }
+  public setDepotPlaceMode(active: boolean): void {
+    this.depotPlaceMode = active;
+    if (!active) this.depotHoverPos = null;
+  }
+
+  public setSelectedDepotId(depotId: string | null): void {
+    this.selectedDepotId = depotId;
   }
 
   public panTo(worldPos: Vec2, zoom?: number): void {
@@ -840,7 +804,18 @@ export class WorldStage {
     this.viewWidth = w;
     this.viewHeight = h;
     this.app.renderer.resize(w, h);
-    if (this.builtCityId) this.applyCameraTransform();
+    if (this.builtCityId) {
+      const minZ = this.getMinZoom();
+      if (this.targetZoom < minZ) this.targetZoom = minZ;
+      if (this.zoom < minZ) this.zoom = minZ;
+      const cl = this.clampCamera(this.targetCamX, this.targetCamY, this.targetZoom);
+      this.targetCamX = cl.x;
+      this.targetCamY = cl.y;
+      const clNow = this.clampCamera(this.camX, this.camY, this.zoom);
+      this.camX = clNow.x;
+      this.camY = clNow.y;
+      this.applyCameraTransform();
+    }
   }
 
   public recenter(): void {
@@ -848,25 +823,11 @@ export class WorldStage {
   }
 
   public adjustZoom(deltaFactor: number): void {
-    this.targetZoom = Math.max(0.22, Math.min(1.9, this.targetZoom * deltaFactor));
-  }
-
-  public setPlacementMode(active: boolean, evaluation: PlacementEvaluation | null): void {
-    const changed = this.placementMode !== active;
-    this.placementMode = active;
-    this.placementEval = evaluation;
-    if (changed && this.builtCityId && active) {
-      // Gently pull back slightly so user can explore more districts while placing
-      this.targetZoom = Math.max(0.26, Math.min(this.targetZoom, 0.48));
-    }
-  }
-
-  public setDraftLine(active: boolean, mode: TransitMode, color: string, stops: DraftLineStop[]): void {
-    const changed = this.draftLine.active !== active;
-    this.draftLine = { active, mode, color, stops };
-    if (changed && this.builtCityId && active) {
-      this.targetZoom = Math.max(0.26, Math.min(this.targetZoom, 0.46));
-    }
+    const minZ = this.getMinZoom();
+    this.targetZoom = Math.max(minZ, Math.min(1.9, this.targetZoom * deltaFactor));
+    const cl = this.clampCamera(this.targetCamX, this.targetCamY, this.targetZoom);
+    this.targetCamX = cl.x;
+    this.targetCamY = cl.y;
   }
 
   public setNetworkDraft(
@@ -909,24 +870,47 @@ export class WorldStage {
     this.ripples.push({ x, y, r: 22, maxR, alpha: 0.72, color });
   }
 
-  private clampCamera(x: number, y: number): Vec2 {
+  private getMinZoom(): number {
+    if (!this.builtCityId) return 0.18;
+    const def = getCityDef(this.builtCityId);
+    const fitWhole = Math.min(
+      this.viewWidth / Math.max(1, def.worldWidth),
+      this.viewHeight / Math.max(1, def.worldHeight)
+    );
+    return Math.max(0.16, Math.min(0.32, fitWhole * 0.85));
+  }
+
+  private clampCamera(x: number, y: number, z: number = this.zoom): Vec2 {
     if (!this.builtCityId) return { x, y };
-    const b = getCityDef(this.builtCityId).playBounds;
-    return {
-      x: Math.max(b.minX + 40, Math.min(b.maxX - 40, x)),
-      y: Math.max(b.minY + 40, Math.min(b.maxY - 40, y)),
-    };
+    const def = getCityDef(this.builtCityId);
+    const margin = 120;
+    const halfViewW = this.viewWidth / Math.max(0.1, 2 * z);
+    const halfViewH = this.viewHeight / Math.max(0.1, 2 * z);
+    const worldSpanX = def.worldWidth + margin * 2;
+    const worldSpanY = def.worldHeight + margin * 2;
+
+    const cx =
+      halfViewW * 2 >= worldSpanX
+        ? def.worldWidth * 0.5
+        : Math.max(-margin + halfViewW, Math.min(def.worldWidth + margin - halfViewW, x));
+    const cy =
+      halfViewH * 2 >= worldSpanY
+        ? def.worldHeight * 0.5
+        : Math.max(-margin + halfViewH, Math.min(def.worldHeight + margin - halfViewH, y));
+    return { x: cx, y: cy };
   }
 
   private fitCamera(cityId: CityId, instant: boolean): void {
     const def = getCityDef(cityId);
     const isNarrow = this.viewWidth < 520;
-    const scaleX = this.viewWidth / (def.worldWidth * (isNarrow ? 0.56 : 0.72));
-    const scaleY = this.viewHeight / (def.worldHeight * (isNarrow ? 0.68 : 0.78));
-    const fit = Math.max(0.24, Math.min(0.74, Math.min(scaleX, scaleY)));
+    const scaleX = this.viewWidth / (def.worldWidth * (isNarrow ? 0.68 : 0.84));
+    const scaleY = this.viewHeight / (def.worldHeight * (isNarrow ? 0.78 : 0.88));
+    const minZ = this.getMinZoom();
+    const fit = Math.max(minZ, Math.min(0.74, Math.min(scaleX, scaleY)));
     this.targetZoom = fit;
-    this.targetCamX = def.worldWidth * 0.48 + (isNarrow ? -120 : 0);
-    this.targetCamY = def.worldHeight * 0.48;
+    const cl = this.clampCamera(def.worldWidth * 0.5, def.worldHeight * 0.5, fit);
+    this.targetCamX = cl.x;
+    this.targetCamY = cl.y;
     if (instant) {
       this.zoom = fit;
       this.camX = this.targetCamX;
@@ -966,8 +950,6 @@ export class WorldStage {
         const worldPt = this.screenToWorld(pt.x, pt.y);
         this.dragStart = { x: pt.x, y: pt.y, camX: this.targetCamX, camY: this.targetCamY };
         this.movedBeyondTap = false;
-        this.draggingPin = false;
-        this.draggingHandle = null;
 
         // Always allow tapping drones even while editing/placing
         if (this.latestState) {
@@ -980,7 +962,10 @@ export class WorldStage {
           }
         }
 
-        // Unified Plan & Build Editor interactions (bend handles & direct station drag)
+        // Unified Plan & Build Editor interactions:
+        // - Drag bend handle to reshape leg
+        // - Shift+drag OR drag from hub/gateway to connect stop→stop!
+        // - Drag movable stop to relocate stop
         if (this.networkDraft && this.latestState) {
           const hitRadius = Math.max(44, 28 / this.zoom);
           for (const h of this.draftBendHandles) {
@@ -991,66 +976,36 @@ export class WorldStage {
           }
           const curCity = this.latestState.cities[this.latestState.activeCityId];
           const stHitR = Math.max(42, 26 / this.zoom);
-          // Draft new stations first
           for (const ns of this.networkDraft.newStations) {
             if (dist(worldPt, ns.pos) < stHitR) {
-              this.draggingStationRef = ns.tempId;
+              if (e.shiftKey) {
+                this.draftConnectSourceRef = ns.tempId;
+                this.draftConnectCursor = worldPt;
+              } else {
+                this.draggingStationRef = ns.tempId;
+              }
               return;
             }
           }
-          // Existing non-Hub, non-Gateway stations (using moved pos if already moved)
           for (const st of curCity.stations) {
-            if (st.isHub || st.isInternationalGateway) continue;
             const moved = this.networkDraft.movedStations.find((m) => m.stationId === st.id);
             const effPos = moved ? moved.pos : st.pos;
             if (dist(worldPt, effPos) < stHitR) {
-              this.draggingStationRef = st.id;
-              return;
-            }
-          }
-        }
-
-        // Check draggable route bend handles FIRST when in Route Edit Mode
-        if (this.routeEditLineId) {
-          const hitRadius = Math.max(44, 28 / this.zoom);
-          for (const h of this.bendHandles) {
-            if (dist(worldPt, h.pos) < hitRadius) {
-              this.draggingHandle = { lineId: h.lineId, legIndex: h.legIndex };
-              return;
-            }
-          }
-          // Drag off a terminus/member station to connect & extend the route directly!
-          if (this.latestState) {
-            const curCity = this.latestState.cities[this.latestState.activeCityId];
-            const editLine = curCity.lines.find((l) => l.id === this.routeEditLineId);
-            if (editLine) {
-              const stHitR = Math.max(38, 24 / this.zoom);
-              for (const stId of editLine.stopIds) {
-                const st = curCity.stations.find((s) => s.id === stId);
-                if (st && dist(worldPt, st.pos) < stHitR) {
-                  this.dragConnectSourceId = st.id;
-                  this.dragConnectCursor = worldPt;
-                  return;
-                }
+              if (st.isHub || st.isInternationalGateway || e.shiftKey) {
+                this.draftConnectSourceRef = st.id;
+                this.draftConnectCursor = worldPt;
+              } else {
+                this.draggingStationRef = st.id;
               }
+              return;
             }
           }
-        }
-
-        if (
-          this.placementMode &&
-          this.placementEval &&
-          dist(worldPt, this.placementEval.snappedPos) < Math.max(58, 34 / this.zoom)
-        ) {
-          this.draggingPin = true;
         }
       } else if (this.activePointers.size === 2) {
-        this.draggingPin = false;
-        this.draggingHandle = null;
         this.draggingStationRef = null;
         this.draggingDraftHandle = null;
-        this.dragConnectSourceId = null;
-        this.dragConnectCursor = null;
+        this.draftConnectSourceRef = null;
+        this.draftConnectCursor = null;
         const pts = [...this.activePointers.values()];
         this.lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       }
@@ -1065,33 +1020,36 @@ export class WorldStage {
         const pts = [...this.activePointers.values()];
         const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         if (this.lastPinchDist > 8) {
-          this.targetZoom = Math.max(0.22, Math.min(1.9, this.targetZoom * (d / this.lastPinchDist)));
+          this.targetZoom = Math.max(this.getMinZoom(), Math.min(1.9, this.targetZoom * (d / this.lastPinchDist)));
+          const cl = this.clampCamera(this.targetCamX, this.targetCamY, this.targetZoom);
+          this.targetCamX = cl.x;
+          this.targetCamY = cl.y;
         }
         this.lastPinchDist = d;
         this.movedBeyondTap = true;
         return;
       }
 
+      if (this.depotPlaceMode) {
+        this.depotHoverPos = this.screenToWorld(pt.x, pt.y);
+      }
       if (this.dragStart) {
         const dx = pt.x - this.dragStart.x;
         const dy = pt.y - this.dragStart.y;
         if (Math.hypot(dx, dy) > 7) this.movedBeyondTap = true;
+        const wp = this.screenToWorld(pt.x, pt.y);
 
         if (this.draggingDraftHandle !== null && this.networkDraft) {
-          this.callbacks.onDraftWaypointDrag?.(this.draggingDraftHandle, this.screenToWorld(pt.x, pt.y));
+          this.callbacks.onDraftWaypointDrag?.(this.draggingDraftHandle, wp);
+        } else if (this.draftConnectSourceRef && this.networkDraft) {
+          this.draftConnectCursor = wp;
         } else if (this.draggingStationRef && this.networkDraft && this.movedBeyondTap) {
-          this.callbacks.onDraftMoveStation?.(this.draggingStationRef, this.screenToWorld(pt.x, pt.y));
-        } else if (this.draggingHandle) {
-          const wp = this.screenToWorld(pt.x, pt.y);
-          this.callbacks.onWaypointDrag(this.draggingHandle.lineId, this.draggingHandle.legIndex, wp);
-        } else if (this.dragConnectSourceId && this.routeEditLineId) {
-          this.dragConnectCursor = this.screenToWorld(pt.x, pt.y);
-        } else if (this.draggingPin && this.placementMode) {
-          this.callbacks.onPlacementDrag(this.screenToWorld(pt.x, pt.y));
+          this.callbacks.onDraftMoveStation?.(this.draggingStationRef, wp);
         } else if (this.movedBeyondTap) {
           const clamped = this.clampCamera(
             this.dragStart.camX - dx / this.zoom,
-            this.dragStart.camY - dy / this.zoom
+            this.dragStart.camY - dy / this.zoom,
+            this.targetZoom
           );
           this.targetCamX = clamped.x;
           this.targetCamY = clamped.y;
@@ -1102,19 +1060,33 @@ export class WorldStage {
     const onPointerUp = (e: PointerEvent) => {
       const pt = getLocalPos(e);
       const worldPt = this.screenToWorld(pt.x, pt.y);
-      if (this.dragConnectSourceId && this.routeEditLineId && this.movedBeyondTap && this.latestState) {
+      if (this.draftConnectSourceRef && this.networkDraft && this.movedBeyondTap && this.latestState) {
         const curCity = this.latestState.cities[this.latestState.activeCityId];
-        const snapR = Math.max(54, 34 / this.zoom);
-        const target = curCity.stations.find(
-          (s) => s.id !== this.dragConnectSourceId && dist(worldPt, s.pos) < snapR
-        );
-        if (target) {
-          this.callbacks.onDragConnectStations(this.routeEditLineId, this.dragConnectSourceId, target.id);
+        const snapR = Math.max(56, 36 / this.zoom);
+        let targetRef: string | null = null;
+        for (const ns of this.networkDraft.newStations) {
+          if (ns.tempId !== this.draftConnectSourceRef && dist(worldPt, ns.pos) < snapR) {
+            targetRef = ns.tempId;
+            break;
+          }
+        }
+        if (!targetRef) {
+          for (const s of curCity.stations) {
+            if (s.id === this.draftConnectSourceRef) continue;
+            const mv = this.networkDraft.movedStations.find((m) => m.stationId === s.id);
+            const effPos = mv ? mv.pos : s.pos;
+            if (dist(worldPt, effPos) < snapR) {
+              targetRef = s.id;
+              break;
+            }
+          }
+        }
+        if (targetRef) {
+          this.callbacks.onDraftConnectStations?.(this.draftConnectSourceRef, targetRef);
         }
       } else if (
         this.activePointers.size === 1 &&
         !this.movedBeyondTap &&
-        !this.draggingHandle &&
         this.draggingDraftHandle === null
       ) {
         this.handleWorldTap(worldPt);
@@ -1122,12 +1094,10 @@ export class WorldStage {
       this.activePointers.delete(e.pointerId);
       if (this.activePointers.size === 0) {
         this.dragStart = null;
-        this.draggingPin = false;
-        this.draggingHandle = null;
         this.draggingStationRef = null;
         this.draggingDraftHandle = null;
-        this.dragConnectSourceId = null;
-        this.dragConnectCursor = null;
+        this.draftConnectSourceRef = null;
+        this.draftConnectCursor = null;
         this.lastPinchDist = 0;
       }
     };
@@ -1140,9 +1110,12 @@ export class WorldStage {
       (e) => {
         e.preventDefault();
         this.targetZoom = Math.max(
-          0.22,
+          this.getMinZoom(),
           Math.min(1.9, this.targetZoom * (e.deltaY < 0 ? 1.12 : 0.89))
         );
+        const cl = this.clampCamera(this.targetCamX, this.targetCamY, this.targetZoom);
+        this.targetCamX = cl.x;
+        this.targetCamY = cl.y;
       },
       { passive: false }
     );
@@ -1182,42 +1155,25 @@ export class WorldStage {
       return;
     }
 
-    if (this.draftLine.active) {
-      for (const st of city.stations) {
-        const hitR = st.isHub ? 52 : 42;
-        if (dist(worldPos, st.pos) < hitR) {
-          this.callbacks.onStationTap(st.id);
-          return;
-        }
-      }
-      this.callbacks.onDraftLineTap?.(worldPos);
+    if (this.depotPlaceMode) {
+      this.callbacks.onDepotPlaceTap?.(worldPos);
       return;
     }
 
-    if (this.placementMode) {
-      if (
-        this.placementEval &&
-        this.placementEval.valid &&
-        dist(worldPos, this.placementEval.snappedPos) < Math.max(38, 26 / this.zoom)
-      ) {
-        this.callbacks.onPlacementConfirmDirect();
+    for (const v of city.vehicles) {
+      if (v.brokenDown && dist(worldPos, v.pos) < 40) {
+        this.callbacks.onVehicleTap(v.id);
         return;
       }
-      this.callbacks.onPlacementTap(worldPos);
-      return;
     }
 
-    // Broken-down vehicles when not editing routes
-    if (!this.routeEditLineId) {
-      for (const v of city.vehicles) {
-        if (v.brokenDown && dist(worldPos, v.pos) < 40) {
-          this.callbacks.onVehicleTap(v.id);
-          return;
-        }
+    for (const dp of city.depots ?? []) {
+      if (dist(worldPos, dp.pos) < 42) {
+        this.callbacks.onDepotTap?.(dp.id);
+        return;
       }
     }
 
-    // Stations & Hub (toggles line membership when in Route Edit Mode!)
     for (const st of city.stations) {
       const hitR = st.isHub ? 52 : 42;
       if (dist(worldPos, st.pos) < hitR) {
@@ -1226,13 +1182,16 @@ export class WorldStage {
       }
     }
 
-    // Check locked district unlock badge tap (avoid accidental purchases on empty map taps)
-    if (!this.routeEditLineId && this.callbacks.onDistrictTap) {
+    if (this.callbacks.onDistrictTap) {
       const def = getCityDef(city.cityId);
       const unlocked = new Set(city.unlockedDistrictIds ?? []);
       for (const d of def.districts) {
         if (unlocked.has(d.id)) continue;
         if (dist(worldPos, d.labelPos) < Math.max(92, 62 / this.zoom)) {
+          this.callbacks.onDistrictTap(d.id);
+          return;
+        }
+        if (d.polygon.length >= 3 && pointInPolygon(worldPos, d.polygon)) {
           this.callbacks.onDistrictTap(d.id);
           return;
         }
@@ -1276,10 +1235,13 @@ export class WorldStage {
 
     const isLandlocked = def.terrainMode === 'landlocked';
     if (isLandlocked) {
-      // Full continuous landmass plate (continental valley / ski resort!)
+      // Infinite valley apron (±3200px beyond play canvas so zoomed-out edges never clip)
       g.beginPath();
-      g.rect(-2000, -1800, def.worldWidth + 4000, def.worldHeight + 3600);
+      g.rect(-3200, -3200, def.worldWidth + 6400, def.worldHeight + 6400);
       g.fill(pal.land);
+      g.beginPath();
+      g.rect(0, 0, def.worldWidth, def.worldHeight);
+      g.stroke({ width: 4, color: pal.shoreStroke, alpha: 0.28 });
 
       // Carved alpine lakes with soft shallow shelf & shoreline rim
       if (def.lakes) {
@@ -1296,9 +1258,9 @@ export class WorldStage {
         }
       }
     } else {
-      // 1. Endless ocean plate (clean deep slate/water fill, no artificial grid)
+      // 1. Endless ocean plate (±3200px beyond play canvas)
       g.beginPath();
-      g.rect(-2000, -1800, def.worldWidth + 4000, def.worldHeight + 3600);
+      g.rect(-3200, -3200, def.worldWidth + 6400, def.worldHeight + 6400);
       g.fill(pal.ocean);
 
       // 2. Soft borderless concentric bathymetric shelf glows around land polygons
@@ -1365,49 +1327,64 @@ export class WorldStage {
       }
     }
 
-    // 6. Toggleable fine topographic altitude contour lines (never solid district tints!)
-    const contourLabels: Text[] = [];
-    if (this.builtShowContours && def.elevationZones && def.elevationZones.length > 0) {
-      const contourCol = this.theme === 'dark' ? 0x94a3b8 : 0x475569;
-      for (const ez of def.elevationZones) {
-        if (ez.polygon.length < 3) continue;
-        const cx = ez.polygon.reduce((s, p) => s + p.x, 0) / ez.polygon.length;
-        const cy = ez.polygon.reduce((s, p) => s + p.y, 0) / ez.polygon.length;
-        for (const scale of [1.0, 0.78, 0.56]) {
-          g.beginPath();
-          for (let i = 0; i < ez.polygon.length; i++) {
-            const px = cx + (ez.polygon[i].x - cx) * scale;
-            const py = cy + (ez.polygon[i].y - cy) * scale;
-            if (i === 0) g.moveTo(px, py);
-            else g.lineTo(px, py);
+    // 6. Winding Rivers (with optional 3000px infinite edge extensions)
+    if (def.rivers && def.rivers.length > 0) {
+      for (const rv of def.rivers) {
+        if (rv.points.length < 2) continue;
+        const pts = rv.points.map((p) => ({ ...p }));
+        if (rv.extendsPastEdges) {
+          const p0 = pts[0];
+          const p1 = pts[1];
+          const d0 = Math.max(1, Math.hypot(p0.x - p1.x, p0.y - p1.y));
+          if (p0.x <= 80 || p0.x >= def.worldWidth - 80 || p0.y <= 80 || p0.y >= def.worldHeight - 80) {
+            pts.unshift({
+              x: p0.x + ((p0.x - p1.x) / d0) * 3000,
+              y: p0.y + ((p0.y - p1.y) / d0) * 3000,
+            });
           }
-          g.closePath();
-          g.stroke({
-            width: scale === 1.0 ? 1.8 : 1.2,
-            color: contourCol,
-            alpha: scale === 1.0 ? 0.36 : 0.24,
-          });
+          const pn = pts[pts.length - 1];
+          const pm = pts[pts.length - 2];
+          const dn = Math.max(1, Math.hypot(pn.x - pm.x, pn.y - pm.y));
+          if (pn.x <= 80 || pn.x >= def.worldWidth - 80 || pn.y <= 80 || pn.y >= def.worldHeight - 80) {
+            pts.push({
+              x: pn.x + ((pn.x - pm.x) / dn) * 3000,
+              y: pn.y + ((pn.y - pm.y) / dn) * 3000,
+            });
+          }
         }
-        const elevText = new Text({
-          text: `${ez.elevationM}m`,
-          resolution: 2,
-          style: new TextStyle({
-            fontFamily: "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace",
-            fontSize: 18,
-            fontWeight: '700',
-            fill: this.theme === 'dark' ? '#CBD5E1' : '#334155',
-          }),
-        });
-        elevText.alpha = 0.72;
-        elevText.anchor.set(0.5);
-        elevText.position.set(ez.polygon[0].x + 56, ez.polygon[0].y + 26);
-        contourLabels.push(elevText);
+        g.beginPath();
+        g.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
+        g.stroke({ width: rv.width + 26, color: pal.oceanShallow, alpha: this.theme === 'dark' ? 0.36 : 0.44, cap: 'round', join: 'round' });
+        g.beginPath();
+        g.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
+        g.stroke({ width: rv.width + 6, color: pal.shoreStroke, alpha: 0.9, cap: 'round', join: 'round' });
+        g.beginPath();
+        g.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
+        g.stroke({ width: rv.width, color: pal.ocean, alpha: 1, cap: 'round', join: 'round' });
+        g.beginPath();
+        g.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
+        g.stroke({ width: Math.max(4, rv.width * 0.2), color: pal.oceanRim, alpha: this.theme === 'dark' ? 0.28 : 0.32, cap: 'round', join: 'round' });
       }
     }
 
     // 7. Permanent international edgeCorridor infrastructure (rail viaduct / highway bridge to edge)
     if (def.gateway.edgeCorridor && def.gateway.edgeCorridor.length >= 2) {
-      const ec = def.gateway.edgeCorridor;
+      const ec = def.gateway.edgeCorridor.map((p) => ({ ...p }));
+      if (def.gateway.kind === 'euro-rail' || def.gateway.kind === 'highway-bridge') {
+        const last = ec[ec.length - 1];
+        const prev = ec[ec.length - 2];
+        const dl = Math.max(1, Math.hypot(last.x - prev.x, last.y - prev.y));
+        if (last.x <= 80 || last.x >= def.worldWidth - 80 || last.y <= 80 || last.y >= def.worldHeight - 80) {
+          ec.push({
+            x: last.x + ((last.x - prev.x) / dl) * 3000,
+            y: last.y + ((last.y - prev.y) / dl) * 3000,
+          });
+        }
+      }
       if (def.gateway.kind === 'euro-rail') {
         // Viaduct bed + dual steel rails extending cleanly off the map edge
         g.beginPath();
@@ -1449,7 +1426,6 @@ export class WorldStage {
     }
 
     this.cartoLayer.addChild(g);
-    for (const lbl of contourLabels) this.cartoLayer.addChild(lbl);
     g = new Graphics();
 
     // 8. Organic parks, forests & canopies
@@ -1497,6 +1473,25 @@ export class WorldStage {
     this.drawLandmarks(g, def, pal);
 
     // 10. Fully connected island road hierarchy with curbs, sidewalks, junction caps & lane dividers
+    const extendIfEdge = (pts: Vec2[]): Vec2[] => {
+      if (pts.length < 2) return pts;
+      const out = pts.map((p) => ({ ...p }));
+      const nearEdge = (p: Vec2) =>
+        p.x <= 85 || p.x >= def.worldWidth - 85 || p.y <= 85 || p.y >= def.worldHeight - 85;
+      if (nearEdge(out[0])) {
+        const a = out[0];
+        const b = out[1];
+        const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+        out.unshift({ x: a.x + ((a.x - b.x) / d) * 3000, y: a.y + ((a.y - b.y) / d) * 3000 });
+      }
+      const last = out[out.length - 1];
+      if (nearEdge(last)) {
+        const prev = out[out.length - 2];
+        const d = Math.max(1, Math.hypot(last.x - prev.x, last.y - prev.y));
+        out.push({ x: last.x + ((last.x - prev.x) / d) * 3000, y: last.y + ((last.y - prev.y) / d) * 3000 });
+      }
+      return out;
+    };
     const drawRoads = (
       tier: 'local' | 'avenue' | 'arterial' | 'highway',
       width: number,
@@ -1506,8 +1501,9 @@ export class WorldStage {
       g.beginPath();
       for (const road of def.roads) {
         if (road.tier !== tier || road.points.length < 2) continue;
-        g.moveTo(road.points[0].x, road.points[0].y);
-        for (let i = 1; i < road.points.length; i++) g.lineTo(road.points[i].x, road.points[i].y);
+        const pts = tier === 'highway' || tier === 'arterial' ? extendIfEdge(road.points) : road.points;
+        g.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
       }
       g.stroke({ width, color, alpha, cap: 'round', join: 'round' });
     };
@@ -1942,10 +1938,8 @@ export class WorldStage {
       this.setTheme(state.company.theme);
     }
 
-    const wantContours = state.company?.showContours ?? true;
-    if (this.builtCityId !== state.activeCityId || this.builtShowContours !== wantContours) {
-      const cityChanged = this.builtCityId !== state.activeCityId;
-      this.builtShowContours = wantContours;
+    if (this.builtCityId !== state.activeCityId) {
+      const cityChanged = true;
       this.buildCity(state.activeCityId);
       if (cityChanged) {
         for (const pair of this.stationBadges.values()) {
@@ -1980,7 +1974,7 @@ export class WorldStage {
     for (const l of city.lines) this.frameLineById.set(l.id, l);
 
     // Hide district labels cleanly when any station overlaps their label span (zero text collisions!)
-    const baseLabelAlpha = this.placementMode || this.networkDraft ? 0.88 : Math.max(0.42, Math.min(0.76, this.zoom * 1.45));
+    const baseLabelAlpha = this.networkDraft || this.depotPlaceMode ? 0.88 : Math.max(0.42, Math.min(0.76, this.zoom * 1.45));
     for (const lbl of this.districtLabels) {
       const halfW = Math.max(85, (lbl.text.width || 180) * 0.5 + 48);
       const blocked = city.stations.some(
@@ -2024,9 +2018,9 @@ export class WorldStage {
     this.renderPlayBoundsFrame(city);
     this.renderHeatmap(city);
     this.renderCorridors(city);
-    this.renderRouteEditHandles(city);
     this.renderEffects(dtSec);
     this.renderPlacementOverlay(city);
+    this.renderDepots(city, state.company);
     this.renderStations(city);
     this.renderVehicles(city);
     this.renderGatewayTraffic(cityDef);
@@ -2099,7 +2093,7 @@ export class WorldStage {
       badge.position.set(nudged.x, nudged.y + 34);
       const canAfford = city.cash >= d.unlockCost;
       badge.style.fill = canAfford ? '#34D399' : '#FBBF24';
-      badge.alpha = this.routeEditLineId ? 0.2 : canAfford ? 0.94 : 0.7;
+      badge.alpha = this.networkDraft ? 0.25 : canAfford ? 0.94 : 0.7;
     }
 
     for (const [id, badge] of this.districtLockBadges.entries()) {
@@ -2113,16 +2107,15 @@ export class WorldStage {
   private renderHeatmap(city: CityState): void {
     const g = this.heatmapLayer;
     g.clear();
-    if (!this.heatmapEnabled && !this.placementMode) return;
+    if (!this.heatmapEnabled && !this.networkDraft && !this.depotPlaceMode) return;
 
     const def = getCityDef(city.cityId);
     const pulse = 1 + Math.sin(this.animTime * 2.8) * 0.05;
     const vivid = this.heatmapEnabled ? 1.0 : 0.72;
-    const ignoringId = this.placementEval?.relocateStationId;
 
     // 1. District base demand halos (stronger when uncovered!)
     for (const d of def.districts) {
-      const covered = city.stations.some((s) => s.id !== ignoringId && dist(s.pos, d.labelPos) < 245);
+      const covered = city.stations.some((s) => dist(s.pos, d.labelPos) < 245);
       const intensity = Math.max(0.35, Math.min(1, (d.demandDensity - 0.75) / 0.95));
       const color = covered ? 0x0ea5e9 : intensity > 0.65 ? 0xf59e0b : 0x22d3ee;
       const baseR = (covered ? 150 : 215) * pulse;
@@ -2210,10 +2203,9 @@ export class WorldStage {
       const isDraftTarget =
         Boolean(this.networkDraft && this.networkDraft.targetLineId === line.id);
       const activeFocusId =
-        this.routeEditLineId ??
-        (this.networkDraft && this.networkDraft.targetLineId !== 'new'
+        this.networkDraft && this.networkDraft.targetLineId !== 'new'
           ? this.networkDraft.targetLineId
-          : null);
+          : null;
       const isFocused = !activeFocusId || activeFocusId === line.id;
       const alphaScale = isDraftTarget ? 0.14 : isFocused ? 1.0 : 0.28;
       const col = hexToNum(line.color);
@@ -2430,76 +2422,6 @@ export class WorldStage {
     }
   }
 
-  private renderRouteEditHandles(city: CityState): void {
-    const g = this.routeEditLayer;
-    g.clear();
-    this.bendHandles = [];
-    if (!this.routeEditLineId) return;
-
-    const line = city.lines.find((l) => l.id === this.routeEditLineId);
-    if (!line) return;
-    const def = getCityDef(city.cityId);
-    const col = hexToNum(line.color);
-    const pulse = 1 + Math.sin(this.animTime * 6) * 0.1;
-    const loopActive = Boolean(line.isLoop && line.stopIds.length >= 3);
-    const legCount = loopActive ? line.stopIds.length : line.stopIds.length - 1;
-
-    for (let i = 0; i < legCount; i++) {
-      const a = city.stations.find((s) => s.id === line.stopIds[i]);
-      const b = city.stations.find((s) => s.id === line.stopIds[(i + 1) % line.stopIds.length]);
-      if (!a || !b) continue;
-
-      const custom = line.segmentWaypoints?.[i];
-      let handlePos: Vec2;
-      if (custom) {
-        handlePos = custom;
-      } else if (line.mode === 'bus' || line.mode === 'tram') {
-        const leg = findRoadPath(def, a.pos, b.pos);
-        const midIdx = Math.floor(leg.points.length / 2);
-        handlePos = leg.points[midIdx] ?? { x: (a.pos.x + b.pos.x) * 0.5, y: (a.pos.y + b.pos.y) * 0.5 };
-      } else {
-        handlePos = { x: (a.pos.x + b.pos.x) * 0.5, y: (a.pos.y + b.pos.y) * 0.5 };
-      }
-
-      this.bendHandles.push({
-        lineId: line.id,
-        legIndex: i,
-        pos: handlePos,
-        color: col,
-        isCustom: Boolean(custom),
-      });
-
-      g.beginPath();
-      g.circle(handlePos.x, handlePos.y, 18 * pulse);
-      g.fill({ color: this.palette.stationPlate, alpha: 0.94 });
-      g.stroke({ width: 3.5, color: custom ? 0xfbbf24 : col, alpha: 1 });
-      g.beginPath();
-      g.circle(handlePos.x, handlePos.y, 6);
-      g.fill(custom ? 0xfbbf24 : col);
-    }
-
-    // Rubber-band line preview when dragging directly off a station to connect/extend
-    if (this.dragConnectSourceId && this.dragConnectCursor) {
-      const src = city.stations.find((s) => s.id === this.dragConnectSourceId);
-      if (src) {
-        const snapR = Math.max(54, 34 / this.zoom);
-        const snapTarget = city.stations.find(
-          (s) => s.id !== src.id && dist(this.dragConnectCursor!, s.pos) < snapR
-        );
-        const endPt = snapTarget ? snapTarget.pos : this.dragConnectCursor;
-        g.beginPath();
-        g.moveTo(src.pos.x, src.pos.y);
-        g.lineTo(endPt.x, endPt.y);
-        g.stroke({ width: 7, color: col, alpha: 0.85, cap: 'round' });
-        if (snapTarget) {
-          g.beginPath();
-          g.circle(snapTarget.pos.x, snapTarget.pos.y, 40 * pulse);
-          g.stroke({ width: 4, color: 0xfbbf24, alpha: 0.95 });
-        }
-      }
-    }
-  }
-
   private renderPlacementOverlay(city: CityState): void {
     const g = this.placementLayer;
     g.clear();
@@ -2619,79 +2541,44 @@ export class WorldStage {
         g.circle(ns.pos.x, ns.pos.y, 8);
         g.fill(strokeAccent);
       }
-      return;
-    }
-
-    if (this.draftLine.active) {
-      const col = hexToNum(this.draftLine.color);
-      const stops = this.draftLine.stops;
-      if (stops.length >= 2) {
-        g.beginPath();
-        g.moveTo(stops[0].pos.x, stops[0].pos.y);
-        for (let i = 1; i < stops.length; i++) g.lineTo(stops[i].pos.x, stops[i].pos.y);
-        g.stroke({ width: 12, color: this.palette.lineCasing, alpha: 0.85, cap: 'round', join: 'round' });
-        g.beginPath();
-        g.moveTo(stops[0].pos.x, stops[0].pos.y);
-        for (let i = 1; i < stops.length; i++) g.lineTo(stops[i].pos.x, stops[i].pos.y);
-        g.stroke({ width: 6, color: col, alpha: 0.96, cap: 'round', join: 'round' });
-      }
-      const pulse = 1 + Math.sin(this.animTime * 5.5) * 0.1;
-      for (let i = 0; i < stops.length; i++) {
-        const p = stops[i].pos;
-        g.beginPath();
-        g.circle(p.x, p.y, 26 * pulse);
-        g.fill({ color: this.palette.stationPlate, alpha: 0.92 });
-        g.stroke({ width: 4.5, color: col, alpha: 1 });
-        g.beginPath();
-        g.circle(p.x, p.y, 8);
-        g.fill(col);
+      if (this.draftConnectSourceRef && this.draftConnectCursor) {
+        const srcNs = this.networkDraft.newStations.find((n) => n.tempId === this.draftConnectSourceRef);
+        const srcMv = this.networkDraft.movedStations.find((m) => m.stationId === this.draftConnectSourceRef);
+        const srcEx = city.stations.find((s) => s.id === this.draftConnectSourceRef);
+        const srcPos = srcNs ? srcNs.pos : srcMv ? srcMv.pos : srcEx?.pos;
+        if (srcPos) {
+          g.beginPath();
+          g.moveTo(srcPos.x, srcPos.y);
+          g.lineTo(this.draftConnectCursor.x, this.draftConnectCursor.y);
+          g.stroke({ width: 6, color: 0x22d3ee, alpha: 0.9, cap: 'round' });
+          g.beginPath();
+          g.circle(this.draftConnectCursor.x, this.draftConnectCursor.y, 12);
+          g.stroke({ width: 2.5, color: 0x22d3ee, alpha: 0.95 });
+        }
       }
       return;
     }
 
-    if (!this.placementMode) return;
-
-    const ev = this.placementEval;
-    const ignoringId = ev?.relocateStationId;
-
-    for (const st of city.stations) {
-      if (st.id === ignoringId) continue;
+    if (this.depotPlaceMode && this.depotHoverPos) {
+      const p = this.depotHoverPos;
+      drawDepotAsset(g, p, 1, this.theme, 0.3, true);
       g.beginPath();
-      g.circle(st.pos.x, st.pos.y, MIN_STATION_SPACING);
-      g.fill({ color: 0xef4444, alpha: 0.05 });
-      g.stroke({ width: 1.8, color: 0xfb7185, alpha: 0.42 });
+      g.circle(p.x, p.y, 88);
+      g.stroke({ width: 2, color: 0x38bdf8, alpha: 0.45 });
+      return;
     }
+  }
 
-    if (!ev) return;
-    const accent = ev.valid ? 0x22d3ee : 0xef4444;
-
-    if (ev.previewPolyline.length >= 2) {
-      g.beginPath();
-      g.moveTo(ev.previewPolyline[0].x, ev.previewPolyline[0].y);
-      for (let i = 1; i < ev.previewPolyline.length; i++) {
-        g.lineTo(ev.previewPolyline[i].x, ev.previewPolyline[i].y);
-      }
-      g.stroke({ width: 5, color: accent, alpha: 0.65, cap: 'round', join: 'round' });
+  private renderDepots(city: CityState, company: GameState['company']): void {
+    const g = this.depotsLayer;
+    g.clear();
+    const depots = city.depots ?? [];
+    if (depots.length === 0) return;
+    const bays = Math.max(1, getCityDepotCapacity(city, company));
+    const ratio = city.vehicles.length / bays;
+    for (const dp of depots) {
+      drawDepotAsset(g, dp.pos, dp.level, this.theme, ratio, this.selectedDepotId === dp.id);
     }
-
-    g.beginPath();
-    g.circle(ev.snappedPos.x, ev.snappedPos.y, ev.catchmentRadius);
-    g.fill({ color: accent, alpha: 0.11 });
-    g.stroke({ width: 2.5, color: accent, alpha: 0.78 });
-
-    const pulse = 1 + Math.sin(this.animTime * 6.5) * 0.12;
-    g.beginPath();
-    g.circle(ev.snappedPos.x, ev.snappedPos.y, 30 * pulse);
-    g.fill({ color: this.palette.stationPlate, alpha: 0.92 });
-    g.stroke({ width: 4.5, color: accent, alpha: 1 });
-
-    g.beginPath();
-    g.moveTo(ev.snappedPos.x - 12, ev.snappedPos.y).lineTo(ev.snappedPos.x + 12, ev.snappedPos.y);
-    g.moveTo(ev.snappedPos.x, ev.snappedPos.y - 12).lineTo(ev.snappedPos.x, ev.snappedPos.y + 12);
-    g.stroke({ width: 2.5, color: accent });
-    g.beginPath();
-    g.circle(ev.snappedPos.x, ev.snappedPos.y, 6);
-    g.fill(accent);
   }
 
   private renderStations(city: CityState): void {
@@ -2791,17 +2678,6 @@ export class WorldStage {
       g.beginPath();
       g.circle(st.pos.x, st.pos.y, r + 26 + pulse * 8);
       g.fill({ color: 0xfb7185, alpha: 0.14 });
-    }
-
-    // Highlight active edit-line membership clearly in Route Edit Mode
-    if (this.routeEditLineId) {
-      const onLine = servingLines.some((l) => l.id === this.routeEditLineId);
-      const editLine = city.lines.find((l) => l.id === this.routeEditLineId);
-      if (onLine && editLine) {
-        g.beginPath();
-        g.circle(st.pos.x, st.pos.y, r + 9);
-        g.stroke({ width: 3, color: hexToNum(editLine.color), alpha: 0.95 });
-      }
     }
 
     if (st.isMetroPortal) {
@@ -2989,8 +2865,32 @@ export class WorldStage {
     const g = this.gatewayTrafficLayer;
     g.clear();
     const gw = def.gateway;
-    const ec = gw.edgeCorridor;
-    if (!ec || ec.length < 2) return;
+    const baseEc = gw.edgeCorridor;
+    if (!baseEc || baseEc.length < 2) return;
+    const vp = this.getViewportWorldRect();
+    const vpMargin = 450;
+    const extendFar = (pts: Vec2[]): Vec2[] => {
+      const out = pts.map((p) => ({ ...p }));
+      const needDist = Math.hypot(vp.w, vp.h) + vpMargin * 2;
+      const last = out[out.length - 1];
+      const prev = out[out.length - 2];
+      const d = Math.max(1, Math.hypot(last.x - prev.x, last.y - prev.y));
+      out.push({
+        x: last.x + ((last.x - prev.x) / d) * needDist,
+        y: last.y + ((last.y - prev.y) / d) * needDist,
+      });
+      if (gw.kind === 'airport') {
+        const p0 = out[0];
+        const p1 = out[1];
+        const d0 = Math.max(1, Math.hypot(p0.x - p1.x, p0.y - p1.y));
+        out.unshift({
+          x: p0.x + ((p0.x - p1.x) / d0) * needDist,
+          y: p0.y + ((p0.y - p1.y) / d0) * needDist,
+        });
+      }
+      return out;
+    };
+    const ec = extendFar(baseEc);
 
     const sampleEc = (tRaw: number): { pos: Vec2; angle: number } => {
       const t = Math.max(0, Math.min(1, tRaw));

@@ -23,6 +23,7 @@ import {
   claimDailySweepBonus,
   collectDrone,
   connectStationToNearestLine,
+  deleteDepot,
   deleteStation,
   dismissOnboarding,
   emergencyRelief,
@@ -32,10 +33,10 @@ import {
   getLineVehicleCap,
   getVehicleDeployCost,
   hireDispatcher,
-  moveStation,
-  placeStation,
+  placeDepot,
   removeStationFromLine,
   renameCompany,
+  renameDepot,
   renameStation,
   reorderLineStop,
   repairAllVehicles,
@@ -45,8 +46,8 @@ import {
   sendCityTransfer,
   setLineCode,
   setLineColor,
-  setLineSchedule,
-  setLineSegmentWaypoint,
+  setLinePeriodFrequency,
+  setLineSchedulePreset,
   setLineVariant,
   setModeFarePrice,
   setSurgeHolding,
@@ -58,7 +59,7 @@ import {
   unlockDistrict,
   unlockTechMode,
   unlockVariant,
-  upgradeCityDepot,
+  upgradeDepot,
   upgradeDispatcher,
   upgradeInterchange,
   upgradeInternationalGateway,
@@ -67,7 +68,7 @@ import {
   upgradeVariant,
   type SimEvent,
 } from '../sim/engine';
-import { evaluateStationPlacement, snapStationToRoadside } from '../sim/placement';
+import { snapStationToRoadside } from '../sim/placement';
 import { saveGameToStorage } from '../sim/storage';
 import type {
   BottleneckStage,
@@ -75,8 +76,9 @@ import type {
   GameState,
   NetworkDraft,
   OfflineReport,
-  PlacementEvaluation,
-  ServiceSchedule,
+  DayPeriod,
+  ScheduleFrequency,
+  SchedulePresetId,
   TransitMode,
   Vec2,
 } from '../sim/types';
@@ -94,7 +96,6 @@ import {
   IconMiniMap,
   IconMinus,
   IconPlus,
-  IconRecenter,
   IconWarning,
   ModeIcon,
 } from './Icons';
@@ -103,6 +104,8 @@ import { ManualModal } from './ManualModal';
 import { MiniMap } from './MiniMap';
 import { OfflineModal } from './OfflineModal';
 import { ResearchModal } from './ResearchModal';
+import { DepotInspector } from './DepotInspector';
+import { DistrictCharterCard } from './DistrictCharterCard';
 import { StationInspector } from './StationInspector';
 import { TopBar } from './TopBar';
 
@@ -158,23 +161,9 @@ export function GameShell({
   snapToRoadRef.current = snapToRoad;
   networkDraftRef.current = networkDraft;
 
-  // Legacy placement refs kept minimal for safe cleanup
-  const [placementMode, setPlacementMode] = useState(false);
-  const [relocateStationId, setRelocateStationId] = useState<string | undefined>(undefined);
-  const [placementLineId] = useState<string | undefined>(undefined);
-  const [, setPlacementEval] = useState<PlacementEvaluation | null>(null);
-  const [routeEditLineId, setRouteEditLineId] = useState<string | null>(null);
-  const placementModeRef = useRef(false);
-  const placementLineIdRef = useRef<string | undefined>(undefined);
-  const relocateStationIdRef = useRef<string | undefined>(undefined);
-  const routeEditLineIdRef = useRef<string | null>(null);
-  const initialHub = getCityDef(initialState.activeCityId).hubPos;
-  const placementCursorRef = useRef<Vec2>({ x: initialHub.x + 120, y: initialHub.y - 120 });
-
-  placementModeRef.current = placementMode;
-  placementLineIdRef.current = placementLineId;
-  relocateStationIdRef.current = relocateStationId;
-  routeEditLineIdRef.current = routeEditLineId;
+  const [selectedDepotId, setSelectedDepotId] = useState<string | null>(null);
+  const [selectedDistrictId, setSelectedDistrictId] = useState<string | null>(null);
+  const [depotPlaceMode, setDepotPlaceMode] = useState(false);
 
   const forceUiSync = () => setUiTick((t) => t + 1);
 
@@ -215,10 +204,14 @@ export function GameShell({
           setActiveModal(null);
         } else if (networkDraftRef.current) {
           closeEditor();
-        } else if (placementMode) {
-          exitPlacement();
-        } else if (routeEditLineId) {
-          exitRouteEdit();
+        } else if (depotPlaceMode) {
+          setDepotPlaceMode(false);
+          stageRef.current?.setDepotPlaceMode(false);
+        } else if (selectedDepotId) {
+          setSelectedDepotId(null);
+          stageRef.current?.setSelectedDepotId(null);
+        } else if (selectedDistrictId) {
+          setSelectedDistrictId(null);
         } else if (selectedStationId) {
           setSelectedStationId(null);
         }
@@ -300,7 +293,7 @@ export function GameShell({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [activeModal, placementMode, routeEditLineId, selectedStationId]);
+  }, [activeModal, depotPlaceMode, selectedDepotId, selectedDistrictId, selectedStationId]);
 
   const handleSimEvents = (events: SimEvent[]) => {
     const now = performance.now();
@@ -392,70 +385,6 @@ export function GameShell({
     }
   };
 
-  const evaluateCursor = (worldPos: Vec2, stage: WorldStage | null) => {
-    placementCursorRef.current = worldPos;
-    const st = stateRef.current;
-    const ev = evaluateStationPlacement(
-      getCityDef(st.activeCityId),
-      st.cities[st.activeCityId],
-      worldPos.x,
-      worldPos.y,
-      placementLineIdRef.current,
-      relocateStationIdRef.current,
-      snapToRoadRef.current
-    );
-    setPlacementEval(ev);
-    stage?.setPlacementMode(true, ev);
-  };
-
-  const exitPlacement = () => {
-    setPlacementMode(false);
-    setRelocateStationId(undefined);
-    setPlacementEval(null);
-    stageRef.current?.setPlacementMode(false, null);
-  };
-
-  const confirmPlacementAction = () => {
-    const relId = relocateStationIdRef.current;
-    if (relId) {
-      const res = moveStation(
-        stateRef.current,
-        relId,
-        placementCursorRef.current.x,
-        placementCursorRef.current.y,
-        snapToRoadRef.current
-      );
-      handleSimEvents(res.events);
-      if (res.ok) {
-        exitPlacement();
-        saveGameToStorage(stateRef.current);
-        forceUiSync();
-      } else if (res.reason) {
-        showToast(res.reason);
-      }
-      return;
-    }
-
-    const res = placeStation(
-      stateRef.current,
-      placementCursorRef.current.x,
-      placementCursorRef.current.y,
-      placementLineIdRef.current,
-      Date.now(),
-      snapToRoadRef.current
-    );
-    handleSimEvents(res.events);
-    if (res.ok) {
-      exitPlacement();
-      saveGameToStorage(stateRef.current);
-      forceUiSync();
-    } else if (res.reason) {
-      showToast(res.reason);
-    }
-  };
-
-  const confirmPlacementRef = useRef(confirmPlacementAction);
-  confirmPlacementRef.current = confirmPlacementAction;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -465,17 +394,44 @@ export function GameShell({
     const stage = new WorldStage(host, {
       onStationTap: (stationId) => {
         sfx.playClick();
+        setSelectedDepotId(null);
+        stageRef.current?.setSelectedDepotId(null);
+        setSelectedDistrictId(null);
         setSelectedStationId((prev) => (prev === stationId ? null : stationId));
       },
-      onDistrictTap: (districtId) => {
-        const res = unlockDistrict(stateRef.current, districtId);
+      onDepotTap: (depotId) => {
+        sfx.playClick();
+        setSelectedStationId(null);
+        setSelectedDistrictId(null);
+        setSelectedDepotId((prev) => {
+          const next = prev === depotId ? null : depotId;
+          stageRef.current?.setSelectedDepotId(next);
+          return next;
+        });
+      },
+      onDepotPlaceTap: (worldPos) => {
+        const res = placeDepot(stateRef.current, worldPos);
         handleSimEvents(res.events);
-        if (!res.ok && res.reason) {
-          showToast(res.reason);
-        } else {
+        if (res.ok) {
+          sfx.playPlaceStation();
+          setDepotPlaceMode(false);
+          stageRef.current?.setDepotPlaceMode(false);
+          if (res.depotId) {
+            setSelectedDepotId(res.depotId);
+            stageRef.current?.setSelectedDepotId(res.depotId);
+          }
           saveGameToStorage(stateRef.current);
+        } else if (res.reason) {
+          showToast(res.reason);
         }
         forceUiSync();
+      },
+      onDistrictTap: (districtId) => {
+        sfx.playClick();
+        setSelectedStationId(null);
+        setSelectedDepotId(null);
+        stageRef.current?.setSelectedDepotId(null);
+        setSelectedDistrictId(districtId);
       },
       onDraftTapMap: (worldPos) => {
         sfx.playClick();
@@ -587,41 +543,33 @@ export function GameShell({
         handleSimEvents(res.events);
         forceUiSync();
       },
-      onPlacementDrag: (worldPos) => evaluateCursor(worldPos, stage),
-      onPlacementTap: (worldPos) => evaluateCursor(worldPos, stage),
-      onPlacementConfirmDirect: () => confirmPlacementRef.current(),
-      onWaypointDrag: (lineId, legIndex, worldPos) => {
-        setLineSegmentWaypoint(stateRef.current, lineId, legIndex, worldPos);
-        forceUiSync();
-      },
-      onDragConnectStations: (lineId, fromStationId, toStationId) => {
-        const curCity = stateRef.current.cities[stateRef.current.activeCityId];
-        const ln = curCity.lines.find((l) => l.id === lineId);
-        if (!ln) return;
-        const fromIdx = ln.stopIds.indexOf(fromStationId);
-        const toIdx = ln.stopIds.indexOf(toStationId);
-        if (fromIdx === -1) return;
-        const isClosingLoop =
-          !ln.isLoop &&
-          ln.stopIds.length >= 3 &&
-          toIdx !== -1 &&
-          ((fromIdx === 0 && toIdx === ln.stopIds.length - 1) ||
-            (fromIdx === ln.stopIds.length - 1 && toIdx === 0));
-        if (isClosingLoop) {
-          const res = toggleLineLoop(stateRef.current, lineId);
-          handleSimEvents(res.events);
-          if (!res.ok && res.reason) showToast(res.reason);
-        } else if (toIdx === -1) {
-          const res = addStationToLine(stateRef.current, lineId, toStationId);
-          sfx.playPlaceStation();
-          handleSimEvents(res.events);
-          if (!res.ok && res.reason) showToast(res.reason);
-        } else {
-          sfx.playClick();
-          showToast('Drag to an unserved station or opposite terminus to loop');
-        }
-        saveGameToStorage(stateRef.current);
-        forceUiSync();
+      onDraftConnectStations: (fromRef, toRef) => {
+        sfx.playClick();
+        setNetworkDraft((prev) => {
+          if (!prev) return prev;
+          const refs = [...prev.stopRefs];
+          const fromIdx = refs.indexOf(fromRef);
+          const toIdx = refs.indexOf(toRef);
+          if (fromIdx === -1 && toIdx === -1) {
+            return { ...prev, stopRefs: [...refs, fromRef, toRef] };
+          }
+          if (fromIdx !== -1 && toIdx === -1) {
+            if (fromIdx === 0) return { ...prev, stopRefs: [toRef, ...refs] };
+            return { ...prev, stopRefs: [...refs, toRef] };
+          }
+          if (fromIdx === -1 && toIdx !== -1) {
+            return { ...prev, stopRefs: [...refs, fromRef] };
+          }
+          if (
+            !prev.isLoop &&
+            refs.length >= 3 &&
+            ((fromIdx === 0 && toIdx === refs.length - 1) ||
+              (fromIdx === refs.length - 1 && toIdx === 0))
+          ) {
+            return { ...prev, isLoop: true };
+          }
+          return prev;
+        });
       },
     });
     stageRef.current = stage;
@@ -729,13 +677,6 @@ export function GameShell({
     };
   };
 
-  const exitRouteEdit = () => {
-    setRouteEditLineId(null);
-    routeEditLineIdRef.current = null;
-    stageRef.current?.setRouteEditLine(null);
-    saveGameToStorage(stateRef.current);
-  };
-
   const closeEditor = () => {
     setNetworkDraft(null);
     networkDraftRef.current = null;
@@ -745,8 +686,6 @@ export function GameShell({
 
   const openEditor = (targetLineId?: string | 'new') => {
     sfx.playClick();
-    exitPlacement();
-    exitRouteEdit();
     setSelectedStationId(null);
     setActiveModal(null);
     const chosen = targetLineId ?? city.lines[0]?.id ?? 'new';
@@ -854,18 +793,19 @@ export function GameShell({
     forceUiSync();
   };
 
-  const handleToggleContours = () => {
-    if (!stateRef.current.company) return;
-    const next = !(stateRef.current.company.showContours ?? true);
-    stateRef.current.company.showContours = next;
-    sfx.playClick();
-    showToast(next ? 'Altitude contours shown' : 'Altitude contours hidden');
-    saveGameToStorage(stateRef.current);
-    forceUiSync();
+  const handleStartPlaceDepot = () => {
+    setActiveModal(null);
+    setSelectedStationId(null);
+    setSelectedDistrictId(null);
+    setSelectedDepotId(null);
+    stageRef.current?.setSelectedDepotId(null);
+    setDepotPlaceMode(true);
+    stageRef.current?.setDepotPlaceMode(true);
+    showToast('Tap land inside an unlocked district to build a Depot');
   };
 
-  const handleUpgradeCityDepot = () => {
-    const res = upgradeCityDepot(stateRef.current);
+  const handleUpgradeDepot = (depotId: string) => {
+    const res = upgradeDepot(stateRef.current, depotId);
     handleSimEvents(res.events);
     if (res.ok) sfx.playLineUpgrade();
     else if (res.reason) showToast(res.reason);
@@ -873,8 +813,36 @@ export function GameShell({
     forceUiSync();
   };
 
-  const handleSetLineSchedule = (lineId: string, schedule: ServiceSchedule) => {
-    const res = setLineSchedule(stateRef.current, lineId, schedule);
+  const handleRenameDepot = (depotId: string, name: string) => {
+    const res = renameDepot(stateRef.current, depotId, name);
+    handleSimEvents(res.events);
+    saveGameToStorage(stateRef.current);
+    forceUiSync();
+  };
+
+  const handleDeleteDepot = (depotId: string) => {
+    const res = deleteDepot(stateRef.current, depotId);
+    handleSimEvents(res.events);
+    if (res.ok) {
+      setSelectedDepotId(null);
+      stageRef.current?.setSelectedDepotId(null);
+    } else if (res.reason) {
+      showToast(res.reason);
+    }
+    saveGameToStorage(stateRef.current);
+    forceUiSync();
+  };
+
+  const handleSetLineSchedulePreset = (lineId: string, presetId: SchedulePresetId) => {
+    const res = setLineSchedulePreset(stateRef.current, lineId, presetId);
+    handleSimEvents(res.events);
+    if (res.ok) sfx.playClick();
+    saveGameToStorage(stateRef.current);
+    forceUiSync();
+  };
+
+  const handleSetLinePeriodFrequency = (lineId: string, period: DayPeriod, freq: ScheduleFrequency) => {
+    const res = setLinePeriodFrequency(stateRef.current, lineId, period, freq);
     handleSimEvents(res.events);
     if (res.ok) sfx.playClick();
     saveGameToStorage(stateRef.current);
@@ -929,8 +897,6 @@ export function GameShell({
     const blocked = events.some((e) => e.kind === 'error');
     handleSimEvents(events);
     if (blocked) return;
-    exitPlacement();
-    exitRouteEdit();
     closeEditor();
     setSelectedStationId(null);
     setActiveModal(null);
@@ -940,7 +906,6 @@ export function GameShell({
 
   const handleOpenLineDetails = (lineId: string) => {
     sfx.playClick();
-    exitRouteEdit();
     closeEditor();
     setSelectedStationId(null);
     setExpandedLineId(lineId);
@@ -950,8 +915,6 @@ export function GameShell({
   const handleFocusGateway = () => {
     sfx.playClick();
     setActiveModal(null);
-    exitPlacement();
-    exitRouteEdit();
     closeEditor();
     const gw = city.stations.find((s) => s.isInternationalGateway);
     if (gw) {
@@ -1113,14 +1076,6 @@ export function GameShell({
               aria-label="Zoom out"
             >
               <IconMinus size={16} />
-            </button>
-            <button
-              type="button"
-              className="map-ctrl-btn"
-              onClick={() => stageRef.current?.recenter()}
-              aria-label="Recenter map"
-            >
-              <IconRecenter size={16} />
             </button>
             <button
               id="heatmap-toggle-btn"
@@ -1305,7 +1260,67 @@ export function GameShell({
             />
           )}
 
-          {toast && !selectedStation && !networkDraft && <div className="toast-banner">{toast}</div>}
+          {depotPlaceMode && (
+            <div className="depot-place-banner">
+              <span>Tap an unlocked district on land to place Depot</span>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => {
+                  setDepotPlaceMode(false);
+                  stageRef.current?.setDepotPlaceMode(false);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+
+          {selectedDepotId && (() => {
+            const dp = city.depots?.find((d) => d.id === selectedDepotId);
+            if (!dp) return null;
+            return (
+              <DepotInspector
+                depot={dp}
+                city={city}
+                company={company}
+                onClose={() => {
+                  setSelectedDepotId(null);
+                  stageRef.current?.setSelectedDepotId(null);
+                }}
+                onUpgrade={handleUpgradeDepot}
+                onRename={handleRenameDepot}
+                onDelete={handleDeleteDepot}
+              />
+            );
+          })()}
+
+          {selectedDistrictId && (() => {
+            const def = getCityDef(city.cityId);
+            const distDef = def.districts.find((d) => d.id === selectedDistrictId);
+            if (!distDef) return null;
+            return (
+              <DistrictCharterCard
+                district={distDef}
+                cityDef={def}
+                city={city}
+                onClose={() => setSelectedDistrictId(null)}
+                onUnlock={(did) => {
+                  const res = unlockDistrict(stateRef.current, did);
+                  handleSimEvents(res.events);
+                  if (res.ok) {
+                    setSelectedDistrictId(null);
+                    saveGameToStorage(stateRef.current);
+                  } else if (res.reason) {
+                    showToast(res.reason);
+                  }
+                  forceUiSync();
+                }}
+              />
+            );
+          })()}
+
+          {toast && !selectedStation && !selectedDepotId && !selectedDistrictId && !networkDraft && !depotPlaceMode && <div className="toast-banner">{toast}</div>}
         </main>
 
         <CommandConsole
@@ -1461,7 +1476,8 @@ export function GameShell({
             forceUiSync();
           }}
           onChangeLineMode={handleChangeLineMode}
-          onSetLineSchedule={handleSetLineSchedule}
+          onSetLineSchedulePreset={handleSetLineSchedulePreset}
+          onSetLinePeriodFrequency={handleSetLinePeriodFrequency}
           onFocusStation={(id) => {
             const st = stateRef.current.cities[stateRef.current.activeCityId].stations.find(
               (s) => s.id === id
@@ -1626,8 +1642,9 @@ export function GameShell({
             forceUiSync();
           }}
           onChangeLineMode={handleChangeLineMode}
-          onUpgradeCityDepot={handleUpgradeCityDepot}
-          onSetLineSchedule={handleSetLineSchedule}
+          onStartPlaceDepot={handleStartPlaceDepot}
+          onSetLineSchedulePreset={handleSetLineSchedulePreset}
+          onSetLinePeriodFrequency={handleSetLinePeriodFrequency}
           onOpenResearch={() => setActiveModal('research')}
           onOpenFares={() => openStatsModal('finance')}
         />
@@ -1669,8 +1686,6 @@ export function GameShell({
             handleSimEvents(res.events);
             if (res.ok) {
               setSelectedStationId(null);
-              exitRouteEdit();
-              exitPlacement();
               stageRef.current?.recenter();
               setActiveModal(null);
             } else if (res.reason) {
@@ -1772,7 +1787,6 @@ export function GameShell({
           onToggleTheme={handleToggleTheme}
           onToggleMute={handleToggleMute}
           onToggleNotifications={handleToggleNotifications}
-          onToggleContours={handleToggleContours}
           onImportCustomMap={handleImportCustomMap}
           onChangeLiveryColor={handleChangeLiveryColor}
           onImportSave={onImportSave}

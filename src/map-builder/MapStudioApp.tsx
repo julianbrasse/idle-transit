@@ -2,7 +2,8 @@ import { useMemo, useRef, useState } from 'react';
 import {
   createBlankIslandTemplate,
   createBlankLandlockedTemplate,
-  createSkiResortTemplate,
+  computeAdjacentDistrictIds,
+  createAlpineValleyTemplate,
   deleteCustomCityDef,
   loadCustomCityDefs,
   saveCustomCityDef,
@@ -42,7 +43,7 @@ type StudioTool =
   | 'bridge'
   | 'lake'
   | 'land'
-  | 'elevation'
+  | 'river'
   | 'district'
   | 'landmark';
 
@@ -54,7 +55,7 @@ const TOOL_HINTS: Record<StudioTool, string> = {
   bridge: 'Click start point, then end point to span water with a bridge',
   lake: 'Click 3+ vertices around a lake basin · Click "Finish" to carve water',
   land: 'Click 3+ vertices to paint an island land polygon · Click "Finish"',
-  elevation: 'Click to stamp an elevation contour zone (great for ski resorts & cliffs)',
+  river: 'Click 2+ points to carve a winding river, then click Finish',
   district: 'Click to stamp a city district rectangle (with optional mode restriction)',
   landmark: 'Click to place a tourist/commuter landmark generating extra demand',
 };
@@ -89,11 +90,11 @@ function stampRect(cx: number, cy: number, halfW: number, halfH: number, maxW: n
 }
 
 export function MapStudioApp() {
-  const [mapDef, setMapDef] = useState<CityDef>(() => createSkiResortTemplate());
+  const [mapDef, setMapDef] = useState<CityDef>(() => createAlpineValleyTemplate());
   const [savedMaps, setSavedMaps] = useState<CityDef[]>(() => loadCustomCityDefs());
   const [tool, setTool] = useState<StudioTool>('pan');
   const [roadTier, setRoadTier] = useState<RoadTier>('arterial');
-  const [elevHeight, setElevHeight] = useState<number>(1200);
+  const [riverWidth, setRiverWidth] = useState<number>(65);
   const [districtRestriction, setDistrictRestriction] = useState<ModeRestriction | 'none'>('none');
   const [districtKind, setDistrictKind] = useState<DistrictKind>('residential');
   const [landmarkKind, setLandmarkKind] = useState<LandmarkKind>('observatory');
@@ -139,7 +140,7 @@ export function MapStudioApp() {
   const applyPreset = (kind: 'ski' | 'valley' | 'island') => {
     const next =
       kind === 'ski'
-        ? createSkiResortTemplate()
+        ? createAlpineValleyTemplate()
         : kind === 'valley'
           ? createBlankLandlockedTemplate()
           : createBlankIslandTemplate();
@@ -165,6 +166,21 @@ export function MapStudioApp() {
         lakes: [...(prev.lakes ?? []), pendingPts],
       }));
       setStatusMsg(`Carved lake (${pendingPts.length} vertices).`);
+    } else if (tool === 'river' && pendingPts.length >= 2) {
+      setMapDef((prev) => ({
+        ...prev,
+        rivers: [
+          ...(prev.rivers ?? []),
+          {
+            id: `rv-${Date.now()}`,
+            name: `River ${(prev.rivers?.length ?? 0) + 1}`,
+            width: riverWidth,
+            extendsPastEdges: true,
+            points: pendingPts,
+          },
+        ],
+      }));
+      setStatusMsg(`Carved river (${pendingPts.length} pts, ${riverWidth}px wide).`);
     } else if (tool === 'land' && pendingPts.length >= 3) {
       setMapDef((prev) => ({
         ...prev,
@@ -216,27 +232,11 @@ export function MapStudioApp() {
       }
       return;
     }
-    if (tool === 'road' || tool === 'lake' || tool === 'land') {
+    if (tool === 'road' || tool === 'lake' || tool === 'river' || tool === 'land') {
       setPendingPts((prev) => [...prev, worldPt]);
       return;
     }
-    if (tool === 'elevation') {
-      const idx = (mapDef.elevationZones?.length ?? 0) + 1;
-      setMapDef((prev) => ({
-        ...prev,
-        elevationZones: [
-          ...(prev.elevationZones ?? []),
-          {
-            id: `elev-${Date.now()}`,
-            name: `Zone ${elevHeight}m`,
-            polygon: stampRect(worldPt.x, worldPt.y, 440, 260, prev.worldWidth, prev.worldHeight),
-            elevationM: elevHeight,
-          },
-        ],
-      }));
-      setStatusMsg(`Stamped Elevation Zone #${idx} (${elevHeight}m).`);
-      return;
-    }
+
     if (tool === 'district') {
       const idx = mapDef.districts.length + 1;
       setMapDef((prev) => ({
@@ -281,17 +281,27 @@ export function MapStudioApp() {
   };
 
   const handleSaveToGame = () => {
-    const res = saveCustomCityDef(mapDef);
+    const finalized: CityDef = {
+      ...mapDef,
+      districts: computeAdjacentDistrictIds(mapDef.districts),
+    };
+    const res = saveCustomCityDef(finalized);
     if (!res.ok) {
       setStatusMsg(`Save failed: ${res.errors[0]}`);
       return;
     }
+    setMapDef(finalized);
     setSavedMaps(loadCustomCityDefs());
-    setStatusMsg(`Saved "${mapDef.name}" to Idle Transit! Open the game to play it.`);
+    setStatusMsg(`Saved "${finalized.name}" to Idle Transit! Open the game to play it.`);
   };
 
   const handleExportJson = () => {
-    const json = JSON.stringify({ ...mapDef, isCustom: true }, null, 2);
+    const finalized: CityDef = {
+      ...mapDef,
+      isCustom: true,
+      districts: computeAdjacentDistrictIds(mapDef.districts),
+    };
+    const json = JSON.stringify(finalized, null, 2);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -333,7 +343,7 @@ export function MapStudioApp() {
       if (tool === 'bridge' && prev.bridges.length > 0) return { ...prev, bridges: prev.bridges.slice(0, -1) };
       if (tool === 'lake' && (prev.lakes?.length ?? 0) > 0) return { ...prev, lakes: (prev.lakes ?? []).slice(0, -1) };
       if (tool === 'land' && prev.landPolygons.length > 1) return { ...prev, landPolygons: prev.landPolygons.slice(0, -1) };
-      if (tool === 'elevation' && (prev.elevationZones?.length ?? 0) > 0) return { ...prev, elevationZones: (prev.elevationZones ?? []).slice(0, -1) };
+      if (tool === 'river' && (prev.rivers?.length ?? 0) > 0) return { ...prev, rivers: (prev.rivers ?? []).slice(0, -1) };
       if (tool === 'district' && prev.districts.length > 1) return { ...prev, districts: prev.districts.slice(0, -1) };
       if (tool === 'landmark' && prev.landmarks.length > 0) return { ...prev, landmarks: prev.landmarks.slice(0, -1) };
       return prev;
@@ -368,7 +378,7 @@ export function MapStudioApp() {
         </div>
         <div className="studio-topbar-actions">
           <Button id="studio-preset-ski" variant="surface" size="sm" onClick={() => applyPreset('ski')}>
-            Ski Resort Preset
+            Alpine Valley Preset
           </Button>
           <Button id="studio-preset-valley" variant="surface" size="sm" onClick={() => applyPreset('valley')}>
             Landlocked Valley
@@ -394,7 +404,7 @@ export function MapStudioApp() {
                 ['bridge', 'Bridge'],
                 ['lake', 'Lake'],
                 ['land', 'Land'],
-                ['elevation', 'Elevation'],
+                ['river', 'River'],
                 ['district', 'District'],
                 ['landmark', 'Landmark'],
               ] as Array<[StudioTool, string]>
@@ -506,32 +516,18 @@ export function MapStudioApp() {
               ))
             )}
 
-            {/* Elevation Contour Zones */}
-            {(mapDef.elevationZones ?? []).map((ez) => {
-              const shade = Math.min(0.42, 0.08 + ez.elevationM / 5500);
-              return (
-                <g key={ez.id}>
-                  <polygon
-                    points={pointsToStr(ez.polygon)}
-                    fill={`rgba(226, 232, 240, ${shade})`}
-                    stroke="rgba(148, 163, 184, 0.55)"
-                    strokeWidth={4}
-                    strokeDasharray="16 10"
-                  />
-                  {ez.polygon[0] && (
-                    <text
-                      x={ez.polygon[0].x + 28}
-                      y={ez.polygon[0].y + 44}
-                      fill="#CBD5E1"
-                      fontSize={36}
-                      fontWeight={700}
-                    >
-                      {ez.elevationM}m
-                    </text>
-                  )}
-                </g>
-              );
-            })}
+            {/* Carved Rivers */}
+            {(mapDef.rivers ?? []).map((rv) => (
+              <polyline
+                key={rv.id}
+                points={pointsToStr(rv.points)}
+                fill="none"
+                stroke="#0A2942"
+                strokeWidth={rv.width}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ))}
 
             {/* Carved Lakes */}
             {(mapDef.lakes ?? []).map((lake, i) => (
@@ -806,16 +802,15 @@ export function MapStudioApp() {
                 <option value="local">Local Street</option>
               </select>
             )}
-            {tool === 'elevation' && (
+            {tool === 'river' && (
               <select
                 className="studio-select"
-                value={elevHeight}
-                onChange={(e) => setElevHeight(Number(e.target.value))}
+                value={riverWidth}
+                onChange={(e) => setRiverWidth(Number(e.target.value))}
               >
-                <option value={450}>450m — Valley Terrace</option>
-                <option value={900}>900m — Foothills</option>
-                <option value={1500}>1500m — Alpine Ridge</option>
-                <option value={2200}>2200m — Glacier Summit</option>
+                <option value={45}>45px — Alpine Brook</option>
+                <option value={65}>65px — City River</option>
+                <option value={85}>85px — Wide Main River</option>
               </select>
             )}
             {tool === 'district' && (
@@ -854,12 +849,17 @@ export function MapStudioApp() {
                 <option value="citadel">Citadel / Lodge</option>
                 <option value="market-hall">Market Hall</option>
                 <option value="lighthouse">Lighthouse</option>
+                <option value="botanical-dome">Botanical Dome</option>
+                <option value="opera-house">Opera House</option>
+                <option value="thermal-spa">Thermal Spa</option>
+                <option value="tech-spire">Tech Spire</option>
+                <option value="castle">Castle</option>
               </select>
             )}
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <Badge tone="cyan">{mapDef.districts.length} districts</Badge>
               <Badge tone="emerald">{mapDef.roads.length} roads</Badge>
-              <Badge tone="gold">{mapDef.elevationZones?.length ?? 0} elev</Badge>
+              <Badge tone="cyan">{mapDef.rivers?.length ?? 0} rivers</Badge>
               <Badge tone="cyan">{mapDef.lakes?.length ?? 0} lakes</Badge>
             </div>
           </Card>

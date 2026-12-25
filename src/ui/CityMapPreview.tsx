@@ -107,17 +107,21 @@ export const CityMapPreview: React.FC<CityMapPreviewProps> = ({
           </g>
         ))}
 
-      {/* Subtle elevation contour outlines */}
-      {def.elevationZones?.map((ez) => (
-        <polygon
-          key={`ez-${ez.id}`}
-          points={ptsToStr(ez.polygon)}
-          fill="none"
-          stroke={isLight ? 'rgba(71,85,105,0.22)' : 'rgba(148,163,184,0.18)'}
-          strokeWidth={14}
-          strokeDasharray="48 32"
-        />
-      ))}
+      {/* Rivers */}
+      {def.rivers?.map((rv) => {
+        if (rv.points.length < 2) return null;
+        return (
+          <polyline
+            key={`rv-${rv.id}`}
+            points={ptsToStr(rv.points)}
+            fill="none"
+            stroke={waterFill}
+            strokeWidth={rv.width}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        );
+      })}
 
       {/* Locked districts soft veil (only when live city provided) */}
       {unlockedSet &&
@@ -150,18 +154,6 @@ export const CityMapPreview: React.FC<CityMapPreviewProps> = ({
             strokeLinejoin="round"
           />
         ))}
-
-      {/* Gateway edge corridor (rail / highway to edge) */}
-      {def.gateway.edgeCorridor && def.gateway.edgeCorridor.length >= 2 && (
-        <polyline
-          points={ptsToStr(def.gateway.edgeCorridor)}
-          fill="none"
-          stroke={gatewayColor}
-          strokeWidth={def.gateway.kind === 'euro-rail' ? 26 : 18}
-          strokeDasharray={def.gateway.kind === 'euro-rail' ? undefined : '60 36'}
-          opacity={0.78}
-        />
-      )}
 
       {/* Bridges */}
       {def.bridges.map((br) => (
@@ -204,6 +196,22 @@ export const CityMapPreview: React.FC<CityMapPreviewProps> = ({
           r={compact ? 42 : 48}
           fill={isLight ? '#64748b' : '#94a3b8'}
           opacity={0.45}
+        />
+      ))}
+
+      {/* Physical Fleet Depots */}
+      {city?.depots?.map((dp) => (
+        <rect
+          key={dp.id}
+          x={dp.pos.x - 42}
+          y={dp.pos.y - 28}
+          width={84}
+          height={56}
+          rx={14}
+          fill={dp.level >= 2 ? '#22d3ee' : '#f59e0b'}
+          stroke={isLight ? '#0f172a' : '#06101c'}
+          strokeWidth={12}
+          opacity={0.92}
         />
       ))}
 

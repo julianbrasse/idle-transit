@@ -79,24 +79,24 @@ export function ManualModal({ onClose }: ManualModalProps) {
             </p>
             <div className="manual-grid">
               <div className="manual-card">
-                <strong>Dynamic Infra Pricing</strong>
-                <span>New/moved corridors scale with distance × elevation climb × mode infra cost. Overlapping same-mode tracks earn a <strong>-45% shared-corridor discount</strong>.</span>
+                <strong>Dynamic Infra &amp; Flat Fleet Cost</strong>
+                <span>New/moved corridors scale with horizontal distance × mode cost (-45% shared-corridor discount). Vehicle purchases are <strong>flat per-unit prices</strong>.</span>
               </div>
               <div className="manual-card">
-                <strong>Shared Priority Lanes</strong>
-                <span>Upgrading Priority Lanes on any Bus or Tram line upgrades the shared city-wide lane tier across all surface lines.</span>
+                <strong>Physical Depots &amp; Bays</strong>
+                <span>Place &amp; upgrade Fleet Depots (Lv 1–5) on the map to expand citywide bay capacity. Lv 2+ Depots auto-repair broken vehicles — zero upkeep taxes!</span>
               </div>
               <div className="manual-card">
-                <strong>Unified Station Level</strong>
-                <span>Each stop has one Station Level (Lv 0–8): +16 platform capacity per level plus automatic +12% transfer bonus whenever 2+ lines meet.</span>
+                <strong>Time-of-Day Schedules</strong>
+                <span>Tune each line with 5 presets or per-period multipliers (Morning / Midday / Evening / Night at 0.5×–1.6×). Off-peak periods regenerate reliability.</span>
               </div>
               <div className="manual-card">
-                <strong>Map Studio (Custom Maps)</strong>
-                <span>Build Island or Landlocked cities (including Alpine Ski Resorts) in the standalone <strong>Map Studio</strong> and import them via Settings or Cities.</span>
+                <strong>Adjacency District Charters</strong>
+                <span>Non-overlapping neighborhoods unlock outward from your starter core. Tap any locked district to inspect landmarks, restrictions, and adjacent links.</span>
               </div>
             </div>
             <p className="manual-tip">
-              <strong>Road Snap &amp; Contours:</strong> With <em>Snap: Road</em> enabled, Bus and Tram stops magnetically anchor to roads. Toggle fine altitude contour lines anytime inside <strong>Settings &amp; HQ</strong>.
+              <strong>Map Studio (Custom Maps):</strong> Build Island or Landlocked River Valley cities in the standalone <strong>Map Studio</strong> and import them via Settings or Cities.
             </p>
           </div>
         )}

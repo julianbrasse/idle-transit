@@ -1,28 +1,26 @@
 import { useState } from 'react';
 import {
-  MAX_VARIANT_RANK,
   MODE_META,
-  getStarterUnlockedVariantIds,
-  getVariantUpgradeCost,
   getVariantsForMode,
 } from '../sim/catalog';
 import {
   formatMoney,
+  getCityDepotCapacity,
   getGlobalFareBreakdown,
   getMaxSurgeEnergy,
   getRepairCost,
   getStationLevelUpgradeCost,
   getUpgradeCost,
-  getVariantEffectiveStats,
-  isDepotsUnlocked,
 } from '../sim/engine';
 import type {
   BottleneckStage,
   CityState,
   CompanyState,
+  DayPeriod,
   NetworkDraft,
   NetworkDraftEvaluation,
-  ServiceSchedule,
+  ScheduleFrequency,
+  SchedulePresetId,
   TransitMode,
 } from '../sim/types';
 import {
@@ -35,7 +33,6 @@ import {
   IconTrash,
   IconEditRoute,
   IconLines,
-  IconLock,
   IconPlus,
   IconRecenter,
   IconRename,
@@ -46,6 +43,7 @@ import {
 } from './Icons';
 import { LineDetailsPanel } from './LineDetailsPanel';
 import { NetworkEditorTray } from './NetworkEditorTray';
+import { VehicleModelCard } from './VehicleModelCard';
 import { Badge, Button, SegmentedTabs, StatBar } from './kit';
 
 interface CommandConsoleProps {
@@ -88,7 +86,8 @@ interface CommandConsoleProps {
   onReorderStop: (lineId: string, fromIdx: number, toIdx: number) => void;
   onRemoveStop: (lineId: string, stationId: string) => void;
   onChangeLineMode: (lineId: string, mode: TransitMode) => void;
-  onSetLineSchedule?: (lineId: string, schedule: ServiceSchedule) => void;
+  onSetLineSchedulePreset?: (lineId: string, presetId: SchedulePresetId) => void;
+  onSetLinePeriodFrequency?: (lineId: string, period: DayPeriod, freq: ScheduleFrequency) => void;
   onFocusStation: (stationId: string) => void;
   onRenameStation: (stationId: string, name: string) => void;
   onBoostStation: (stationId: string) => void;
@@ -146,7 +145,8 @@ export function CommandConsole({
   onReorderStop,
   onRemoveStop,
   onChangeLineMode,
-  onSetLineSchedule,
+  onSetLineSchedulePreset,
+  onSetLinePeriodFrequency,
   onFocusStation,
   onRenameStation,
   onBoostStation,
@@ -191,10 +191,8 @@ export function CommandConsole({
       if (a.isHub !== b.isHub) return a.isHub ? -1 : 1;
       return a.name.localeCompare(b.name);
     });
-    const unlockedVariantSet = new Set(company.unlockedVariantIds ?? getStarterUnlockedVariantIds());
-    const newLineVariants = getVariantsForMode(networkDraft.mode);
-    const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
-
+      const newLineVariants = getVariantsForMode(networkDraft.mode);
+  
     const saveStationName = (stationId: string) => {
       const clean = stationNameDraft.trim();
       if (clean) onRenameStation(stationId, clean);
@@ -255,7 +253,8 @@ export function CommandConsole({
               onReorderStop={onReorderStop}
               onRemoveStop={onRemoveStop}
               onChangeLineMode={onChangeLineMode}
-              onSetLineSchedule={onSetLineSchedule}
+              onSetLineSchedulePreset={onSetLineSchedulePreset}
+              onSetLinePeriodFrequency={onSetLinePeriodFrequency}
               onFocusStation={onFocusStation}
               onOpenFares={() => onOpenStats('finance')}
             />
@@ -267,56 +266,17 @@ export function CommandConsole({
                 {MODE_META[networkDraft.mode].shortLabel} Fleet Models
               </div>
               <div className="variant-list">
-                {newLineVariants.map((v) => {
-                  const isUnlocked = v.starterUnlocked || unlockedVariantSet.has(v.id);
-                  const stats = getVariantEffectiveStats(v, company);
-                  const upgMaxed = stats.rank >= MAX_VARIANT_RANK;
-                  const upgCost = getVariantUpgradeCost(v, stats.rank);
-                  const canUnlock =
-                    !isUnlocked &&
-                    company.blueprints >= v.unlockBlueprints &&
-                    city.cash >= v.unlockCash;
-                  return (
-                    <div
-                      key={v.id}
-                      className={`variant-card ${!isUnlocked ? 'locked' : ''}`}
-                    >
-                      <div className="panel-row">
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontWeight: 800, fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 5 }}>
-                            {!isUnlocked && <IconLock size={12} style={{ color: 'var(--signal-gold)' }} />}
-                            <span>{v.name}</span>
-                            {isUnlocked && (
-                              <Badge tone="cyan">Mk {ROMAN[stats.rank] ?? stats.rank + 1}</Badge>
-                            )}
-                          </div>
-                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                            {v.manufacturer} · {stats.capacity} cap · {stats.speedMult.toFixed(2)}× spd · {v.maxStops} stops
-                          </div>
-                        </div>
-                        {isUnlocked ? (
-                          <Button
-                            variant={!upgMaxed && city.cash >= upgCost ? 'accent' : 'surface'}
-                            size="sm"
-                            disabled={upgMaxed || city.cash < upgCost}
-                            onClick={() => onUpgradeVariant(v.id)}
-                          >
-                            {upgMaxed ? 'MAX' : formatMoney(upgCost)}
-                          </Button>
-                        ) : (
-                          <Button
-                            variant={canUnlock ? 'accent' : 'surface'}
-                            size="sm"
-                            disabled={!canUnlock}
-                            onClick={() => onUnlockVariant(v.id)}
-                          >
-                            {v.unlockBlueprints}BP+{formatMoney(v.unlockCash)}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                {newLineVariants.map((v) => (
+                  <VehicleModelCard
+                    key={v.id}
+                    variant={v}
+                    company={company}
+                    cityCash={city.cash}
+                    onUnlock={onUnlockVariant}
+                    onUpgrade={onUpgradeVariant}
+                    compact
+                  />
+                ))}
               </div>
             </div>
           )}
@@ -488,8 +448,8 @@ export function CommandConsole({
   const popStr = formatCompactPop(city.population ?? 120000);
   const tourismPct = Math.round(city.tourismIndex ?? 25);
   const trafficPct = Math.round(city.trafficIndex ?? 45);
-  const depotsOpen = isDepotsUnlocked(company, city);
-  const upkeepPerSec = city.telemetry.maintenancePerSec ?? 0;
+  const cityBayCap = getCityDepotCapacity(city, company);
+  const baysFull = city.vehicles.length >= cityBayCap;
 
   return (
     <section className="console-pane" aria-label="Transit Command Console">
@@ -586,14 +546,15 @@ export function CommandConsole({
           <span className="pulse-label">Fares</span>
           <span className="pulse-val mono" style={{ color: 'var(--signal-cyan)' }}>{fareMult.toFixed(2)}x</span>
         </div>
-        {depotsOpen && (
-          <div className="pulse-cell" title="Revenue-capped active upkeep (always $0 offline)">
-            <span className="pulse-label">Upkeep</span>
-            <span className="pulse-val mono" style={{ color: 'var(--signal-amber)' }}>
-              -${upkeepPerSec.toFixed(1)}/s
-            </span>
-          </div>
-        )}
+        <div className="pulse-cell" title="Citywide physical Depot bay capacity">
+          <span className="pulse-label">Bays</span>
+          <span
+            className="pulse-val mono"
+            style={{ color: baysFull ? 'var(--signal-crimson)' : 'var(--signal-emerald)' }}
+          >
+            {city.vehicles.length}/{cityBayCap}
+          </span>
+        </div>
       </button>
 
       <button

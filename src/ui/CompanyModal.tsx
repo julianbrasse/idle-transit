@@ -35,7 +35,6 @@ interface CompanyModalProps {
   onToggleTheme: () => void;
   onToggleMute: () => void;
   onToggleNotifications: () => void;
-  onToggleContours?: () => void;
   onImportCustomMap?: (rawJson: string) => { ok: boolean; message: string };
   onChangeLiveryColor: (hex: string) => void;
   onImportSave: (imported: GameState) => void;
@@ -70,7 +69,6 @@ export function CompanyModal({
   onToggleTheme,
   onToggleMute,
   onToggleNotifications,
-  onToggleContours,
   onImportCustomMap,
   onChangeLiveryColor,
   onImportSave,
@@ -282,14 +280,6 @@ export function CompanyModal({
                     onClick={onToggleNotifications}
                   >
                     {company.notificationsEnabled ? 'Alerts On' : 'Alerts Off'}
-                  </button>
-                  <button
-                    id="settings-contours-btn"
-                    type="button"
-                    className="btn-secondary btn-sm"
-                    onClick={onToggleContours}
-                  >
-                    {company.showContours !== false ? 'Contours On' : 'Contours Off'}
                   </button>
                   <button
                     id="settings-manual-btn"

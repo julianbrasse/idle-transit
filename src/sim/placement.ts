@@ -8,7 +8,6 @@ import {
   getVariantById,
   roundNiceCost,
 } from './catalog';
-import { computePathElevationMetrics, computeSharedCorridorFraction } from './elevation';
 import { findRoadPath } from './roadGraph';
 import type {
   CityDef,
@@ -42,15 +41,42 @@ export function pointInPolygon(p: Vec2, polygon: Vec2[]): boolean {
   return inside;
 }
 
+export function isPointInRiver(cityDef: CityDef, p: Vec2, pad = 0): boolean {
+  if (!cityDef.rivers || cityDef.rivers.length === 0) return false;
+  for (const r of cityDef.rivers) {
+    const halfW = r.width * 0.5 + pad;
+    for (let i = 0; i < r.points.length - 1; i++) {
+      const proj = closestPointOnSegment(p, r.points[i], r.points[i + 1]);
+      if (dist(p, proj) <= halfW) return true;
+    }
+  }
+  return false;
+}
+
+export function isPointInLake(cityDef: CityDef, p: Vec2, pad = 0): boolean {
+  if (!cityDef.lakes || cityDef.lakes.length === 0) return false;
+  for (const lake of cityDef.lakes) {
+    if (lake.length < 3) continue;
+    if (pointInPolygon(p, lake)) return true;
+    if (pad > 0) {
+      if (
+        pointInPolygon({ x: p.x + pad, y: p.y }, lake) ||
+        pointInPolygon({ x: p.x - pad, y: p.y }, lake) ||
+        pointInPolygon({ x: p.x, y: p.y + pad }, lake) ||
+        pointInPolygon({ x: p.x, y: p.y - pad }, lake)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function findLandPolygonIndex(cityDef: CityDef, p: Vec2): number {
+  if (isPointInLake(cityDef, p) || isPointInRiver(cityDef, p)) return -1;
   if (cityDef.terrainMode === 'landlocked') {
     if (p.x < 0 || p.x > cityDef.worldWidth || p.y < 0 || p.y > cityDef.worldHeight) {
       return -1;
-    }
-    if (cityDef.lakes) {
-      for (const lake of cityDef.lakes) {
-        if (lake.length >= 3 && pointInPolygon(p, lake)) return -1;
-      }
     }
     return 0;
   }
@@ -60,8 +86,58 @@ export function findLandPolygonIndex(cityDef: CityDef, p: Vec2): number {
   return -1;
 }
 
+export function computeSharedCorridorFraction(
+  existingLines: TransitLineState[],
+  mode: TransitMode,
+  polyline: Vec2[],
+  ignoreLineId?: string
+): number {
+  if (polyline.length < 2) return 0;
+  const peers = existingLines.filter(
+    (l) => l.mode === mode && l.id !== ignoreLineId && l.polyline.length >= 2
+  );
+  if (peers.length === 0) return 0;
+
+  let totalWeight = 0;
+  let sharedWeight = 0;
+  for (let i = 0; i < polyline.length - 1; i++) {
+    const a = polyline[i];
+    const b = polyline[i + 1];
+    const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+    if (segLen < 1) continue;
+    const samples = Math.max(1, Math.min(20, Math.ceil(segLen / 40)));
+    const w = segLen / samples;
+    for (let s = 0; s < samples; s++) {
+      const t = (s + 0.5) / samples;
+      const pt = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+      totalWeight += w;
+      let hit = false;
+      for (const peer of peers) {
+        for (let j = 0; j < peer.polyline.length - 1; j++) {
+          const proj = closestPointOnSegment(pt, peer.polyline[j], peer.polyline[j + 1]);
+          if (dist(pt, proj) <= 36) {
+            hit = true;
+            break;
+          }
+        }
+        if (hit) break;
+      }
+      if (hit) sharedWeight += w;
+    }
+  }
+  return totalWeight > 0 ? Math.min(1, sharedWeight / totalWeight) : 0;
+}
+
+export function computePolylineLength(polyline: Vec2[]): number {
+  let len = 0;
+  for (let i = 0; i < polyline.length - 1; i++) {
+    len += Math.hypot(polyline[i + 1].x - polyline[i].x, polyline[i + 1].y - polyline[i].y);
+  }
+  return len;
+}
+
 export function computeCorridorInfraCost(
-  cityDef: CityDef,
+  _cityDef: CityDef,
   city: CityState,
   mode: TransitMode,
   polyline: Vec2[],
@@ -70,25 +146,40 @@ export function computeCorridorInfraCost(
   rawCost: number;
   sharedFraction: number;
   sharedDiscount: number;
-  elevationSurchargePct: number;
   finalCost: number;
 } {
   if (polyline.length < 2) {
-    return { rawCost: 0, sharedFraction: 0, sharedDiscount: 0, elevationSurchargePct: 0, finalCost: 0 };
+    return { rawCost: 0, sharedFraction: 0, sharedDiscount: 0, finalCost: 0 };
   }
-  const metrics = computePathElevationMetrics(cityDef, polyline);
+  const lengthPx = computePolylineLength(polyline);
   const ratePer100 = MODE_INFRA_COST_PER_100PX[mode] ?? 40;
-  const rawCost = roundNiceCost((metrics.effectiveDistancePx / 100) * ratePer100);
+  const rawCost = roundNiceCost((lengthPx / 100) * ratePer100);
   const sharedFraction = computeSharedCorridorFraction(city.lines, mode, polyline, ignoreLineId);
   const sharedDiscount = roundNiceCost(rawCost * sharedFraction * SHARED_CORRIDOR_DISCOUNT);
   const finalCost = Math.max(0, rawCost - sharedDiscount);
-  return {
-    rawCost,
-    sharedFraction,
-    sharedDiscount,
-    elevationSurchargePct: metrics.elevationSurchargePct,
-    finalCost,
-  };
+  return { rawCost, sharedFraction, sharedDiscount, finalCost };
+}
+
+export function isDistrictUnlockable(
+  cityDef: CityDef,
+  city: CityState,
+  districtId: string
+): { ok: boolean; missingNeighborNames: string[] } {
+  const distDef = cityDef.districts.find((d) => d.id === districtId);
+  if (!distDef) return { ok: false, missingNeighborNames: [] };
+  if (distDef.starterUnlocked || city.unlockedDistrictIds.includes(districtId)) {
+    return { ok: true, missingNeighborNames: [] };
+  }
+  const neighbors = distDef.adjacentDistrictIds;
+  if (!neighbors || neighbors.length === 0) return { ok: true, missingNeighborNames: [] };
+  const unlockedSet = new Set(city.unlockedDistrictIds);
+  if (neighbors.some((id) => unlockedSet.has(id))) {
+    return { ok: true, missingNeighborNames: [] };
+  }
+  const names = neighbors
+    .map((id) => cityDef.districts.find((d) => d.id === id)?.name)
+    .filter((n): n is string => Boolean(n));
+  return { ok: false, missingNeighborNames: names };
 }
 
 export function findDistrictAt(cityDef: CityDef, p: Vec2): DistrictDef | null {

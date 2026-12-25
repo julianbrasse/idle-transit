@@ -310,10 +310,7 @@ export function NetworkEditorTray({
             </span>
           )}
           {evaluation.trackInfraCost > 0 && (
-            <span>
-              Infra {formatMoney(evaluation.trackInfraCost)}
-              {evaluation.elevationSurchargePct > 0 ? ` (Elev +${evaluation.elevationSurchargePct}%)` : ''}
-            </span>
+            <span>Infra {formatMoney(evaluation.trackInfraCost)}</span>
           )}
           {evaluation.sharedDiscount > 0 && (
             <span style={{ color: 'var(--signal-emerald)' }}>
@@ -322,6 +319,9 @@ export function NetworkEditorTray({
           )}
         </div>
       )}
+      <div className="editor-hint" style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4, textAlign: 'center' }}>
+        Tap stop to add/remove · Drag hub or Shift+Drag stop→stop to connect · Drag handle to bend
+      </div>
     </div>
   );
 }

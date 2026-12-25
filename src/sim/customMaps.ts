@@ -1,4 +1,4 @@
-import type { CityDef, Vec2 } from './types';
+import type { CityDef, DistrictDef, RiverDef, Vec2 } from './types';
 
 export const CUSTOM_MAPS_STORAGE_KEY = 'idle-transit.custom-maps.v1';
 
@@ -25,7 +25,28 @@ function pointInPoly(p: Vec2, polygon: Vec2[]): boolean {
   return inside;
 }
 
+function distToSegment(p: Vec2, a: Vec2, b: Vec2): number {
+  const vx = b.x - a.x;
+  const vy = b.y - a.y;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq <= 1e-6) return Math.hypot(p.x - a.x, p.y - a.y);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.y - a.y) * vy) / lenSq));
+  return Math.hypot(p.x - (a.x + vx * t), p.y - (a.y + vy * t));
+}
+
+function isInRiver(p: Vec2, rivers?: RiverDef[]): boolean {
+  if (!rivers) return false;
+  for (const r of rivers) {
+    const half = r.width * 0.5;
+    for (let i = 0; i < r.points.length - 1; i++) {
+      if (distToSegment(p, r.points[i], r.points[i + 1]) <= half) return true;
+    }
+  }
+  return false;
+}
+
 function isOnLandForDef(def: CityDef, p: Vec2): boolean {
+  if (isInRiver(p, def.rivers)) return false;
   if (def.terrainMode === 'landlocked') {
     if (p.x < 0 || p.x > def.worldWidth || p.y < 0 || p.y > def.worldHeight) return false;
     if (def.lakes) {
@@ -36,6 +57,60 @@ function isOnLandForDef(def: CityDef, p: Vec2): boolean {
     return true;
   }
   return def.landPolygons.some((poly) => poly.length >= 3 && pointInPoly(p, poly));
+}
+
+function polyBBox(poly: Vec2[]): { minX: number; minY: number; maxX: number; maxY: number } {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of poly) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+function minDistanceBetweenPolys(a: Vec2[], b: Vec2[]): number {
+  let best = Infinity;
+  for (let i = 0; i < a.length; i++) {
+    const p1 = a[i];
+    const p2 = a[(i + 1) % a.length];
+    for (let j = 0; j < b.length; j++) {
+      const q1 = b[j];
+      const q2 = b[(j + 1) % b.length];
+      best = Math.min(
+        best,
+        distToSegment(p1, q1, q2),
+        distToSegment(q1, p1, p2),
+      );
+    }
+  }
+  return best;
+}
+
+export function computeAdjacentDistrictIds(districts: DistrictDef[]): DistrictDef[] {
+  const margin = 120;
+  return districts.map((d) => {
+    const adj: string[] = [];
+    const bbA = polyBBox(d.polygon);
+    for (const o of districts) {
+      if (o.id === d.id) continue;
+      const bbB = polyBBox(o.polygon);
+      const bboxClose =
+        bbA.maxX + margin >= bbB.minX &&
+        bbB.maxX + margin >= bbA.minX &&
+        bbA.maxY + margin >= bbB.minY &&
+        bbB.maxY + margin >= bbA.minY;
+      if (!bboxClose) continue;
+      if (minDistanceBetweenPolys(d.polygon, o.polygon) <= margin) {
+        adj.push(o.id);
+      }
+    }
+    return { ...d, adjacentDistrictIds: adj };
+  });
 }
 
 export function validateCustomCityDef(raw: unknown): {
@@ -54,7 +129,12 @@ export function validateCustomCityDef(raw: unknown): {
     errors.push('Map id must contain only letters, numbers, and hyphens.');
   }
   if (!name) errors.push('Map name is required.');
-  if (typeof obj.worldWidth !== 'number' || typeof obj.worldHeight !== 'number' || obj.worldWidth < 1200 || obj.worldHeight < 900) {
+  if (
+    typeof obj.worldWidth !== 'number' ||
+    typeof obj.worldHeight !== 'number' ||
+    obj.worldWidth < 1200 ||
+    obj.worldHeight < 900
+  ) {
     errors.push('worldWidth/worldHeight must be valid dimensions (>= 1200x900).');
   }
   if (!obj.hubPos || typeof obj.hubPos !== 'object') {
@@ -69,7 +149,10 @@ export function validateCustomCityDef(raw: unknown): {
   if (!Array.isArray(obj.roads) || obj.roads.length < 1) {
     errors.push('At least 1 road segment is required.');
   }
-  if (obj.terrainMode !== 'landlocked' && (!Array.isArray(obj.landPolygons) || obj.landPolygons.length < 1)) {
+  if (
+    obj.terrainMode !== 'landlocked' &&
+    (!Array.isArray(obj.landPolygons) || obj.landPolygons.length < 1)
+  ) {
     errors.push('Island maps require at least 1 land polygon.');
   }
   if (errors.length > 0) return { ok: false, errors };
@@ -82,37 +165,85 @@ export function validateCustomCityDef(raw: unknown): {
   }
   if (!Array.isArray(def.waterShallowPolygons)) def.waterShallowPolygons = [];
   if (!Array.isArray(def.waterDeepPaths)) def.waterDeepPaths = [];
-  if (!Array.isArray(def.elevationContours)) def.elevationContours = [];
+  if (!Array.isArray(def.rivers)) def.rivers = [];
   if (!Array.isArray(def.parks)) def.parks = [];
   if (!Array.isArray(def.landmarks)) def.landmarks = [];
   if (!Array.isArray(def.bridges)) def.bridges = [];
   if (!Array.isArray(def.waterDecorPaths)) def.waterDecorPaths = [];
+  // Strip legacy v12 elevation fields if present in imported JSON
+  const legacyObj = def as unknown as Record<string, unknown>;
+  delete legacyObj.elevationZones;
+  delete legacyObj.elevationContours;
+
   if (!def.playBounds) {
-    def.playBounds = { minX: 120, minY: 120, maxX: def.worldWidth - 120, maxY: def.worldHeight - 120 };
+    def.playBounds = {
+      minX: 120,
+      minY: 120,
+      maxX: def.worldWidth - 120,
+      maxY: def.worldHeight - 120,
+    };
+  }
+  const hasAnyAdj = def.districts.some(
+    (d) => Array.isArray(d.adjacentDistrictIds) && d.adjacentDistrictIds.length > 0,
+  );
+  if (!hasAnyAdj && def.districts.length > 1) {
+    def.districts = computeAdjacentDistrictIds(def.districts);
   }
   if (!def.starterStops || def.starterStops.length < 2) {
     def.starterStops = [
-      { name: 'West Square', districtId: def.districts[0].id, pos: { x: Math.max(200, def.hubPos.x - 320), y: def.hubPos.y } },
-      { name: 'East Square', districtId: def.districts[0].id, pos: { x: Math.min(def.worldWidth - 200, def.hubPos.x + 320), y: def.hubPos.y } },
+      {
+        name: 'West Square',
+        districtId: def.districts[0].id,
+        pos: { x: Math.max(200, def.hubPos.x - 320), y: def.hubPos.y },
+      },
+      {
+        name: 'East Square',
+        districtId: def.districts[0].id,
+        pos: { x: Math.min(def.worldWidth - 200, def.hubPos.x + 320), y: def.hubPos.y },
+      },
     ];
   }
   if (!def.ferryStarterStops || def.ferryStarterStops.length < 2) {
     def.ferryStarterStops = [
-      { name: 'North Pier', districtId: def.districts[0].id, pos: { x: def.hubPos.x - 200, y: Math.min(def.worldHeight - 200, def.hubPos.y + 300) } },
-      { name: 'South Pier', districtId: def.districts[0].id, pos: { x: def.hubPos.x + 200, y: Math.min(def.worldHeight - 200, def.hubPos.y + 300) } },
+      {
+        name: 'North Pier',
+        districtId: def.districts[0].id,
+        pos: { x: def.hubPos.x - 200, y: Math.min(def.worldHeight - 200, def.hubPos.y + 300) },
+      },
+      {
+        name: 'South Pier',
+        districtId: def.districts[0].id,
+        pos: { x: def.hubPos.x + 200, y: Math.min(def.worldHeight - 200, def.hubPos.y + 300) },
+      },
     ];
   }
   if (!def.metroStarterStop) {
-    def.metroStarterStop = { name: 'Central Metro', districtId: def.districts[0].id, pos: { x: def.hubPos.x + 260, y: def.hubPos.y - 160 } };
+    def.metroStarterStop = {
+      name: 'Central Metro',
+      districtId: def.districts[0].id,
+      pos: { x: def.hubPos.x + 260, y: def.hubPos.y - 160 },
+    };
   }
   if (!def.cableStarterStops || def.cableStarterStops.length < 2) {
     def.cableStarterStops = [
-      { name: 'Base Lift', districtId: def.districts[0].id, pos: { x: def.hubPos.x - 160, y: def.hubPos.y - 240 } },
-      { name: 'Summit Lift', districtId: def.districts[0].id, pos: { x: def.hubPos.x + 260, y: def.hubPos.y - 460 } },
+      {
+        name: 'Base Lift',
+        districtId: def.districts[0].id,
+        pos: { x: def.hubPos.x - 160, y: def.hubPos.y - 240 },
+      },
+      {
+        name: 'Summit Lift',
+        districtId: def.districts[0].id,
+        pos: { x: def.hubPos.x + 260, y: def.hubPos.y - 460 },
+      },
     ];
   }
   if (!def.elevatedStarterStop) {
-    def.elevatedStarterStop = { name: 'Parkway Rail', districtId: def.districts[0].id, pos: { x: def.hubPos.x + 420, y: def.hubPos.y + 200 } };
+    def.elevatedStarterStop = {
+      name: 'Parkway Rail',
+      districtId: def.districts[0].id,
+      pos: { x: def.hubPos.x + 420, y: def.hubPos.y + 200 },
+    };
   }
   if (!isOnLandForDef(def, def.hubPos)) {
     errors.push('Central Hub position is in water or out of bounds.');
@@ -163,96 +294,262 @@ export function deleteCustomCityDef(id: string): void {
   }
 }
 
-export function createSkiResortTemplate(): CityDef {
+export function createAlpineValleyTemplate(): CityDef {
   return {
-    id: 'custom-alpine-ski',
-    name: 'Silverpine Ski Resort',
-    regionLabel: 'Alpine Ski Resort (Custom)',
-    subtitle: 'High-altitude village connected to snowy glacier bowls by cable cars & mountain rail.',
-    worldWidth: 3600,
-    worldHeight: 2600,
-    playBounds: { minX: 120, minY: 120, maxX: 3480, maxY: 2480 },
+    id: 'custom-alpine-valley',
+    name: 'Silverpine Valley',
+    regionLabel: 'Alpine Valley & River (Custom)',
+    subtitle:
+      'A winding river valley framed by forested banks, a glacial basin lake, and an eastern Euro-Rail corridor.',
+    worldWidth: 4000,
+    worldHeight: 2800,
+    playBounds: { minX: 120, minY: 120, maxX: 3880, maxY: 2680 },
     terrainMode: 'landlocked',
     isCustom: true,
     seed: 912345,
-    landPolygons: [rectPoly(0, 0, 3600, 2600)],
+    landPolygons: [rectPoly(0, 0, 4000, 2800)],
     lakes: [
       [
-        { x: 520, y: 1850 },
-        { x: 960, y: 1740 },
-        { x: 1180, y: 1960 },
-        { x: 980, y: 2180 },
-        { x: 540, y: 2120 },
+        { x: 1640, y: 1220 },
+        { x: 1960, y: 1120 },
+        { x: 2280, y: 1240 },
+        { x: 2340, y: 1520 },
+        { x: 2060, y: 1680 },
+        { x: 1690, y: 1620 },
+        { x: 1540, y: 1410 },
       ],
     ],
-    elevationZones: [
-      { id: 'ski-elev-1', name: 'Village Terrace', polygon: rectPoly(320, 980, 3300, 2320), elevationM: 450 },
-      { id: 'ski-elev-2', name: 'Mid-Mountain', polygon: rectPoly(620, 560, 3120, 1460), elevationM: 1150 },
-      { id: 'ski-elev-3', name: 'Glacier Bowl', polygon: rectPoly(1100, 240, 2860, 880), elevationM: 1850 },
-      { id: 'ski-elev-4', name: 'Summit Peak', polygon: rectPoly(1680, 160, 2460, 560), elevationM: 2400 },
+    rivers: [
+      {
+        id: 'av-river-main',
+        name: 'Silverpine River',
+        width: 78,
+        extendsPastEdges: true,
+        points: [
+          { x: 0, y: 1760 },
+          { x: 460, y: 1660 },
+          { x: 960, y: 1540 },
+          { x: 1420, y: 1460 },
+          { x: 1620, y: 1420 },
+        ],
+      },
+      {
+        id: 'av-river-east',
+        name: 'Lower Silverpine',
+        width: 74,
+        extendsPastEdges: true,
+        points: [
+          { x: 2260, y: 1460 },
+          { x: 2680, y: 1560 },
+          { x: 3140, y: 1740 },
+          { x: 3620, y: 1860 },
+          { x: 4000, y: 1940 },
+        ],
+      },
     ],
     waterShallowPolygons: [],
     waterDeepPaths: [],
-    elevationContours: [],
     parks: [
-      { id: 'sk-pk-1', name: 'Larch Forest', polygon: rectPoly(220, 1180, 620, 1520) },
-      { id: 'sk-pk-2', name: 'Pine Glade', polygon: rectPoly(2660, 1320, 3160, 1680) },
+      { id: 'av-pk-1', name: 'Larch Forest', polygon: rectPoly(260, 420, 740, 820) },
+      { id: 'av-pk-2', name: 'Pine Glade', polygon: rectPoly(2880, 2060, 3440, 2460) },
     ],
     districts: [
-      { id: 'sk-village', name: 'Silverpine Village', kind: 'core', polygon: rectPoly(960, 1460, 2120, 2320), demandDensity: 1.65, blockDensity: 0.72, baseHeight: 0.7, labelPos: { x: 1560, y: 2040 }, starterUnlocked: true, unlockCost: 0 },
-      { id: 'sk-meadow', name: 'Valley Station', kind: 'residential', polygon: rectPoly(120, 1160, 960, 2480), demandDensity: 1.25, blockDensity: 0.5, baseHeight: 0.45, labelPos: { x: 520, y: 1580 }, starterUnlocked: true, unlockCost: 0 },
-      { id: 'sk-mid', name: 'Mid-Station Chalets', kind: 'historic', polygon: rectPoly(960, 840, 2240, 1460), demandDensity: 1.45, blockDensity: 0.42, baseHeight: 0.52, labelPos: { x: 1580, y: 1180 }, unlockCost: 600, modeRestriction: 'car-free' },
-      { id: 'sk-westbowl', name: 'West Powder Bowl', kind: 'campus', polygon: rectPoly(120, 140, 1280, 1140), demandDensity: 1.38, blockDensity: 0.25, baseHeight: 0.36, labelPos: { x: 700, y: 740 }, unlockCost: 1500, modeRestriction: 'alpine-steep' },
-      { id: 'sk-summit', name: 'Summit Glacier', kind: 'campus', polygon: rectPoly(1280, 140, 2660, 840), demandDensity: 1.5, blockDensity: 0.22, baseHeight: 0.32, labelPos: { x: 1960, y: 500 }, unlockCost: 3000, modeRestriction: 'alpine-steep' },
-      { id: 'sk-east', name: 'East Timberline', kind: 'market', polygon: rectPoly(2240, 840, 3480, 1680), demandDensity: 1.34, blockDensity: 0.4, baseHeight: 0.48, labelPos: { x: 2860, y: 1200 }, unlockCost: 5500 },
-      { id: 'sk-rail', name: 'Tunnel Portal', kind: 'core', polygon: rectPoly(2120, 1680, 3480, 2480), demandDensity: 1.62, blockDensity: 0.46, baseHeight: 0.58, labelPos: { x: 2820, y: 2220 }, unlockCost: 9500 },
+      {
+        id: 'av-village',
+        name: 'Silverpine Village',
+        kind: 'core',
+        polygon: rectPoly(960, 1080, 1620, 2060),
+        demandDensity: 1.65,
+        blockDensity: 0.72,
+        baseHeight: 0.7,
+        labelPos: { x: 1290, y: 1820 },
+        starterUnlocked: true,
+        unlockCost: 0,
+        adjacentDistrictIds: ['av-west', 'av-north', 'av-south', 'av-east'],
+      },
+      {
+        id: 'av-west',
+        name: 'River Bend',
+        kind: 'residential',
+        polygon: rectPoly(120, 1080, 960, 2480),
+        demandDensity: 1.25,
+        blockDensity: 0.5,
+        baseHeight: 0.45,
+        labelPos: { x: 520, y: 1980 },
+        starterUnlocked: true,
+        unlockCost: 0,
+        adjacentDistrictIds: ['av-village', 'av-north', 'av-south'],
+      },
+      {
+        id: 'av-north',
+        name: 'Chalet Terrace',
+        kind: 'historic',
+        polygon: rectPoly(120, 120, 2120, 1080),
+        demandDensity: 1.45,
+        blockDensity: 0.42,
+        baseHeight: 0.52,
+        labelPos: { x: 1120, y: 580 },
+        unlockCost: 800,
+        modeRestriction: 'car-free',
+        adjacentDistrictIds: ['av-village', 'av-west', 'av-ridge'],
+      },
+      {
+        id: 'av-south',
+        name: 'Thermal Meadows',
+        kind: 'market',
+        polygon: rectPoly(960, 2060, 2560, 2680),
+        demandDensity: 1.38,
+        blockDensity: 0.46,
+        baseHeight: 0.48,
+        labelPos: { x: 1760, y: 2380 },
+        unlockCost: 1600,
+        adjacentDistrictIds: ['av-village', 'av-west', 'av-east'],
+      },
+      {
+        id: 'av-ridge',
+        name: 'East Ridge',
+        kind: 'campus',
+        polygon: rectPoly(2120, 120, 3880, 1080),
+        demandDensity: 1.48,
+        blockDensity: 0.34,
+        baseHeight: 0.42,
+        labelPos: { x: 2980, y: 580 },
+        unlockCost: 3400,
+        adjacentDistrictIds: ['av-north', 'av-east'],
+      },
+      {
+        id: 'av-east',
+        name: 'Valley Rail Hub',
+        kind: 'core',
+        polygon: rectPoly(2560, 1080, 3880, 2680),
+        demandDensity: 1.62,
+        blockDensity: 0.56,
+        baseHeight: 0.62,
+        labelPos: { x: 3180, y: 2120 },
+        unlockCost: 6500,
+        adjacentDistrictIds: ['av-village', 'av-south', 'av-ridge'],
+      },
     ],
     landmarks: [
-      { id: 'sk-lm-1', name: 'Summit Refuge', kind: 'observatory', pos: { x: 2040, y: 340 }, radius: 185, demandBonus: 0.36 },
-      { id: 'sk-lm-2', name: 'Alpine Chapel', kind: 'cathedral', pos: { x: 1320, y: 1120 }, radius: 175, demandBonus: 0.3 },
-      { id: 'sk-lm-3', name: 'Ice Arena', kind: 'stadium', pos: { x: 1880, y: 1960 }, radius: 195, demandBonus: 0.34 },
-      { id: 'sk-lm-4', name: 'Old Timber Lodge', kind: 'citadel', pos: { x: 2540, y: 1120 }, radius: 180, demandBonus: 0.28 },
+      { id: 'av-lm-1', name: 'Alpine Castle', kind: 'castle', pos: { x: 1460, y: 420 }, radius: 185, demandBonus: 0.36 },
+      { id: 'av-lm-2', name: 'Thermal Baths', kind: 'thermal-spa', pos: { x: 1920, y: 2320 }, radius: 180, demandBonus: 0.32 },
+      { id: 'av-lm-3', name: 'Botanical Conservatory', kind: 'botanical-dome', pos: { x: 2880, y: 560 }, radius: 175, demandBonus: 0.3 },
+      { id: 'av-lm-4', name: 'Valley Arena', kind: 'stadium', pos: { x: 640, y: 2160 }, radius: 195, demandBonus: 0.34 },
     ],
-    hubPos: { x: 1520, y: 1760 },
+    hubPos: { x: 1260, y: 1260 },
     hubName: 'Silverpine Village',
-    hubDistrictId: 'sk-village',
+    hubDistrictId: 'av-village',
     gateway: {
       kind: 'euro-rail',
-      name: 'Silverpine Base Rail',
-      pos: { x: 3020, y: 1840 },
-      districtId: 'sk-rail',
-      unlockCost: 2500,
+      name: 'Silverpine Rail Terminus',
+      pos: { x: 3320, y: 1320 },
+      districtId: 'av-east',
+      unlockCost: 2800,
       edgeCorridor: [
-        { x: 3020, y: 1840 },
-        { x: 3320, y: 1840 },
-        { x: 3600, y: 1840 },
+        { x: 3320, y: 1320 },
+        { x: 4000, y: 1320 },
       ],
     },
-    bridges: [],
+    bridges: [
+      {
+        id: 'av-br-1',
+        name: 'West Mill Bridge',
+        from: { x: 760, y: 1490 },
+        to: { x: 760, y: 1710 },
+        width: 34,
+        style: 'arch',
+      },
+      {
+        id: 'av-br-2',
+        name: 'Lower Valley Bridge',
+        from: { x: 2860, y: 1510 },
+        to: { x: 2820, y: 1740 },
+        width: 38,
+        style: 'cable-stayed',
+      },
+    ],
     roads: [
-      { id: 'sk-h1', tier: 'highway', points: [{ x: 160, y: 1620 }, { x: 960, y: 1620 }, { x: 1520, y: 1760 }, { x: 2240, y: 1840 }, { x: 3020, y: 1840 }, { x: 3480, y: 1840 }] },
-      { id: 'sk-h2', tier: 'arterial', points: [{ x: 260, y: 1260 }, { x: 960, y: 1260 }, { x: 1520, y: 1320 }, { x: 2240, y: 1320 }, { x: 3260, y: 1320 }] },
-      { id: 'sk-v1', tier: 'arterial', points: [{ x: 1520, y: 1760 }, { x: 1520, y: 1320 }, { x: 1520, y: 740 }] },
-      { id: 'sk-v2', tier: 'avenue', points: [{ x: 2240, y: 1840 }, { x: 2240, y: 1320 }, { x: 2420, y: 740 }] },
-      { id: 'sk-mid-l', tier: 'local', points: [{ x: 1120, y: 1280 }, { x: 1520, y: 1320 }, { x: 1960, y: 1280 }] },
+      {
+        id: 'av-h1',
+        tier: 'highway',
+        points: [
+          { x: 0, y: 1240 },
+          { x: 680, y: 1220 },
+          { x: 1260, y: 1260 },
+          { x: 1520, y: 980 },
+          { x: 2240, y: 960 },
+          { x: 2860, y: 1180 },
+          { x: 3320, y: 1320 },
+        ],
+      },
+      {
+        id: 'av-h2',
+        tier: 'arterial',
+        points: [
+          { x: 220, y: 1960 },
+          { x: 760, y: 1710 },
+          { x: 1360, y: 1860 },
+          { x: 2140, y: 1920 },
+          { x: 2820, y: 1740 },
+          { x: 3560, y: 1620 },
+          { x: 4000, y: 1640 },
+        ],
+      },
+      {
+        id: 'av-v1',
+        tier: 'arterial',
+        points: [
+          { x: 760, y: 0 },
+          { x: 760, y: 1220 },
+          { x: 760, y: 1490 },
+          { x: 760, y: 1710 },
+          { x: 960, y: 2380 },
+          { x: 960, y: 2800 },
+        ],
+      },
+      {
+        id: 'av-v2',
+        tier: 'avenue',
+        points: [
+          { x: 2860, y: 0 },
+          { x: 2680, y: 780 },
+          { x: 2860, y: 1180 },
+          { x: 2860, y: 1510 },
+          { x: 2820, y: 1740 },
+          { x: 2740, y: 2320 },
+          { x: 2740, y: 2800 },
+        ],
+      },
+      {
+        id: 'av-chalet-lane',
+        tier: 'local',
+        points: [
+          { x: 1120, y: 780 },
+          { x: 1520, y: 980 },
+          { x: 1940, y: 740 },
+        ],
+      },
     ],
     starterStops: [
-      { name: 'Valley Lodge', districtId: 'sk-meadow', pos: { x: 960, y: 1620 } },
-      { name: 'Ice Rink South', districtId: 'sk-village', pos: { x: 1520, y: 1320 } },
+      { name: 'Old Mill Crossing', districtId: 'av-west', pos: { x: 680, y: 1220 } },
+      { name: 'River Terrace', districtId: 'av-village', pos: { x: 1360, y: 1860 } },
     ],
     ferryStarterStops: [
-      { name: 'West Cove Pier', districtId: 'sk-meadow', pos: { x: 520, y: 1840 } },
-      { name: 'East Cove Pier', districtId: 'sk-meadow', pos: { x: 1180, y: 1960 } },
+      { name: 'West Basin Pier', districtId: 'av-village', pos: { x: 1580, y: 1410 } },
+      { name: 'East Basin Pier', districtId: 'av-east', pos: { x: 2300, y: 1460 } },
     ],
-    metroStarterStop: { name: 'Tunnel Metro', districtId: 'sk-village', pos: { x: 2240, y: 1840 } },
+    metroStarterStop: { name: 'Village Metro', districtId: 'av-village', pos: { x: 1260, y: 1860 } },
     cableStarterStops: [
-      { name: 'Base Gondola', districtId: 'sk-village', pos: { x: 1520, y: 1760 } },
-      { name: 'Summit Gondola', districtId: 'sk-summit', pos: { x: 1960, y: 500 } },
+      { name: 'Village Gondola', districtId: 'av-village', pos: { x: 1260, y: 1260 } },
+      { name: 'Chalet Overlook', districtId: 'av-north', pos: { x: 1520, y: 660 } },
     ],
-    elevatedStarterStop: { name: 'East Ridge Rail', districtId: 'sk-east', pos: { x: 2240, y: 1320 } },
+    elevatedStarterStop: { name: 'East Ridge Rail', districtId: 'av-ridge', pos: { x: 2680, y: 780 } },
     waterDecorPaths: [],
   };
 }
+
+/** Backwards-compatible alias for MapStudioApp imports */
+export const createSkiResortTemplate = createAlpineValleyTemplate;
 
 export function createBlankLandlockedTemplate(): CityDef {
   return {
@@ -276,17 +573,48 @@ export function createBlankLandlockedTemplate(): CityDef {
         { x: 1560, y: 1480 },
       ],
     ],
-    elevationZones: [
-      { id: 'vl-elev-1', name: 'North Hills', polygon: rectPoly(360, 180, 3220, 740), elevationM: 600 },
-    ],
+    rivers: [],
     waterShallowPolygons: [],
     waterDeepPaths: [],
-    elevationContours: [],
     parks: [],
     districts: [
-      { id: 'cv-core', name: 'Central District', kind: 'core', polygon: rectPoly(600, 820, 1520, 1780), demandDensity: 1.6, blockDensity: 0.72, baseHeight: 0.75, labelPos: { x: 1040, y: 1320 }, starterUnlocked: true, unlockCost: 0 },
-      { id: 'cv-north', name: 'North Quarter', kind: 'residential', polygon: rectPoly(600, 180, 2400, 820), demandDensity: 1.35, blockDensity: 0.56, baseHeight: 0.5, labelPos: { x: 1480, y: 500 }, unlockCost: 600 },
-      { id: 'cv-east', name: 'East Station', kind: 'core', polygon: rectPoly(2320, 760, 3440, 1880), demandDensity: 1.6, blockDensity: 0.6, baseHeight: 0.65, labelPos: { x: 2920, y: 1320 }, unlockCost: 2500 },
+      {
+        id: 'cv-core',
+        name: 'Central District',
+        kind: 'core',
+        polygon: rectPoly(480, 820, 1520, 1780),
+        demandDensity: 1.6,
+        blockDensity: 0.72,
+        baseHeight: 0.75,
+        labelPos: { x: 1040, y: 1320 },
+        starterUnlocked: true,
+        unlockCost: 0,
+        adjacentDistrictIds: ['cv-north', 'cv-east'],
+      },
+      {
+        id: 'cv-north',
+        name: 'North Quarter',
+        kind: 'residential',
+        polygon: rectPoly(480, 180, 2400, 820),
+        demandDensity: 1.35,
+        blockDensity: 0.56,
+        baseHeight: 0.5,
+        labelPos: { x: 1480, y: 500 },
+        unlockCost: 600,
+        adjacentDistrictIds: ['cv-core', 'cv-east'],
+      },
+      {
+        id: 'cv-east',
+        name: 'East Station',
+        kind: 'core',
+        polygon: rectPoly(2400, 760, 3440, 1880),
+        demandDensity: 1.6,
+        blockDensity: 0.6,
+        baseHeight: 0.65,
+        labelPos: { x: 2920, y: 1320 },
+        unlockCost: 2500,
+        adjacentDistrictIds: ['cv-core', 'cv-north'],
+      },
     ],
     landmarks: [
       { id: 'cv-lm-1', name: 'Grand Plaza Hall', kind: 'market-hall', pos: { x: 1220, y: 1040 }, radius: 180, demandBonus: 0.3 },
@@ -307,8 +635,27 @@ export function createBlankLandlockedTemplate(): CityDef {
     },
     bridges: [],
     roads: [
-      { id: 'cv-h1', tier: 'highway', points: [{ x: 180, y: 1320 }, { x: 1040, y: 1320 }, { x: 1520, y: 1320 }, { x: 1520, y: 820 }, { x: 2420, y: 820 }, { x: 3060, y: 1320 }, { x: 3480, y: 1320 }] },
-      { id: 'cv-v1', tier: 'arterial', points: [{ x: 1040, y: 240 }, { x: 1040, y: 1320 }, { x: 1040, y: 2240 }] },
+      {
+        id: 'cv-h1',
+        tier: 'highway',
+        points: [
+          { x: 0, y: 1320 },
+          { x: 1040, y: 1320 },
+          { x: 1520, y: 1320 },
+          { x: 1520, y: 820 },
+          { x: 2420, y: 820 },
+          { x: 3060, y: 1320 },
+        ],
+      },
+      {
+        id: 'cv-v1',
+        tier: 'arterial',
+        points: [
+          { x: 1040, y: 0 },
+          { x: 1040, y: 1320 },
+          { x: 1040, y: 2600 },
+        ],
+      },
     ],
     starterStops: [
       { name: 'West Avenue', districtId: 'cv-core', pos: { x: 640, y: 1320 } },
@@ -350,13 +697,36 @@ export function createBlankIslandTemplate(): CityDef {
         { x: 580, y: 1760 },
       ],
     ],
+    rivers: [],
     waterShallowPolygons: [],
     waterDeepPaths: [],
-    elevationContours: [],
     parks: [],
     districts: [
-      { id: 'ci-core', name: 'Harbor Core', kind: 'core', polygon: rectPoly(820, 760, 2100, 1780), demandDensity: 1.65, blockDensity: 0.72, baseHeight: 0.78, labelPos: { x: 1420, y: 1280 }, starterUnlocked: true, unlockCost: 0 },
-      { id: 'ci-east', name: 'Airport Point', kind: 'core', polygon: rectPoly(2100, 820, 3040, 2000), demandDensity: 1.55, blockDensity: 0.48, baseHeight: 0.56, labelPos: { x: 2560, y: 1480 }, unlockCost: 1500 },
+      {
+        id: 'ci-core',
+        name: 'Harbor Core',
+        kind: 'core',
+        polygon: rectPoly(820, 760, 2100, 1780),
+        demandDensity: 1.65,
+        blockDensity: 0.72,
+        baseHeight: 0.78,
+        labelPos: { x: 1420, y: 1280 },
+        starterUnlocked: true,
+        unlockCost: 0,
+        adjacentDistrictIds: ['ci-east'],
+      },
+      {
+        id: 'ci-east',
+        name: 'Airport Point',
+        kind: 'core',
+        polygon: rectPoly(2100, 820, 3040, 2000),
+        demandDensity: 1.55,
+        blockDensity: 0.48,
+        baseHeight: 0.56,
+        labelPos: { x: 2560, y: 1480 },
+        unlockCost: 1500,
+        adjacentDistrictIds: ['ci-core'],
+      },
     ],
     landmarks: [
       { id: 'ci-lm-1', name: 'Harbor Lighthouse', kind: 'lighthouse', pos: { x: 960, y: 1540 }, radius: 180, demandBonus: 0.3 },
@@ -377,8 +747,25 @@ export function createBlankIslandTemplate(): CityDef {
     },
     bridges: [],
     roads: [
-      { id: 'ci-h1', tier: 'highway', points: [{ x: 780, y: 1280 }, { x: 1460, y: 1280 }, { x: 2120, y: 1280 }, { x: 2740, y: 1280 }] },
-      { id: 'ci-v1', tier: 'arterial', points: [{ x: 1460, y: 740 }, { x: 1460, y: 1280 }, { x: 1460, y: 1920 }] },
+      {
+        id: 'ci-h1',
+        tier: 'highway',
+        points: [
+          { x: 780, y: 1280 },
+          { x: 1460, y: 1280 },
+          { x: 2120, y: 1280 },
+          { x: 2740, y: 1280 },
+        ],
+      },
+      {
+        id: 'ci-v1',
+        tier: 'arterial',
+        points: [
+          { x: 1460, y: 740 },
+          { x: 1460, y: 1280 },
+          { x: 1460, y: 1920 },
+        ],
+      },
     ],
     starterStops: [
       { name: 'West Quay', districtId: 'ci-core', pos: { x: 1020, y: 1280 } },

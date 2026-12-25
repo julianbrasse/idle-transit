@@ -516,7 +516,30 @@ export function MapStudioApp() {
               ))
             )}
 
-            {/* Carved Rivers */}
+            {/* Carved Rivers & Lakes — 2-pass unified merge (no seam at river mouths) */}
+            {(mapDef.rivers ?? []).map((rv) => (
+              <polyline
+                key={`rim-${rv.id}`}
+                points={pointsToStr(rv.points)}
+                fill="none"
+                stroke="#38BDF8"
+                strokeOpacity={0.55}
+                strokeWidth={rv.width + 10}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ))}
+            {(mapDef.lakes ?? []).map((lake, i) => (
+              <polygon
+                key={`lake-rim-${i}`}
+                points={pointsToStr(lake)}
+                fill="none"
+                stroke="#38BDF8"
+                strokeOpacity={0.55}
+                strokeWidth={10}
+                strokeLinejoin="round"
+              />
+            ))}
             {(mapDef.rivers ?? []).map((rv) => (
               <polyline
                 key={rv.id}
@@ -528,16 +551,12 @@ export function MapStudioApp() {
                 strokeLinejoin="round"
               />
             ))}
-
-            {/* Carved Lakes */}
             {(mapDef.lakes ?? []).map((lake, i) => (
               <polygon
                 key={`lake-${i}`}
                 points={pointsToStr(lake)}
                 fill="#0A2942"
-                stroke="#38BDF8"
-                strokeOpacity={0.6}
-                strokeWidth={5}
+                stroke="none"
               />
             ))}
 

@@ -3,7 +3,7 @@ import { Application, Container, Graphics, Text, TextStyle } from 'pixi.js';
 import { MIN_STATION_SPACING, getVariantById } from '../sim/catalog';
 import { getCityDef } from '../sim/cities';
 import { getCityDepotCapacity, getLineEffectiveCapacity } from '../sim/engine';
-import { buildCorridorPath, closestPointOnSegment, dist, isPointInRiver, pointInPolygon } from '../sim/placement';
+import { buildCorridorPath, canPlaceDepotAt, closestPointOnSegment, dist, isPointInRiver, pointInPolygon } from '../sim/placement';
 import { AmbientAgentSystem, PERSON_DOT_RADIUS, type BuildingLot } from './ambientAgents';
 import { drawDepotAsset, drawGatewayAsset, drawLandmarkAsset, drawVehicleAsset } from './mapAssets';
 import type {
@@ -1239,24 +1239,6 @@ export class WorldStage {
       g.beginPath();
       g.rect(-3200, -3200, def.worldWidth + 6400, def.worldHeight + 6400);
       g.fill(pal.land);
-      g.beginPath();
-      g.rect(0, 0, def.worldWidth, def.worldHeight);
-      g.stroke({ width: 4, color: pal.shoreStroke, alpha: 0.28 });
-
-      // Carved alpine lakes with soft shallow shelf & shoreline rim
-      if (def.lakes) {
-        for (const lake of def.lakes) {
-          if (lake.length < 3) continue;
-          const flat = lake.flatMap((p) => [p.x, p.y]);
-          g.beginPath();
-          g.poly(flat, true);
-          g.stroke({ width: 52, color: pal.oceanShallow, alpha: this.theme === 'dark' ? 0.34 : 0.42, join: 'round' });
-          g.beginPath();
-          g.poly(flat, true);
-          g.fill(pal.ocean);
-          g.stroke({ width: 3.4, color: pal.shoreStroke, alpha: 0.92, join: 'round' });
-        }
-      }
     } else {
       // 1. Endless ocean plate (±3200px beyond play canvas)
       g.beginPath();
@@ -1310,24 +1292,9 @@ export class WorldStage {
       }
     }
 
-    // 5b. Lake piers on landlocked maps
-    if (isLandlocked && def.pierRects) {
-      for (const pier of def.pierRects) {
-        const c = Math.cos(pier.angle);
-        const s = Math.sin(pier.angle);
-        const hw = pier.w * 0.5;
-        const hh = pier.h * 0.5;
-        const cx = pier.x + hw;
-        const cy = pier.y + hh;
-        const rot = (lx: number, ly: number): [number, number] => [cx + lx * c - ly * s, cy + lx * s + ly * c];
-        g.beginPath();
-        g.poly([...rot(-hw, -hh), ...rot(hw, -hh), ...rot(hw, hh), ...rot(-hw, hh)], true);
-        g.fill(pal.pierFill);
-        g.stroke({ width: 1.6, color: pal.pierStroke, alpha: 0.8 });
-      }
-    }
-
-    // 6. Winding Rivers (with optional 3000px infinite edge extensions)
+    // 6. Unified Lakes + Winding Rivers (3-pass merge: zero seam at river mouths!)
+    const lakesToDraw = isLandlocked ? (def.lakes ?? []).filter((l) => l.length >= 3) : [];
+    const extendedRivers: Array<{ width: number; pts: Vec2[] }> = [];
     if (def.rivers && def.rivers.length > 0) {
       for (const rv of def.rivers) {
         if (rv.points.length < 2) continue;
@@ -1352,22 +1319,71 @@ export class WorldStage {
             });
           }
         }
+        extendedRivers.push({ width: rv.width, pts });
+      }
+    }
+
+    if (lakesToDraw.length > 0 || extendedRivers.length > 0) {
+      // Pass 1: Shallow shelf halos for all lakes and rivers
+      for (const lake of lakesToDraw) {
         g.beginPath();
-        g.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
+        g.poly(lake.flatMap((p) => [p.x, p.y]), true);
+        g.stroke({ width: 52, color: pal.oceanShallow, alpha: this.theme === 'dark' ? 0.34 : 0.42, join: 'round' });
+      }
+      for (const rv of extendedRivers) {
+        g.beginPath();
+        g.moveTo(rv.pts[0].x, rv.pts[0].y);
+        for (let i = 1; i < rv.pts.length; i++) g.lineTo(rv.pts[i].x, rv.pts[i].y);
         g.stroke({ width: rv.width + 26, color: pal.oceanShallow, alpha: this.theme === 'dark' ? 0.36 : 0.44, cap: 'round', join: 'round' });
+      }
+
+      // Pass 2: Shoreline rims (strictly underneath water fills so mouths fuse invisibly)
+      for (const lake of lakesToDraw) {
         g.beginPath();
-        g.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
-        g.stroke({ width: rv.width + 6, color: pal.shoreStroke, alpha: 0.9, cap: 'round', join: 'round' });
+        g.poly(lake.flatMap((p) => [p.x, p.y]), true);
+        g.stroke({ width: 6.8, color: pal.shoreStroke, alpha: 0.92, join: 'round' });
+      }
+      for (const rv of extendedRivers) {
         g.beginPath();
-        g.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
+        g.moveTo(rv.pts[0].x, rv.pts[0].y);
+        for (let i = 1; i < rv.pts.length; i++) g.lineTo(rv.pts[i].x, rv.pts[i].y);
+        g.stroke({ width: rv.width + 6.4, color: pal.shoreStroke, alpha: 0.92, cap: 'round', join: 'round' });
+      }
+
+      // Pass 3: Seamless deep water fills (rivers + lakes share exact pal.ocean fill)
+      for (const rv of extendedRivers) {
+        g.beginPath();
+        g.moveTo(rv.pts[0].x, rv.pts[0].y);
+        for (let i = 1; i < rv.pts.length; i++) g.lineTo(rv.pts[i].x, rv.pts[i].y);
         g.stroke({ width: rv.width, color: pal.ocean, alpha: 1, cap: 'round', join: 'round' });
+      }
+      for (const rv of extendedRivers) {
         g.beginPath();
-        g.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
-        g.stroke({ width: Math.max(4, rv.width * 0.2), color: pal.oceanRim, alpha: this.theme === 'dark' ? 0.28 : 0.32, cap: 'round', join: 'round' });
+        g.moveTo(rv.pts[0].x, rv.pts[0].y);
+        for (let i = 1; i < rv.pts.length; i++) g.lineTo(rv.pts[i].x, rv.pts[i].y);
+        g.stroke({ width: Math.max(4, rv.width * 0.2), color: pal.oceanRim, alpha: this.theme === 'dark' ? 0.22 : 0.26, cap: 'round', join: 'round' });
+      }
+      for (const lake of lakesToDraw) {
+        g.beginPath();
+        g.poly(lake.flatMap((p) => [p.x, p.y]), true);
+        g.fill(pal.ocean);
+      }
+    }
+
+    // 6b. Lake piers on landlocked maps (drawn on top of merged water)
+    if (isLandlocked && def.pierRects) {
+      for (const pier of def.pierRects) {
+        const c = Math.cos(pier.angle);
+        const s = Math.sin(pier.angle);
+        const hw = pier.w * 0.5;
+        const hh = pier.h * 0.5;
+        const cx = pier.x + hw;
+        const cy = pier.y + hh;
+        const rot = (lx: number, ly: number): [number, number] => [cx + lx * c - ly * s, cy + lx * s + ly * c];
+        g.beginPath();
+        g.poly([...rot(-hw, -hh), ...rot(hw, -hh), ...rot(hw, hh), ...rot(-hw, hh)], true);
+        g.fill(pal.pierFill);
+        g.stroke({ width: 1.6, color: pal.pierStroke, alpha: 0.8 });
       }
     }
 
@@ -2561,10 +2577,21 @@ export class WorldStage {
 
     if (this.depotPlaceMode && this.depotHoverPos) {
       const p = this.depotHoverPos;
-      drawDepotAsset(g, p, 1, this.theme, 0.3, true);
+      const def = getCityDef(city.cityId);
+      const valid = canPlaceDepotAt(def, city, p).ok;
+      drawDepotAsset(g, p, 1, this.theme, 0.3, valid);
+      g.beginPath();
+      g.circle(p.x, p.y, 44);
+      g.stroke({ width: 2.5, color: valid ? 0x22d3ee : 0xef4444, alpha: 0.9 });
       g.beginPath();
       g.circle(p.x, p.y, 88);
-      g.stroke({ width: 2, color: 0x38bdf8, alpha: 0.45 });
+      g.stroke({ width: 2, color: valid ? 0x38bdf8 : 0xef4444, alpha: valid ? 0.42 : 0.55 });
+      if (!valid) {
+        g.beginPath();
+        g.moveTo(p.x - 16, p.y - 16).lineTo(p.x + 16, p.y + 16);
+        g.moveTo(p.x + 16, p.y - 16).lineTo(p.x - 16, p.y + 16);
+        g.stroke({ width: 3.5, color: 0xef4444, alpha: 0.92, cap: 'round' });
+      }
       return;
     }
   }

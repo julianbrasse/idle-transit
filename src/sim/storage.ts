@@ -23,7 +23,8 @@ import {
   computeParallelLineOffsets,
   findDistrictAt,
   findLandPolygonIndex,
-  snapStationToRoadside,
+  findOffRoadDepotSpot,
+  isPointOnRoad,
   snapToRoadNetwork,
 } from './placement';
 import type { EmblemId, GameState, TransitMode, Vec2 } from './types';
@@ -423,21 +424,27 @@ export function parseGameState(raw: string): GameState | null {
         c.unlockedDistrictIds = Array.from(dSet);
       }
       if (!Array.isArray(c.depots) || c.depots.length === 0) {
-        const cand = { x: def.hubPos.x + 115, y: def.hubPos.y + 85 };
-        const onLand = findLandPolygonIndex(def, cand) !== -1 ? cand : rescueStationOntoLand(def, cand);
-        const snapped = snapStationToRoadside(def, onLand, 90);
-        const pos = snapped.snapped ? snapped.pos : onLand;
+        const pos = findOffRoadDepotSpot(def, def.hubPos, c.stations, [], def.hubDistrictId);
         c.depots = [
           {
             id: `${def.id}-depot-starter`,
             name: 'Central Depot',
             pos: { x: Math.round(pos.x), y: Math.round(pos.y) },
-            roadSnapPos: snapped.snapped ? snapped.roadSnapPos : undefined,
+            roadSnapPos: undefined,
             level: Math.max(1, Math.min(MAX_DEPOT_LEVEL, Math.round(legacyDepotLevel || 1))),
             isStarter: true,
             districtId: def.hubDistrictId,
           },
         ];
+      } else {
+        for (const dp of c.depots) {
+          if (findLandPolygonIndex(def, dp.pos) === -1 || isPointOnRoad(def, dp.pos, 24)) {
+            const others = c.depots.filter((o) => o.id !== dp.id);
+            const rescued = findOffRoadDepotSpot(def, dp.pos, c.stations, others, dp.districtId);
+            dp.pos = { x: Math.round(rescued.x), y: Math.round(rescued.y) };
+            dp.roadSnapPos = undefined;
+          }
+        }
       }
       for (const l of c.lines) {
         l.mode = mapLegacyMode(l.mode);

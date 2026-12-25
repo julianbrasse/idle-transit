@@ -86,42 +86,87 @@ export const CityMapPreview: React.FC<CityMapPreviewProps> = ({
           />
         ))}
 
-      {/* Landlocked lakes */}
-      {isLandlocked &&
-        def.lakes?.map((lake, i) => (
-          <g key={`lake-${i}`}>
-            <polygon
-              points={ptsToStr(lake)}
-              fill="none"
-              stroke={isLight ? '#b4d5e8' : '#122940'}
-              strokeWidth={70}
-              strokeLinejoin="round"
-            />
-            <polygon
-              points={ptsToStr(lake)}
-              fill={waterFill}
-              stroke={landStroke}
-              strokeWidth={20}
-              strokeLinejoin="round"
-            />
-          </g>
-        ))}
-
-      {/* Rivers */}
-      {def.rivers?.map((rv) => {
-        if (rv.points.length < 2) return null;
+      {/* Landlocked lakes & rivers — unified 3-pass merge (no seam at river mouths) */}
+      {(() => {
+        const lakes = isLandlocked ? (def.lakes ?? []) : [];
+        const rivers = def.rivers ?? [];
+        if (lakes.length === 0 && rivers.length === 0) return null;
+        const shallowColor = isLight ? '#b4d5e8' : '#122940';
         return (
-          <polyline
-            key={`rv-${rv.id}`}
-            points={ptsToStr(rv.points)}
-            fill="none"
-            stroke={waterFill}
-            strokeWidth={rv.width}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          <>
+            {/* Pass 1: Shallow water halos */}
+            {lakes.map((lake, i) => (
+              <polygon
+                key={`lake-sh-${i}`}
+                points={ptsToStr(lake)}
+                fill="none"
+                stroke={shallowColor}
+                strokeWidth={70}
+                strokeLinejoin="round"
+              />
+            ))}
+            {rivers.map((rv) =>
+              rv.points.length >= 2 ? (
+                <polyline
+                  key={`rv-sh-${rv.id}`}
+                  points={ptsToStr(rv.points)}
+                  fill="none"
+                  stroke={shallowColor}
+                  strokeWidth={rv.width + 44}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ) : null
+            )}
+            {/* Pass 2: Shoreline outlines (strictly beneath water fill) */}
+            {lakes.map((lake, i) => (
+              <polygon
+                key={`lake-rim-${i}`}
+                points={ptsToStr(lake)}
+                fill="none"
+                stroke={landStroke}
+                strokeWidth={24}
+                strokeLinejoin="round"
+              />
+            ))}
+            {rivers.map((rv) =>
+              rv.points.length >= 2 ? (
+                <polyline
+                  key={`rv-rim-${rv.id}`}
+                  points={ptsToStr(rv.points)}
+                  fill="none"
+                  stroke={landStroke}
+                  strokeWidth={rv.width + 20}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ) : null
+            )}
+            {/* Pass 3: Seamless deep water fill (zero seam at river mouths) */}
+            {rivers.map((rv) =>
+              rv.points.length >= 2 ? (
+                <polyline
+                  key={`rv-${rv.id}`}
+                  points={ptsToStr(rv.points)}
+                  fill="none"
+                  stroke={waterFill}
+                  strokeWidth={rv.width}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ) : null
+            )}
+            {lakes.map((lake, i) => (
+              <polygon
+                key={`lake-${i}`}
+                points={ptsToStr(lake)}
+                fill={waterFill}
+                stroke="none"
+              />
+            ))}
+          </>
         );
-      })}
+      })()}
 
       {/* Locked districts soft veil (only when live city provided) */}
       {unlockedSet &&

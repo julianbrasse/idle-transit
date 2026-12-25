@@ -1,8 +1,8 @@
 # Cities & Maps
 
-Idle Transit includes **5 built-in `3600×2600` persistent cities** (4 coastal islands + 1 landlocked alpine valley) plus full support for **custom player-built maps** created in the standalone [Map Studio](https://julianbrasse.github.io/idle_transit_game/map-builder.html).
+Idle Transit includes **5 built-in infinite-edge persistent cities** (4 coastal islands + 1 landlocked river valley) plus full support for **custom player-built maps** created in the standalone [Map Studio](https://julianbrasse.github.io/idle_transit_game/map-builder.html).
 
-Every built-in city features **7 larger districts** (2 starter unlocked + 5 charter-unlockable priced `$600`–`$9,500`), **6 landmarks** placed `>= 85px` clear of roads, and an undeletable **International Gateway** with **animated vehicles traveling all the way to the map edge**.
+Every built-in city features **7 non-overlapping districts** (2 starter unlocked + 5 unlocked via **adjacency charters** priced `$600`–`$9,500`), **6 landmarks** placed `>= 85px` clear of roads, infinite-edge aprons & road/river extensions, and an undeletable **International Gateway** with **animated vehicles continuing past the screen edge**.
 
 ## 1. Vespera Bay (Island)
 - **Biome:** Oceanic Coastal Estuary
@@ -16,7 +16,7 @@ Every built-in city features **7 larger districts** (2 starter unlocked + 5 char
 
 ## 3. Montclair Basin (Island)
 - **Biome:** Swiss Alpine Horseshoe Lake (glacial sapphire lake & conifer slopes)
-- **International Gateway:** **Montclair Euro-Rail** (`euro-rail`, `$2,500` Lv 1) — permanent viaduct & animated 3-car express train running to the eastern map edge.
+- **International Gateway:** **Montclair Euro-Rail** (`euro-rail`, `$2,500` Lv 1) — permanent viaduct & animated 3-car express train running past the eastern edge.
 - **Terrain Restrictions:** *Chapel Islet* (`car-free` · No Bus), *Glacier Ridge* (`alpine-steep` · No Tram).
 
 ## 4. Solara Peninsula (Island)
@@ -24,11 +24,8 @@ Every built-in city features **7 larger districts** (2 starter unlocked + 5 char
 - **International Gateway:** **Solara Intl Airport** (`airport`, `$2,500` Lv 1) — animated jetliner corridor eastward.
 - **Terrain Restrictions:** *Lighthouse Cay* (`car-free` · No Bus), *Suncrest Mesa* (`no-elevated` · No Elevated Rail).
 
-## 5. Valenbrook Valley (Landlocked — New in v12!)
-- **Biome:** Continuous Continental Alpine Valley (`terrainMode: 'landlocked'`) with a carved central lake (`VB_VALLEY_LAKE`) and nested elevation contours rising to *Hochgrat Ridge* (`1250m`).
-- **International Gateway:** **Valenbrook Central Rail** (`euro-rail`, `$2,500` Lv 1) — permanent rail line & animated 3-car train exiting to `x = 3600`.
-- **Terrain Restrictions:** *Timber Village* (`car-free` · No Bus, local roads only), *Hochgrat Ridge* (`alpine-steep` · No Tram, steep elevation climb favors Cable Car).
-
-## Elevation & Contours
-- Toggle fine nested altitude contour lines anytime inside **Settings & HQ → Contours On/Off**.
-- Climbing between elevation zones adds `climbM × 1.4 px` equivalent effective distance to routes — making steep corridors slower and more expensive to build unless served by Cable Cars or well-planned valley switchbacks.
+## 5. Valenbrook Valley (`4400×3200` Landlocked River Valley)
+- **Biome:** Continuous Continental Valley (`terrainMode: 'landlocked'`) carved by **2 winding rivers** (*Valenbrook River* & *Hochgrat Brook*) seamlessly merging into a central glacial lake, surrounded by organic curved ring roads.
+- **River & Lake Ferries:** Ferry docks snap directly onto riverbanks and lake shorelines; boats sail along the winding river channel and across river mouths into the lake.
+- **International Gateway:** **Valenbrook Central Rail** (`euro-rail`, `$2,500` Lv 1) — permanent rail viaduct & animated 3-car train extending past `x = 4400`.
+- **Terrain Restrictions:** *Timber Village* (`car-free` · No Bus, local roads only), *Hochgrat Ridge* (`alpine-steep` · No Tram).

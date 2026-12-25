@@ -27,6 +27,7 @@ import {
   deleteDepot,
   getCityDepotAutoRepairSec,
   getCityDepotCapacity,
+  moveDepot,
   placeDepot,
   renameDepot,
   setLinePeriodFrequency,
@@ -101,9 +102,13 @@ import {
   evaluateStationPlacement,
   findLandPolygonIndex,
   isDistrictUnlockable,
+  isPointInLake,
   isPointInRiver,
+  isPointOnRoad,
+  findOffRoadDepotSpot,
   pointInPolygon,
   snapStationToRoadside,
+  snapToShoreline,
 } from './placement';
 import { parseGameState, serializeGameState } from './storage';
 
@@ -1121,5 +1126,122 @@ describe('Idle Transit v12 simulation core', () => {
     const blocked = buyVehicle(state, b1.id);
     expect(blocked.ok).toBe(false);
     expect(blocked.reason).toMatch(/Depot bays full/i);
+  });
+
+  it('v13.1: keeps all starter, placed, moved, and migrated depots strictly off roads', () => {
+    const cityIds = ['vespera-bay', 'aurelia-crossing', 'montclair-basin', 'solara-peninsula', 'valenbrook-valley'] as const;
+    for (const cid of cityIds) {
+      const state = createNewGame({
+        companyName: 'Offroad Yard Co',
+        emblem: 'compass',
+        liveryColor: TRANSIT_COLORS[0].hex,
+        startingCityId: cid,
+        startingMode: 'bus',
+        startingVariantId: 'solaris-urbino-12',
+      });
+      const def = getCityDef(cid);
+      const city = state.cities[cid];
+      city.cash = 500_000;
+      expect(city.depots.length).toBeGreaterThanOrEqual(1);
+      for (const dp of city.depots) {
+        expect(findLandPolygonIndex(def, dp.pos)).not.toBe(-1);
+        expect(isPointOnRoad(def, dp.pos, 24)).toBe(false);
+        expect(dp.roadSnapPos).toBeUndefined();
+      }
+
+      // Placing or moving a depot directly onto a road centerline must be rejected
+      const roadPt = def.roads[0].points[Math.min(1, def.roads[0].points.length - 1)];
+      const badPlace = placeDepot(state, roadPt);
+      expect(badPlace.ok).toBe(false);
+      expect(badPlace.reason).toMatch(/road|land|district|close/i);
+
+      const badMove = moveDepot(state, city.depots[0].id, roadPt);
+      expect(badMove.ok).toBe(false);
+
+      // Valid off-road spot succeeds without snapping onto a road
+      const offRoad = findOffRoadDepotSpot(def, def.hubPos, city.stations, city.depots, def.hubDistrictId);
+      const goodPlace = placeDepot(state, offRoad);
+      if (goodPlace.ok && goodPlace.depotId) {
+        const dp = city.depots.find((d) => d.id === goodPlace.depotId)!;
+        expect(isPointOnRoad(def, dp.pos, 24)).toBe(false);
+        expect(dp.roadSnapPos).toBeUndefined();
+      }
+    }
+
+    // Legacy save rescue: a saved depot parked on a road is moved off-road on load
+    const state = createNewGame({
+      companyName: 'Rescue Test',
+      emblem: 'compass',
+      liveryColor: TRANSIT_COLORS[0].hex,
+      startingCityId: 'valenbrook-valley',
+      startingMode: 'bus',
+      startingVariantId: 'solaris-urbino-12',
+    });
+    const vv = getCityDef('valenbrook-valley');
+    const raw = JSON.parse(serializeGameState(state));
+    const roadMid = vv.roads.find((r) => r.id === 'vv-hwy-w')!.points[1];
+    raw.cities['valenbrook-valley'].depots[0].pos = { ...roadMid };
+    raw.cities['valenbrook-valley'].depots[0].roadSnapPos = { ...roadMid };
+    const loaded = parseGameState(JSON.stringify(raw))!;
+    const rescued = loaded.cities['valenbrook-valley'].depots[0];
+    expect(isPointOnRoad(vv, rescued.pos, 24)).toBe(false);
+    expect(rescued.roadSnapPos).toBeUndefined();
+  });
+
+  it('v13.1: snaps ferry docks to riverbanks and lake shores and routes ferries along rivers', () => {
+    const vv = getCityDef('valenbrook-valley');
+    // Snap near Valenbrook River upstream (well away from outer map bounds and lake)
+    const upstreamRaw = { x: 740, y: 840 };
+    const dockA = snapToShoreline(vv, upstreamRaw);
+    expect(dockA.snapDist).toBeLessThan(80);
+    expect(findLandPolygonIndex(vv, dockA.pos)).not.toBe(-1);
+
+    const downstreamRaw = { x: 1400, y: 1080 };
+    const dockB = snapToShoreline(vv, downstreamRaw);
+    expect(dockB.snapDist).toBeLessThan(80);
+    expect(findLandPolygonIndex(vv, dockB.pos)).not.toBe(-1);
+
+    // Build ferry route between the two river docks — intermediate waypoints must follow the river channel
+    const riverRoute = buildCorridorPath(vv, [dockA.pos, dockB.pos], 'ferry');
+    expect(riverRoute.polyline.length).toBeGreaterThanOrEqual(4);
+    const mid = riverRoute.polyline[Math.floor(riverRoute.polyline.length / 2)];
+    expect(isPointInRiver(vv, mid, 14) || isPointInLake(vv, mid, 14)).toBe(true);
+
+    // River dock ↔ lake dock route also stays on water through the river mouth
+    const lakeDock = snapToShoreline(vv, { x: 2220, y: 1120 });
+    expect(lakeDock.snapDist).toBeLessThan(80);
+    const riverToLake = buildCorridorPath(vv, [dockA.pos, lakeDock.pos], 'ferry');
+    expect(riverToLake.polyline.length).toBeGreaterThanOrEqual(4);
+    const sampleCheck = riverToLake.polyline[Math.floor(riverToLake.polyline.length * 0.4)];
+    expect(isPointInRiver(vv, sampleCheck, 20) || isPointInLake(vv, sampleCheck, 20)).toBe(true);
+
+    // Confirm river ferry line can be created on unlocked Valenbrook River districts
+    const state = createNewGame({
+      companyName: 'River Ferry Co',
+      emblem: 'anchor',
+      liveryColor: TRANSIT_COLORS[2].hex,
+      startingCityId: 'valenbrook-valley',
+      startingMode: 'bus',
+      startingVariantId: 'solaris-urbino-12',
+    });
+    const city = state.cities['valenbrook-valley'];
+    city.cash = 500_000;
+    state.company!.unlockedTechModes.push('ferry');
+    for (const d of vv.districts) {
+      if (!city.unlockedDistrictIds.includes(d.id)) city.unlockedDistrictIds.push(d.id);
+    }
+    const ferryRes = createLineWithStops(state, {
+      mode: 'ferry',
+      code: 'F1',
+      color: TRANSIT_COLORS[2].hex,
+      stops: [
+        { pos: dockA.pos },
+        { pos: dockB.pos },
+        { pos: lakeDock.pos },
+      ],
+    });
+    expect(ferryRes.ok).toBe(true);
+    const line = city.lines.find((l) => l.id === ferryRes.lineId)!;
+    expect(line.polyline.length).toBeGreaterThanOrEqual(4);
   });
 });

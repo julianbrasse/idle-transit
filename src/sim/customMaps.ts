@@ -330,7 +330,7 @@ export function createAlpineValleyTemplate(): CityDef {
           { x: 460, y: 1660 },
           { x: 960, y: 1540 },
           { x: 1420, y: 1460 },
-          { x: 1620, y: 1420 },
+          { x: 1710, y: 1420 },
         ],
       },
       {
@@ -339,7 +339,7 @@ export function createAlpineValleyTemplate(): CityDef {
         width: 74,
         extendsPastEdges: true,
         points: [
-          { x: 2260, y: 1460 },
+          { x: 2170, y: 1460 },
           { x: 2680, y: 1560 },
           { x: 3140, y: 1740 },
           { x: 3620, y: 1860 },

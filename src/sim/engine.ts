@@ -98,6 +98,7 @@ import {
 } from './gazette';
 import {
   buildCorridorPath,
+  canPlaceDepotAt,
   checkDistrictModeRestriction,
   computeCorridorInfraCost,
   computeEffectiveDemand,
@@ -106,6 +107,7 @@ import {
   evaluateStationPlacement,
   findDistrictAt,
   findLandPolygonIndex,
+  findOffRoadDepotSpot,
   generateStationName,
   isDistrictUnlockable,
   samplePolyline,
@@ -677,29 +679,19 @@ export function createInitialCityState(
     };
   });
 
-  // Starter physical Depot (~110px from hub on valid snapped land)
-  const depotCandidates: Vec2[] = [
-    { x: hub.pos.x + 115, y: hub.pos.y + 85 },
-    { x: hub.pos.x - 115, y: hub.pos.y + 85 },
-    { x: hub.pos.x + 115, y: hub.pos.y - 85 },
-    { x: hub.pos.x - 115, y: hub.pos.y - 85 },
-    { x: hub.pos.x + 140, y: hub.pos.y },
-  ];
-  let chosenDepotPos: Vec2 = { x: hub.pos.x + 110, y: hub.pos.y + 70 };
-  let chosenDepotSnap: Vec2 | undefined;
-  for (const cand of depotCandidates) {
-    if (findLandPolygonIndex(cityDef, cand) !== -1 && dist(cand, cityDef.gateway.pos) > 95) {
-      const snapped = snapStationToRoadside(cityDef, cand, 90);
-      chosenDepotPos = snapped.snapped ? snapped.pos : cand;
-      chosenDepotSnap = snapped.snapped ? snapped.roadSnapPos : undefined;
-      break;
-    }
-  }
+  // Starter physical Depot placed strictly off roads on solid land near the hub
+  const chosenDepotPos = findOffRoadDepotSpot(
+    cityDef,
+    hub.pos,
+    [hub, ...starterStations],
+    [],
+    cityDef.hubDistrictId
+  );
   city.depots.push({
     id: makeDepotId(city),
     name: 'Central Depot',
     pos: { x: Math.round(chosenDepotPos.x), y: Math.round(chosenDepotPos.y) },
-    roadSnapPos: chosenDepotSnap,
+    roadSnapPos: undefined,
     level: 1,
     isStarter: true,
     districtId: cityDef.hubDistrictId,
@@ -2612,7 +2604,7 @@ export function createLineWithStops(
       let checkPos = ds.pos;
       if (mode === 'ferry') {
         const shore = snapToShoreline(cityDef, ds.pos);
-        if (shore.snapDist > 180) return { ok: false, reason: 'Place ferry docks along the shoreline', events: [] };
+        if (shore.snapDist > 180) return { ok: false, reason: 'Place ferry docks along a coast, lake, or river bank', events: [] };
         checkPos = shore.pos;
       } else if (findLandPolygonIndex(cityDef, ds.pos) === -1) {
         return { ok: false, reason: 'Stations must be placed on solid land', events: [] };
@@ -3805,7 +3797,7 @@ export function evaluateNetworkDraft(
     let checkPos = m.pos;
     if (st.isDock) {
       const shore = snapToShoreline(cityDef, m.pos);
-      if (shore.snapDist > 180) return fail('Keep ferry docks along the shoreline');
+      if (shore.snapDist > 180) return fail('Keep ferry docks along a coast, lake, or river bank');
       checkPos = shore.pos;
     } else if (findLandPolygonIndex(cityDef, m.pos) === -1) {
       return fail(`${st.name} must stay on solid land`);
@@ -3836,7 +3828,7 @@ export function evaluateNetworkDraft(
     let checkPos = ns.pos;
     if (isDock) {
       const shore = snapToShoreline(cityDef, ns.pos);
-      if (shore.snapDist > 180) return fail('Place ferry docks along the shoreline');
+      if (shore.snapDist > 180) return fail('Place ferry docks along a coast, lake, or river bank');
       checkPos = shore.pos;
     } else if (findLandPolygonIndex(cityDef, ns.pos) === -1) {
       return fail('New stations must be placed on solid land');
@@ -4200,33 +4192,20 @@ export function placeDepot(
   const city = state.cities[state.activeCityId];
   const cityDef = getCityDef(state.activeCityId);
   if (!Array.isArray(city.depots)) city.depots = [];
-  if (findLandPolygonIndex(cityDef, pos) === -1) {
-    return { ok: false, reason: 'Depots must be built on solid land', events: [] };
+  const check = canPlaceDepotAt(cityDef, city, pos);
+  if (!check.ok || !check.districtId) {
+    return { ok: false, reason: check.reason ?? 'Invalid depot site', events: [] };
   }
-  const distDef = findDistrictAt(cityDef, pos);
-  if (!distDef || !city.unlockedDistrictIds.includes(distDef.id)) {
-    return {
-      ok: false,
-      reason: distDef ? `Unlock ${distDef.name} first` : 'Place depot inside an unlocked district',
-      events: [],
-    };
-  }
-  const tooCloseSt = city.stations.some((s) => dist(s.pos, pos) < 88);
-  const tooCloseDp = city.depots.some((d) => dist(d.pos, pos) < 95);
-  if (tooCloseSt || tooCloseDp) {
-    return { ok: false, reason: 'Too close to an existing station or depot', events: [] };
-  }
+  const distDef = cityDef.districts.find((d) => d.id === check.districtId)!;
   const cost = getNextDepotBuildCost(city);
   if (city.cash < cost) {
     return { ok: false, reason: `Need ${formatMoney(cost)} to build depot`, events: [] };
   }
-  const snapped = snapStationToRoadside(cityDef, pos, 100);
-  const finalPos = snapped.snapped ? snapped.pos : pos;
   const depot: DepotState = {
     id: makeDepotId(city),
     name: `${distDef.name.split(' ')[0]} Depot`,
-    pos: { x: Math.round(finalPos.x), y: Math.round(finalPos.y) },
-    roadSnapPos: snapped.snapped ? snapped.roadSnapPos : undefined,
+    pos: { x: Math.round(pos.x), y: Math.round(pos.y) },
+    roadSnapPos: undefined,
     level: 1,
     isStarter: false,
     districtId: distDef.id,
@@ -4289,27 +4268,17 @@ export function moveDepot(
   const cityDef = getCityDef(state.activeCityId);
   const depot = city.depots?.find((d) => d.id === depotId);
   if (!depot) return { ok: false, reason: 'Depot not found', events: [] };
-  if (findLandPolygonIndex(cityDef, pos) === -1) {
-    return { ok: false, reason: 'Keep depot on solid land', events: [] };
-  }
-  const distDef = findDistrictAt(cityDef, pos);
-  if (!distDef || !city.unlockedDistrictIds.includes(distDef.id)) {
-    return { ok: false, reason: distDef ? `Unlock ${distDef.name} first` : 'Out of bounds', events: [] };
-  }
-  const tooCloseSt = city.stations.some((s) => dist(s.pos, pos) < 88);
-  const tooCloseDp = city.depots.some((d) => d.id !== depotId && dist(d.pos, pos) < 95);
-  if (tooCloseSt || tooCloseDp) {
-    return { ok: false, reason: 'Too close to another building', events: [] };
+  const check = canPlaceDepotAt(cityDef, city, pos, depotId);
+  if (!check.ok || !check.districtId) {
+    return { ok: false, reason: check.reason ?? 'Invalid depot site', events: [] };
   }
   if (city.cash < RELOCATION_COST) {
     return { ok: false, reason: `Need ${formatMoney(RELOCATION_COST)} to relocate`, events: [] };
   }
-  const snapped = snapStationToRoadside(cityDef, pos, 100);
-  const finalPos = snapped.snapped ? snapped.pos : pos;
   city.cash -= RELOCATION_COST;
-  depot.pos = { x: Math.round(finalPos.x), y: Math.round(finalPos.y) };
-  depot.roadSnapPos = snapped.snapped ? snapped.roadSnapPos : undefined;
-  depot.districtId = distDef.id;
+  depot.pos = { x: Math.round(pos.x), y: Math.round(pos.y) };
+  depot.roadSnapPos = undefined;
+  depot.districtId = check.districtId;
   return {
     ok: true,
     events: [{ kind: 'depot-moved', message: `Relocated ${depot.name}`, pos: depot.pos }],

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'idle-transit-v13-0-0';
+const CACHE_NAME = 'idle-transit-v13-1-0';
 const CORE_ASSETS = [
   './',
   './index.html',

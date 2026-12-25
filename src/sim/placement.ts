@@ -14,6 +14,7 @@ import type {
   CityState,
   DistrictDef,
   PlacementEvaluation,
+  RiverDef,
   TransitLineState,
   TransitMode,
   Vec2,
@@ -84,6 +85,124 @@ export function findLandPolygonIndex(cityDef: CityDef, p: Vec2): number {
     if (pointInPolygon(p, cityDef.landPolygons[i])) return i;
   }
   return -1;
+}
+
+const ROAD_HALF_WIDTH: Record<CityDef['roads'][number]['tier'], number> = {
+  highway: 14,
+  arterial: 10,
+  avenue: 8,
+  local: 6,
+};
+
+export function isPointOnRoad(cityDef: CityDef, p: Vec2, pad = 30): boolean {
+  for (const road of cityDef.roads) {
+    const clearance = (ROAD_HALF_WIDTH[road.tier] ?? 8) + pad;
+    for (let i = 0; i < road.points.length - 1; i++) {
+      const proj = closestPointOnSegment(p, road.points[i], road.points[i + 1]);
+      if (dist(p, proj) < clearance) return true;
+    }
+  }
+  for (const br of cityDef.bridges) {
+    const proj = closestPointOnSegment(p, br.from, br.to);
+    if (dist(p, proj) < 16 + pad) return true;
+  }
+  const gw = cityDef.gateway;
+  if (
+    gw.edgeCorridor &&
+    gw.edgeCorridor.length >= 2 &&
+    (gw.kind === 'euro-rail' || gw.kind === 'highway-bridge')
+  ) {
+    for (let i = 0; i < gw.edgeCorridor.length - 1; i++) {
+      const proj = closestPointOnSegment(p, gw.edgeCorridor[i], gw.edgeCorridor[i + 1]);
+      if (dist(p, proj) < 14 + pad) return true;
+    }
+  }
+  return false;
+}
+
+export function canPlaceDepotAt(
+  cityDef: CityDef,
+  city: CityState,
+  pos: Vec2,
+  ignoreDepotId?: string
+): { ok: boolean; reason?: string; districtId?: string } {
+  if (findLandPolygonIndex(cityDef, pos) === -1) {
+    return { ok: false, reason: 'Depots must be built on solid land' };
+  }
+  if (isPointOnRoad(cityDef, pos, 30)) {
+    return { ok: false, reason: 'Depots cannot be built on roads — place on open land beside a street' };
+  }
+  const distDef = findDistrictAt(cityDef, pos);
+  if (!distDef || !city.unlockedDistrictIds.includes(distDef.id)) {
+    return {
+      ok: false,
+      reason: distDef ? `Unlock ${distDef.name} first` : 'Place depot inside an unlocked district',
+    };
+  }
+  if (city.stations.some((s) => dist(s.pos, pos) < 88)) {
+    return { ok: false, reason: 'Too close to an existing station or depot' };
+  }
+  if ((city.depots ?? []).some((d) => d.id !== ignoreDepotId && dist(d.pos, pos) < 95)) {
+    return { ok: false, reason: 'Too close to an existing station or depot' };
+  }
+  return { ok: true, districtId: distDef.id };
+}
+
+export function findOffRoadDepotSpot(
+  cityDef: CityDef,
+  nearPos: Vec2,
+  stations: Array<{ pos: Vec2 }>,
+  depots: Array<{ pos: Vec2 }>,
+  preferredDistrictId?: string
+): Vec2 {
+  const radii = [95, 115, 140, 170, 205, 245, 290, 340, 400, 470];
+  const angles = 24;
+
+  const isClear = (p: Vec2, roadPad: number, avoidParks: boolean, requirePreferred: boolean): boolean => {
+    if (
+      p.x < cityDef.playBounds.minX ||
+      p.x > cityDef.playBounds.maxX ||
+      p.y < cityDef.playBounds.minY ||
+      p.y > cityDef.playBounds.maxY
+    ) {
+      return false;
+    }
+    if (findLandPolygonIndex(cityDef, p) === -1) return false;
+    if (isPointOnRoad(cityDef, p, roadPad)) return false;
+    if (avoidParks && cityDef.parks.some((pk) => pointInPolygon(p, pk.polygon))) return false;
+    if (requirePreferred && preferredDistrictId) {
+      const d = findDistrictAt(cityDef, p);
+      if (!d || d.id !== preferredDistrictId) return false;
+    }
+    if (dist(p, cityDef.gateway.pos) < 95) return false;
+    if (stations.some((s) => dist(s.pos, p) < 90)) return false;
+    if (depots.some((d) => dist(d.pos, p) < 95)) return false;
+    return true;
+  };
+
+  const passes: Array<{ roadPad: number; avoidParks: boolean; requirePreferred: boolean }> = [
+    { roadPad: 30, avoidParks: true, requirePreferred: true },
+    { roadPad: 30, avoidParks: false, requirePreferred: true },
+    { roadPad: 30, avoidParks: false, requirePreferred: false },
+    { roadPad: 24, avoidParks: false, requirePreferred: false },
+  ];
+
+  for (const pass of passes) {
+    for (const r of radii) {
+      for (let i = 0; i < angles; i++) {
+        const a = (i / angles) * Math.PI * 2 + Math.PI * 0.25;
+        const cand: Vec2 = {
+          x: Math.round(nearPos.x + Math.cos(a) * r),
+          y: Math.round(nearPos.y + Math.sin(a) * r),
+        };
+        if (isClear(cand, pass.roadPad, pass.avoidParks, pass.requirePreferred)) {
+          return cand;
+        }
+      }
+    }
+  }
+
+  return { x: Math.round(nearPos.x + 110), y: Math.round(nearPos.y + 70) };
 }
 
 export function computeSharedCorridorFraction(
@@ -325,23 +444,75 @@ export function snapToShoreline(cityDef: CityDef, worldPos: Vec2): { pos: Vec2; 
   let bestPos: Vec2 = { x: Math.round(clamped.x), y: Math.round(clamped.y) };
   let bestDist = Infinity;
 
-  for (const poly of cityDef.landPolygons) {
-    for (let i = 0; i < poly.length; i++) {
-      const a = poly[i];
-      const b = poly[(i + 1) % poly.length];
-      const proj = closestPointOnSegment(clamped, a, b);
-      if (
-        proj.x < cityDef.playBounds.minX + 10 ||
-        proj.x > cityDef.playBounds.maxX - 10 ||
-        proj.y < cityDef.playBounds.minY + 10 ||
-        proj.y > cityDef.playBounds.maxY - 10
-      ) {
-        continue;
+  const withinBounds = (p: Vec2): boolean =>
+    p.x >= cityDef.playBounds.minX + 10 &&
+    p.x <= cityDef.playBounds.maxX - 10 &&
+    p.y >= cityDef.playBounds.minY + 10 &&
+    p.y <= cityDef.playBounds.maxY - 10;
+
+  // Island ocean coastlines (skip outer bounding rectangle on landlocked maps)
+  if (cityDef.terrainMode !== 'landlocked') {
+    for (const poly of cityDef.landPolygons) {
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        const proj = closestPointOnSegment(clamped, a, b);
+        if (!withinBounds(proj)) continue;
+        const d = dist(clamped, proj);
+        if (d < bestDist) {
+          bestDist = d;
+          bestPos = proj;
+        }
       }
-      const d = dist(clamped, proj);
-      if (d < bestDist) {
-        bestDist = d;
-        bestPos = proj;
+    }
+  }
+
+  // Lake shorelines
+  if (cityDef.lakes && cityDef.lakes.length > 0) {
+    for (const lake of cityDef.lakes) {
+      if (lake.length < 3) continue;
+      for (let i = 0; i < lake.length; i++) {
+        const a = lake[i];
+        const b = lake[(i + 1) % lake.length];
+        const proj = closestPointOnSegment(clamped, a, b);
+        if (!withinBounds(proj)) continue;
+        // Skip shoreline edges submerged inside a connecting river mouth
+        if (isPointInRiver(cityDef, proj, -2)) continue;
+        const d = dist(clamped, proj);
+        if (d < bestDist) {
+          bestDist = d;
+          bestPos = proj;
+        }
+      }
+    }
+  }
+
+  // Riverbanks (place dock just on dry land outside river channel half-width)
+  if (cityDef.rivers && cityDef.rivers.length > 0) {
+    for (const rv of cityDef.rivers) {
+      if (rv.points.length < 2) continue;
+      const bankOffset = rv.width * 0.5 + 4;
+      for (let i = 0; i < rv.points.length - 1; i++) {
+        const a = rv.points[i];
+        const b = rv.points[i + 1];
+        const segLen = dist(a, b);
+        if (segLen < 1) continue;
+        const proj = closestPointOnSegment(clamped, a, b);
+        const nx = -(b.y - a.y) / segLen;
+        const ny = (b.x - a.x) / segLen;
+        for (const sign of [1, -1]) {
+          const cand: Vec2 = {
+            x: proj.x + nx * bankOffset * sign,
+            y: proj.y + ny * bankOffset * sign,
+          };
+          if (!withinBounds(cand)) continue;
+          if (isPointInLake(cityDef, cand) || isPointInRiver(cityDef, cand, -1)) continue;
+          const d = dist(clamped, cand);
+          if (d < bestDist) {
+            bestDist = d;
+            bestPos = cand;
+          }
+        }
       }
     }
   }
@@ -497,6 +668,205 @@ function stripBacktrackingReversals(pts: Vec2[]): Vec2[] {
   return out;
 }
 
+interface RiverProjection {
+  river: RiverDef;
+  segIdx: number;
+  t: number;
+  proj: Vec2;
+  centerDist: number;
+  alongDist: number;
+}
+
+function projectOntoRiver(rv: RiverDef, p: Vec2): RiverProjection | null {
+  if (rv.points.length < 2) return null;
+  let best: RiverProjection | null = null;
+  let accum = 0;
+  for (let i = 0; i < rv.points.length - 1; i++) {
+    const a = rv.points[i];
+    const b = rv.points[i + 1];
+    const vx = b.x - a.x;
+    const vy = b.y - a.y;
+    const lenSq = vx * vx + vy * vy;
+    const segLen = Math.sqrt(lenSq);
+    const t = lenSq < 1e-6 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.y - a.y) * vy) / lenSq));
+    const proj: Vec2 = { x: a.x + t * vx, y: a.y + t * vy };
+    const centerDist = dist(p, proj);
+    if (!best || centerDist < best.centerDist) {
+      best = { river: rv, segIdx: i, t, proj, centerDist, alongDist: accum + t * segLen };
+    }
+    accum += segLen;
+  }
+  return best;
+}
+
+function extractRiverSlice(rv: RiverDef, pStart: RiverProjection, pEnd: RiverProjection): Vec2[] {
+  const forward = pStart.alongDist <= pEnd.alongDist;
+  const pts: Vec2[] = [{ ...pStart.proj }];
+  if (forward) {
+    if (pStart.segIdx === pEnd.segIdx) {
+      pts.push({ ...pEnd.proj });
+    } else {
+      for (let i = pStart.segIdx + 1; i <= pEnd.segIdx; i++) {
+        pts.push({ ...rv.points[i] });
+      }
+      pts.push({ ...pEnd.proj });
+    }
+  } else {
+    if (pStart.segIdx === pEnd.segIdx) {
+      pts.push({ ...pEnd.proj });
+    } else {
+      for (let i = pStart.segIdx; i >= pEnd.segIdx + 1; i--) {
+        pts.push({ ...rv.points[i] });
+      }
+      pts.push({ ...pEnd.proj });
+    }
+  }
+  return dedupeClose(pts, 4);
+}
+
+function minDistToLakeEdge(lake: Vec2[], p: Vec2): number {
+  let best = Infinity;
+  for (let i = 0; i < lake.length; i++) {
+    const proj = closestPointOnSegment(p, lake[i], lake[(i + 1) % lake.length]);
+    const d = dist(p, proj);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+function findRiverLakeConnection(rv: RiverDef, lake: Vec2[]): RiverProjection | null {
+  if (rv.points.length < 2 || lake.length < 3) return null;
+  let best: { proj: RiverProjection; inside: boolean; d: number } | null = null;
+  let accum = 0;
+  for (let i = 0; i < rv.points.length - 1; i++) {
+    const a = rv.points[i];
+    const b = rv.points[i + 1];
+    const segLen = dist(a, b);
+    const steps = Math.max(1, Math.ceil(segLen / 40));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const pt: Vec2 = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+      const inside = pointInPolygon(pt, lake);
+      const d = inside ? 0 : minDistToLakeEdge(lake, pt);
+      if (inside) {
+        return { river: rv, segIdx: i, t, proj: pt, centerDist: 0, alongDist: accum + t * segLen };
+      }
+      if (!best || d < best.d) {
+        best = {
+          proj: { river: rv, segIdx: i, t, proj: pt, centerDist: 0, alongDist: accum + t * segLen },
+          inside,
+          d,
+        };
+      }
+    }
+    accum += segLen;
+  }
+  if (best && best.d <= rv.width * 0.6 + 36) return best.proj;
+  return null;
+}
+
+function nearestRiverDock(cityDef: CityDef, p: Vec2): RiverProjection | null {
+  if (!cityDef.rivers || cityDef.rivers.length === 0) return null;
+  let best: RiverProjection | null = null;
+  for (const rv of cityDef.rivers) {
+    const proj = projectOntoRiver(rv, p);
+    if (!proj) continue;
+    const maxDist = rv.width * 0.5 + 72;
+    if (proj.centerDist <= maxDist && (!best || proj.centerDist < best.centerDist)) {
+      best = proj;
+    }
+  }
+  return best;
+}
+
+function nearestLakeIndexForDock(cityDef: CityDef, p: Vec2): number {
+  if (!cityDef.lakes || cityDef.lakes.length === 0) return -1;
+  let bestIdx = -1;
+  let bestDist = Infinity;
+  for (let i = 0; i < cityDef.lakes.length; i++) {
+    const lake = cityDef.lakes[i];
+    if (lake.length < 3) continue;
+    const d = minDistToLakeEdge(lake, p);
+    if (d <= 72 && d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+function buildFerryLeg(cityDef: CityDef, a: Vec2, b: Vec2, via?: Vec2): Vec2[] {
+  if (via) return buildCurvedWaterArc(a, b, via, 0.12, 34);
+
+  const rivers = cityDef.rivers ?? [];
+  const lakes = cityDef.lakes ?? [];
+
+  if (rivers.length > 0) {
+    const rA = nearestRiverDock(cityDef, a);
+    const rB = nearestRiverDock(cityDef, b);
+    const lA = nearestLakeIndexForDock(cityDef, a);
+    const lB = nearestLakeIndexForDock(cityDef, b);
+
+    // Case A: Both docks sit on the same river — sail smoothly along the winding channel
+    if (rA && rB && rA.river.id === rB.river.id) {
+      // If both docks are actually right on the same lake shoreline, prefer an open-lake arc
+      if (lA !== -1 && lA === lB && dist(a, b) > 120) {
+        const midLakeCheck = pointInPolygon({ x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 }, lakes[lA]);
+        if (midLakeCheck) {
+          return buildCurvedWaterArc(a, b, undefined, 0.1, 28);
+        }
+      }
+      const slice = extractRiverSlice(rA.river, rA, rB);
+      const rounded = roundPolylineCorners([a, ...slice, b], 16);
+      return rounded.slice(1, -1);
+    }
+
+    // Case B: Both docks on same lake — gentle curved water arc across the lake
+    if (lA !== -1 && lA === lB) {
+      return buildCurvedWaterArc(a, b, undefined, 0.1, 28);
+    }
+
+    // Case C: River A ↔ Lake B (connected)
+    if (rA && lB !== -1) {
+      const mouth = findRiverLakeConnection(rA.river, lakes[lB]);
+      if (mouth) {
+        const riverPts = extractRiverSlice(rA.river, rA, mouth);
+        const arc = buildCurvedWaterArc(mouth.proj, b, undefined, 0.08, 22);
+        const rounded = roundPolylineCorners([a, ...riverPts, ...arc, b], 16);
+        return rounded.slice(1, -1);
+      }
+    }
+
+    // Case D: Lake A ↔ River B (connected)
+    if (lA !== -1 && rB) {
+      const mouth = findRiverLakeConnection(rB.river, lakes[lA]);
+      if (mouth) {
+        const arc = buildCurvedWaterArc(a, mouth.proj, undefined, 0.08, 22);
+        const riverPts = extractRiverSlice(rB.river, mouth, rB);
+        const rounded = roundPolylineCorners([a, ...arc, ...riverPts, b], 16);
+        return rounded.slice(1, -1);
+      }
+    }
+
+    // Case E: River A ↔ River B via a shared connecting lake
+    if (rA && rB && rA.river.id !== rB.river.id && lakes.length > 0) {
+      for (const lake of lakes) {
+        const mouthA = findRiverLakeConnection(rA.river, lake);
+        const mouthB = findRiverLakeConnection(rB.river, lake);
+        if (mouthA && mouthB) {
+          const ptsA = extractRiverSlice(rA.river, rA, mouthA);
+          const lakeArc = buildCurvedWaterArc(mouthA.proj, mouthB.proj, undefined, 0.08, 24);
+          const ptsB = extractRiverSlice(rB.river, mouthB, rB);
+          const rounded = roundPolylineCorners([a, ...ptsA, ...lakeArc, ...ptsB, b], 16);
+          return rounded.slice(1, -1);
+        }
+      }
+    }
+  }
+
+  return buildCurvedWaterArc(a, b, via, 0.12, 34);
+}
+
 export function buildCorridorPath(
   cityDef: CityDef,
   stops: Vec2[],
@@ -518,7 +888,7 @@ export function buildCorridorPath(
     rawPoints.push({ ...stops[0] });
     for (let i = 0; i < legCount; i++) {
       const b = stops[(i + 1) % stops.length];
-      rawPoints.push(...buildCurvedWaterArc(stops[i], b, segmentWaypoints[i], 0.12, 34));
+      rawPoints.push(...buildFerryLeg(cityDef, stops[i], b, segmentWaypoints[i]));
       rawPoints.push({ ...b });
     }
   } else if (mode === 'cable') {

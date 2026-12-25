@@ -1,7 +1,7 @@
 {
   "name": "idle_transit_game",
   "private": true,
-  "version": "0.13.1",
+  "version": "0.8.0",
   "type": "module",
   "license": "GPL-3.0-or-later",
   "description": "Offline, zero-dark-patterns idle public transit tycoon",
@@ -23,7 +23,9 @@
   "dependencies": {
     "@capacitor/android": "^7.6.11",
     "@capacitor/core": "^7.6.11",
+    "@capacitor/filesystem": "^7.1.9",
     "@capacitor/local-notifications": "^7.0.7",
+    "@capacitor/share": "^7.0.4",
     "lucide-react": "^1.95.0",
     "pixi.js": "^8.8.1",
     "react": "^19.0.0",

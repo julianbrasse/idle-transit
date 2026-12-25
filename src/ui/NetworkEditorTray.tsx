@@ -1,4 +1,4 @@
-import { MODE_META, MODE_ORDER } from '../sim/catalog';
+import { MODE_DEPOT_META, MODE_META, MODE_ORDER } from '../sim/catalog';
 import { formatMoney } from '../sim/engine';
 import type {
   CityState,
@@ -39,6 +39,11 @@ interface NetworkEditorTrayProps {
   onOpenLineDetails: (lineId: string) => void;
   onApply: () => void;
   onClose: () => void;
+  depotBuildActive?: boolean;
+  depotBuildMode?: TransitMode;
+  depotBuildCost?: number;
+  onToggleDepotBuild?: () => void;
+  onSelectDepotBuildMode?: (mode: TransitMode) => void;
 }
 
 export function NetworkEditorTray({
@@ -60,6 +65,11 @@ export function NetworkEditorTray({
   onOpenLineDetails,
   onApply,
   onClose,
+  depotBuildActive = false,
+  depotBuildMode = 'bus',
+  depotBuildCost = 1100,
+  onToggleDepotBuild,
+  onSelectDepotBuildMode,
 }: NetworkEditorTrayProps) {
   const isNew = draft.targetLineId === 'new';
   const unlockedTech = MODE_ORDER.filter((m) =>
@@ -77,27 +87,38 @@ export function NetworkEditorTray({
 
   return (
     <div className="editor-tray" id="network-editor-tray" aria-label="Plan and Build Editor">
-      {/* Row 1: Target selector pills (+ New Line or existing line) */}
+      {/* Row 1: Target selector pills (+ New Line, Depot, or existing line) */}
       <div className="editor-head-row">
         <div className="editor-target-pills">
           <button
             id="editor-target-new"
             type="button"
-            className={`editor-target-pill ${isNew ? 'active' : ''}`}
+            className={`editor-target-pill ${isNew && !depotBuildActive ? 'active' : ''}`}
             onClick={() => onSelectTargetLine('new')}
           >
             <IconPlus size={12} strokeWidth={2.8} />
             <span>New</span>
           </button>
+          {onToggleDepotBuild && (
+            <button
+              id="editor-target-depot"
+              type="button"
+              className={`editor-target-pill ${depotBuildActive ? 'active' : ''}`}
+              onClick={onToggleDepotBuild}
+            >
+              <IconPlus size={12} strokeWidth={2.6} />
+              <span>Depot</span>
+            </button>
+          )}
           {city.lines.map((line) => (
             <button
               key={line.id}
               id={`editor-target-${line.id}`}
               type="button"
-              className={`editor-target-pill ${draft.targetLineId === line.id ? 'active' : ''}`}
+              className={`editor-target-pill ${!depotBuildActive && draft.targetLineId === line.id ? 'active' : ''}`}
               onClick={() => onSelectTargetLine(line.id)}
               style={
-                draft.targetLineId === line.id
+                !depotBuildActive && draft.targetLineId === line.id
                   ? { borderColor: line.color, boxShadow: `0 0 0 1px ${line.color}66` }
                   : undefined
               }
@@ -112,14 +133,14 @@ export function NetworkEditorTray({
         </div>
 
         <div className="editor-head-actions">
-          {!isNew && (
+          {!isNew && !depotBuildActive && (
             <Button
               id="editor-details-btn"
               variant="surface"
               size="sm"
               icon={<IconSliders size={14} />}
               onClick={() => onOpenLineDetails(draft.targetLineId)}
-              title="Open line upgrades, fleet & fares"
+              title="Open line fleet & schedule"
               aria-label="Open line details"
             >
               Details
@@ -137,30 +158,54 @@ export function NetworkEditorTray({
         </div>
       </div>
 
-      {/* Row 1b: Direct-manipulation hint + Road Snap toggle */}
-      <div className="editor-tool-row" role="toolbar" aria-label="Editor snapping">
-        <span style={{ fontSize: 11, color: 'var(--text-secondary)', flex: 1, minWidth: 0 }}>
-          Tap land: add · Drag stop: move · Tap stop: toggle · Drag dot: bend
-        </span>
-
-        <button
-          id="editor-snap-toggle"
-          type="button"
-          className={`editor-snap-btn ${snapToRoad ? 'active' : ''}`}
-          onClick={onToggleSnapToRoad}
-          aria-pressed={snapToRoad}
-          title={snapToRoad ? 'Road Snap ON: stations align to road centerline' : 'Free Placement: place anywhere on solid land'}
-        >
-          <IconMagnet size={13} />
-          <span>Snap: {snapToRoad ? 'Road' : 'Free'}</span>
-        </button>
-      </div>
-
-      {/* Row 2: Mode chips (for new lines) + Free 10-char code + 12-color swatch picker */}
-      <div className="editor-config-row">
-        {isNew && (
+      {depotBuildActive ? (
+        <div className="editor-config-row" id="editor-depot-panel">
           <div className="editor-mode-chips">
             {unlockedTech.map((m) => (
+              <button
+                key={m}
+                id={`editor-depot-mode-${m}`}
+                type="button"
+                className={`editor-mode-chip ${depotBuildMode === m ? 'active' : ''}`}
+                onClick={() => onSelectDepotBuildMode?.(m)}
+              >
+                <ModeIcon mode={m} size={13} />
+                <span>{MODE_DEPOT_META[m].shortName}</span>
+              </button>
+            ))}
+          </div>
+          <div className="editor-status-line" style={{ marginTop: 4 }}>
+            {depotBuildMode === 'ferry'
+              ? `Tap coast, lake, or river bank to place ${MODE_DEPOT_META[depotBuildMode].name} (${formatMoney(depotBuildCost)})`
+              : `Tap land beside a road to place ${MODE_DEPOT_META[depotBuildMode].name} (${formatMoney(depotBuildCost)}) · Unlocks scheduling & bays`}
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Row 1b: Direct-manipulation hint + Road Snap toggle */}
+          <div className="editor-tool-row" role="toolbar" aria-label="Editor snapping">
+            <span style={{ fontSize: 11, color: 'var(--text-secondary)', flex: 1, minWidth: 0 }}>
+              Tap land: add · Drag stop: move · Tap stop: toggle · Drag dot: bend
+            </span>
+
+            <button
+              id="editor-snap-toggle"
+              type="button"
+              className={`editor-snap-btn ${snapToRoad ? 'active' : ''}`}
+              onClick={onToggleSnapToRoad}
+              aria-pressed={snapToRoad}
+              title={snapToRoad ? 'Road Snap ON: stations align to road centerline' : 'Free Placement: place anywhere on solid land'}
+            >
+              <IconMagnet size={13} />
+              <span>Snap: {snapToRoad ? 'Road' : 'Free'}</span>
+            </button>
+          </div>
+
+          {/* Row 2: Mode chips (for new lines) + Free 10-char code + 12-color swatch picker */}
+          <div className="editor-config-row">
+            {isNew && (
+              <div className="editor-mode-chips">
+                {unlockedTech.map((m) => (
               <button
                 key={m}
                 id={`editor-mode-${m}`}
@@ -322,6 +367,8 @@ export function NetworkEditorTray({
       <div className="editor-hint" style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4, textAlign: 'center' }}>
         Tap stop to add/remove · Drag hub or Shift+Drag stop→stop to connect · Drag handle to bend
       </div>
+        </>
+      )}
     </div>
   );
 }

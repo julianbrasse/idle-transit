@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { CITY_LIST } from '../sim/cities';
 import {
   createBlankIslandTemplate,
   createBlankLandlockedTemplate,
@@ -148,6 +149,17 @@ export function MapStudioApp() {
     setPendingPts([]);
     resetView(next);
     setStatusMsg(`Loaded ${next.name} preset.`);
+  };
+
+  const cloneBuiltInCity = (src: CityDef) => {
+    const cloned: CityDef = JSON.parse(JSON.stringify(src)) as CityDef;
+    cloned.id = `custom-${src.id}-remix`;
+    cloned.name = `${src.name} (Remix)`;
+    cloned.isCustom = true;
+    setMapDef(cloned);
+    setPendingPts([]);
+    resetView(cloned);
+    setStatusMsg(`Cloned ${src.name} as editable template.`);
   };
 
   const commitPending = () => {
@@ -728,6 +740,23 @@ export function MapStudioApp() {
           {statusMsg && (
             <div style={{ fontSize: 11.5, color: 'var(--signal-cyan)' }}>{statusMsg}</div>
           )}
+
+          <Card className="panel-block" id="studio-builtin-templates">
+            <div className="section-label">Built-in City Templates ({CITY_LIST.length})</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {CITY_LIST.map((cityTmpl) => (
+                <Button
+                  key={cityTmpl.id}
+                  id={`studio-tmpl-${cityTmpl.id}`}
+                  variant={mapDef.id === `custom-${cityTmpl.id}-remix` ? 'primary' : 'surface'}
+                  size="sm"
+                  onClick={() => cloneBuiltInCity(cityTmpl)}
+                >
+                  {cityTmpl.name}
+                </Button>
+              ))}
+            </div>
+          </Card>
 
           <Card className="panel-block">
             <div className="section-label">Map Identity &amp; Terrain</div>

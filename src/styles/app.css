@@ -2718,7 +2718,7 @@ button:disabled {
 /* Compact clickable City Pulse bar (Pop, Tourism, Traffic, Fares) */
 .city-pulse-bar {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
   width: 100%;
   padding: 6px 8px;
@@ -2832,8 +2832,8 @@ button:disabled {
 
 .editor-mode-chips {
   display: flex;
-  gap: 4px;
-  overflow-x: auto;
+  flex-wrap: wrap;
+  gap: 5px;
   padding-bottom: 1px;
 }
 

@@ -29,8 +29,9 @@ import {
 } from './placement';
 import type { EmblemId, GameState, TransitMode, Vec2 } from './types';
 
-export const SAVE_STORAGE_KEY = 'idle-transit.save.v13';
+export const SAVE_STORAGE_KEY = 'idle-transit.save.v14';
 const LEGACY_STORAGE_KEYS = [
+  'idle-transit.save.v13',
   'idle-transit.save.v12',
   'idle-transit.save.v11',
   'idle-transit.save.v10',
@@ -142,11 +143,52 @@ export function serializeGameState(state: GameState): string {
   return JSON.stringify(state);
 }
 
+/**
+ * Produces a lean, portable backup envelope that omits deterministically recomputable
+ * geometry (polylines, offsets, edgeKeys) and transient UI/tick data (~70-80% smaller).
+ */
+export function serializeLeanBackup(state: GameState): string {
+  const clone = JSON.parse(JSON.stringify(state)) as GameState;
+  for (const city of Object.values(clone.cities)) {
+    city.drones = [];
+    city.incomeLedger = (city.incomeLedger ?? []).slice(-12);
+    if (city.analytics) {
+      city.analytics.netCashHistory = (city.analytics.netCashHistory ?? []).slice(-16);
+    }
+    city.gazette = (city.gazette ?? []).slice(0, 12);
+    for (const line of city.lines) {
+      line.polyline = [];
+      line.segmentLengths = [];
+      line.totalLength = 0;
+      line.offsetPolyline = [];
+      line.offsetSegmentLengths = [];
+      line.offsetTotalLength = 0;
+      line.edgeKeys = [];
+      line.recentEarnings = [];
+    }
+  }
+  return JSON.stringify({
+    format: 'idle-transit-backup',
+    backupVersion: 2,
+    appVersion: '0.8.0',
+    exportedAtUtcMs: Date.now(),
+    state: clone,
+  });
+}
+
 export function parseGameState(raw: string): GameState | null {
   try {
-    const parsed = JSON.parse(raw) as Record<string, unknown> & Partial<GameState>;
+    const outer = JSON.parse(raw) as Record<string, unknown>;
+    const parsed = (
+      outer &&
+      outer.format === 'idle-transit-backup' &&
+      outer.state &&
+      typeof outer.state === 'object'
+        ? outer.state
+        : outer
+    ) as Record<string, unknown> & Partial<GameState>;
     const ver = Number(parsed?.schemaVersion);
-    if (!parsed || ver < 1 || ver > 13 || !Number.isFinite(ver)) {
+    if (!parsed || ver < 1 || ver > 14 || !Number.isFinite(ver)) {
       return null;
     }
     if (!parsed.cities || !parsed.cities['vespera-bay'] || !parsed.cities['aurelia-crossing']) {
@@ -261,7 +303,7 @@ export function parseGameState(raw: string): GameState | null {
         parsed.cities[def.id] = fresh;
         recomputeCityTelemetry(fresh, parsed.company ?? null);
       }
-      parsed.schemaVersion = 13;
+      parsed.schemaVersion = 14;
       ensureDailyContracts(parsed as GameState, nowMs);
       return parsed as GameState;
     }
@@ -428,7 +470,8 @@ export function parseGameState(raw: string): GameState | null {
         c.depots = [
           {
             id: `${def.id}-depot-starter`,
-            name: 'Central Depot',
+            name: 'Bus Depot',
+            mode: 'bus',
             pos: { x: Math.round(pos.x), y: Math.round(pos.y) },
             roadSnapPos: undefined,
             level: Math.max(1, Math.min(MAX_DEPOT_LEVEL, Math.round(legacyDepotLevel || 1))),
@@ -438,11 +481,13 @@ export function parseGameState(raw: string): GameState | null {
         ];
       } else {
         for (const dp of c.depots) {
+          if (!dp.mode) dp.mode = 'bus';
           if (findLandPolygonIndex(def, dp.pos) === -1 || isPointOnRoad(def, dp.pos, 24)) {
             const others = c.depots.filter((o) => o.id !== dp.id);
             const rescued = findOffRoadDepotSpot(def, dp.pos, c.stations, others, dp.districtId);
             dp.pos = { x: Math.round(rescued.x), y: Math.round(rescued.y) };
             dp.roadSnapPos = undefined;
+            dp.drivewayPos = undefined;
           }
         }
       }
@@ -456,6 +501,9 @@ export function parseGameState(raw: string): GameState | null {
           l.scheduleMatrix = createDefaultScheduleMatrix();
         }
         if (!l.schedulePreset) l.schedulePreset = 'balanced';
+        if (typeof l.trackCondition !== 'number') l.trackCondition = 100;
+        if (typeof l.autoRecallPct !== 'number') l.autoRecallPct = 25;
+        if (typeof l.nightFareSurchargePct !== 'number') l.nightFareSurchargePct = 0;
         if (!Array.isArray(l.recentEarnings)) l.recentEarnings = [];
         if (typeof l.cashPerMin !== 'number') l.cashPerMin = 0;
         if (typeof l.isLoop !== 'boolean') l.isLoop = false;
@@ -502,12 +550,22 @@ export function parseGameState(raw: string): GameState | null {
       for (const v of c.vehicles) {
         v.mode = mapLegacyMode(v.mode);
         v.variantId = mapLegacyVariant(v.variantId, v.mode);
+        if (!v.serviceState) {
+          v.serviceState = v.brokenDown ? 'broken' : 'active';
+        }
       }
       computeParallelLineOffsets(c.lines);
       recomputeCityTelemetry(c, parsed.company ?? null);
     }
 
-    parsed.schemaVersion = 13;
+    if (parsed.company) {
+      if (!parsed.company.autoBackupCadence) parsed.company.autoBackupCadence = 'off';
+      if (parsed.company.masterplanRanks && typeof parsed.company.masterplanRanks['unit-capacity'] !== 'number') {
+        parsed.company.masterplanRanks['unit-capacity'] = 0;
+      }
+    }
+
+    parsed.schemaVersion = 14;
     ensureDailyContracts(parsed as GameState, nowMs);
     return parsed as GameState;
   } catch {

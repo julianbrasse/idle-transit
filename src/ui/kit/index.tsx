@@ -132,6 +132,20 @@ export function Badge({ tone = 'cyan', className = '', children }: BadgeProps) {
   return <span className={`it-badge it-badge--${tone} mono ${className}`.trim()}>{children}</span>;
 }
 
+interface LayoutBoxProps {
+  gap?: 1 | 2 | 3 | 4 | 5 | 6;
+  className?: string;
+  children: ReactNode;
+}
+
+export function Stack({ gap = 2, className = '', children }: LayoutBoxProps) {
+  return <div className={`it-stack it-gap-${gap} ${className}`.trim()}>{children}</div>;
+}
+
+export function Cluster({ gap = 2, className = '', children }: LayoutBoxProps) {
+  return <div className={`it-cluster it-gap-${gap} ${className}`.trim()}>{children}</div>;
+}
+
 interface SegmentedTabsProps<T extends string> {
   options: Array<{ id: T; label: string; icon?: ReactNode; badge?: string | number }>;
   value: T;

@@ -191,5 +191,15 @@ When placing a station, the bottom Command Console gracefully compresses into a 
 - **Unified `CityMapPreview` Component:** Single data-driven SVG preview (`src/ui/CityMapPreview.tsx`) rendering real `CityDef` island coastlines, parks, roads, bridges, landmarks, and Gateway across `FoundingScreen`, `CitiesModal`, and live `MiniMap`.
 - **Softer Map Atmosphere:** Reduced building shadow offsets/alpha, converted `elevationContours` to soft fill-only shelves without harsh `2px` strokes, and softened locked district veils (no heavy rectangular amber borders).
 
+---
+
+## 15. v0.8.0 UI/UX Methodology, Layout Primitives & Streamlined Line Cards
+
+- **Spacing & Typography Token Scale (`src/styles/tokens.css`):** Standardized spacing onto `--sp-1` (`4px`) through `--sp-6` (`24px`) and semantic type scale `--text-xs` (`11px`) through `--text-xl` (`18px`).
+- **Layout Primitives (`src/ui/kit/index.tsx` & `src/styles/kit.css`):** Added `<Stack>` (vertical rhythm) and `<Cluster>` (horizontal wrapping rhythm) with gap utilities (`.it-gap-*`) to eliminate ad-hoc inline spacing.
+- **Streamlined 2-Row Collapsed Cards & 3-Tab Detail Pattern:** Collapsed Line cards render strictly **2 crisp rows + slim load bar** (eliminating mobile 4-line wrapping). Expanded `LineDetailsPanel` separates concerns into **3 clean tabs (`Fleet | Schedule | Route`)**, while permanent upgrades live exclusively in **Research**.
+- **Consistent Action Placement:** Primary build/place/relocate actions (Stations, Lines, and per-mode Depots) live together inside the unified **Build** editor (`NetworkEditorTray`).
+
+
 
 

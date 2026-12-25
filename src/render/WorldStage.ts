@@ -2,8 +2,18 @@ import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Text, TextStyle } from 'pixi.js';
 import { MIN_STATION_SPACING, getVariantById } from '../sim/catalog';
 import { getCityDef } from '../sim/cities';
-import { getCityDepotCapacity, getLineEffectiveCapacity } from '../sim/engine';
-import { buildCorridorPath, canPlaceDepotAt, closestPointOnSegment, dist, isPointInRiver, pointInPolygon } from '../sim/placement';
+import { getLineEffectiveCapacity, getModeDepotCapacity } from '../sim/engine';
+import {
+  buildCorridorPath,
+  canPlaceDepotAt,
+  closestPointOnSegment,
+  dist,
+  findDistrictAt,
+  isDistrictUnlockable,
+  isPointInRiver,
+  pointInPolygon,
+  snapDepotBesideRoad,
+} from '../sim/placement';
 import { AmbientAgentSystem, PERSON_DOT_RADIUS, type BuildingLot } from './ambientAgents';
 import { drawDepotAsset, drawGatewayAsset, drawLandmarkAsset, drawVehicleAsset } from './mapAssets';
 import type {
@@ -16,6 +26,7 @@ import type {
   StationState,
   ThemeMode,
   TransitLineState,
+  TransitMode,
   Vec2,
   VehicleState,
 } from '../sim/types';
@@ -645,6 +656,7 @@ export class WorldStage {
 
   private heatmapEnabled = false;
   private depotPlaceMode = false;
+  private depotBuildMode: TransitMode = 'bus';
   private depotHoverPos: Vec2 | null = null;
   private selectedDepotId: string | null = null;
   private networkDraft: NetworkDraft | null = null;
@@ -766,8 +778,9 @@ export class WorldStage {
     }
   }
 
-  public setDepotPlaceMode(active: boolean): void {
+  public setDepotPlaceMode(active: boolean, mode?: TransitMode): void {
     this.depotPlaceMode = active;
+    if (mode) this.depotBuildMode = mode;
     if (!active) this.depotHoverPos = null;
   }
 
@@ -1493,18 +1506,18 @@ export class WorldStage {
       if (pts.length < 2) return pts;
       const out = pts.map((p) => ({ ...p }));
       const nearEdge = (p: Vec2) =>
-        p.x <= 85 || p.x >= def.worldWidth - 85 || p.y <= 85 || p.y >= def.worldHeight - 85;
+        p.x <= 140 || p.x >= def.worldWidth - 140 || p.y <= 140 || p.y >= def.worldHeight - 140;
       if (nearEdge(out[0])) {
         const a = out[0];
         const b = out[1];
         const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
-        out.unshift({ x: a.x + ((a.x - b.x) / d) * 3000, y: a.y + ((a.y - b.y) / d) * 3000 });
+        out.unshift({ x: a.x + ((a.x - b.x) / d) * 3200, y: a.y + ((a.y - b.y) / d) * 3200 });
       }
       const last = out[out.length - 1];
       if (nearEdge(last)) {
         const prev = out[out.length - 2];
         const d = Math.max(1, Math.hypot(last.x - prev.x, last.y - prev.y));
-        out.push({ x: last.x + ((last.x - prev.x) / d) * 3000, y: last.y + ((last.y - prev.y) / d) * 3000 });
+        out.push({ x: last.x + ((last.x - prev.x) / d) * 3200, y: last.y + ((last.y - prev.y) / d) * 3200 });
       }
       return out;
     };
@@ -1536,13 +1549,14 @@ export class WorldStage {
     drawRoads('arterial', 18.5, pal.roadArt, 1);
     drawRoads('highway', 22.5, pal.bridgeDeck, 1);
 
-    // Arterial dashed lane centerline
+    // Arterial & Highway dashed lane centerline (extended cleanly past map edges)
     g.beginPath();
     for (const road of def.roads) {
       if (road.tier !== 'arterial' && road.tier !== 'highway') continue;
-      for (let i = 0; i < road.points.length - 1; i++) {
-        const a = road.points[i];
-        const b = road.points[i + 1];
+      const pts = extendIfEdge(road.points);
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
         const len = dist(a, b);
         const steps = Math.max(2, Math.floor(len / (road.tier === 'highway' ? 32 : 28)));
         for (let s = 0; s < steps; s += 2) {
@@ -1555,13 +1569,14 @@ export class WorldStage {
     }
     g.stroke({ width: 1.8, color: pal.roadDash, alpha: 0.56 });
 
-    // Highway outer edge markings
+    // Highway outer edge markings (extended cleanly past map edges)
     g.beginPath();
     for (const road of def.roads) {
       if (road.tier !== 'highway') continue;
-      for (let i = 0; i < road.points.length - 1; i++) {
-        const a = road.points[i];
-        const b = road.points[i + 1];
+      const pts = extendIfEdge(road.points);
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
         const len = Math.max(1, dist(a, b));
         const nx = (-(b.y - a.y) / len) * 9.5;
         const ny = ((b.x - a.x) / len) * 9.5;
@@ -2063,9 +2078,10 @@ export class WorldStage {
       }
       activeBadgeIds.add(d.id);
 
-      // Subtle shaded veil marking locked expansion territory (no harsh rectangular border stroke)
+      // Subtle shaded veil + crisp dashed perimeter border marking locked expansion territory
       const poly = d.polygon;
       if (poly.length >= 3) {
+        const unlockable = isDistrictUnlockable(def, city, d.id).ok;
         g.beginPath();
         g.moveTo(poly[0].x, poly[0].y);
         for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x, poly[i].y);
@@ -2073,6 +2089,26 @@ export class WorldStage {
         g.fill({
           color: this.theme === 'dark' ? 0x050a12 : 0x334155,
           alpha: this.theme === 'dark' ? 0.28 : 0.11,
+        });
+        g.beginPath();
+        for (let i = 0; i < poly.length; i++) {
+          const a = poly[i];
+          const b = poly[(i + 1) % poly.length];
+          const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+          const dashLen = 28;
+          const gapLen = 18;
+          const step = dashLen + gapLen;
+          for (let s = 0; s < segLen; s += step) {
+            const t0 = s / Math.max(1, segLen);
+            const t1 = Math.min(1, (s + dashLen) / Math.max(1, segLen));
+            g.moveTo(a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0);
+            g.lineTo(a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1);
+          }
+        }
+        g.stroke({
+          width: unlockable ? 3.5 : 2.5,
+          color: unlockable ? 0xfbbf24 : 0x64748b,
+          alpha: unlockable ? 0.85 : 0.55,
         });
       }
 
@@ -2576,10 +2612,26 @@ export class WorldStage {
     }
 
     if (this.depotPlaceMode && this.depotHoverPos) {
-      const p = this.depotHoverPos;
       const def = getCityDef(city.cityId);
-      const valid = canPlaceDepotAt(def, city, p).ok;
-      drawDepotAsset(g, p, 1, this.theme, 0.3, valid);
+      const mode = this.depotBuildMode;
+      const snapped = snapDepotBesideRoad(def, this.depotHoverPos, mode, 120);
+      const p = snapped.snapped ? snapped.pos : this.depotHoverPos;
+      const distDef = findDistrictAt(def, p);
+      const unlocked = Boolean(distDef && city.unlockedDistrictIds.includes(distDef.id));
+      const valid =
+        mode === 'ferry'
+          ? unlocked &&
+            snapped.snapped &&
+            !city.stations.some((s) => dist(s.pos, p) < 88) &&
+            !(city.depots ?? []).some((d) => dist(d.pos, p) < 95)
+          : canPlaceDepotAt(def, city, p).ok;
+
+      if (snapped.drivewayPos) {
+        g.beginPath();
+        g.moveTo(p.x, p.y).lineTo(snapped.drivewayPos.x, snapped.drivewayPos.y);
+        g.stroke({ width: 10, color: this.theme === 'dark' ? 0x1e293b : 0x94a3b8, alpha: 0.72, cap: 'round' });
+      }
+      drawDepotAsset(g, p, 1, this.theme, 0.3, valid, mode);
       g.beginPath();
       g.circle(p.x, p.y, 44);
       g.stroke({ width: 2.5, color: valid ? 0x22d3ee : 0xef4444, alpha: 0.9 });
@@ -2601,10 +2653,18 @@ export class WorldStage {
     g.clear();
     const depots = city.depots ?? [];
     if (depots.length === 0) return;
-    const bays = Math.max(1, getCityDepotCapacity(city, company));
-    const ratio = city.vehicles.length / bays;
+    const drivewayCol = this.theme === 'dark' ? 0x1e2d3f : 0x94a3b8;
     for (const dp of depots) {
-      drawDepotAsset(g, dp.pos, dp.level, this.theme, ratio, this.selectedDepotId === dp.id);
+      const mode = dp.mode ?? 'bus';
+      if (dp.drivewayPos && mode !== 'ferry') {
+        g.beginPath();
+        g.moveTo(dp.pos.x, dp.pos.y).lineTo(dp.drivewayPos.x, dp.drivewayPos.y);
+        g.stroke({ width: 11, color: drivewayCol, alpha: 0.95, cap: 'round' });
+      }
+      const modeBays = Math.max(1, getModeDepotCapacity(city, company, mode));
+      const modeVehs = city.vehicles.filter((v) => v.mode === mode).length;
+      const ratio = modeVehs / modeBays;
+      drawDepotAsset(g, dp.pos, dp.level, this.theme, ratio, this.selectedDepotId === dp.id, mode);
     }
   }
 
@@ -2866,7 +2926,10 @@ export class WorldStage {
   private renderVehicles(city: CityState): void {
     const g = this.vehiclesLayer;
     g.clear();
-    for (const v of city.vehicles) this.drawVehicle(g, city, v);
+    for (const v of city.vehicles) {
+      if (v.serviceState === 'parked' || v.serviceState === 'servicing') continue;
+      this.drawVehicle(g, city, v);
+    }
   }
 
   private drawVehicle(g: Graphics, city: CityState, v: VehicleState): void {
@@ -2886,6 +2949,13 @@ export class WorldStage {
       bodyColor: this.palette.vehicleBody,
       plateColor: this.palette.stationPlate,
     });
+    if (!v.brokenDown && (v.reliability ?? 100) < 35) {
+      const pulse = 0.55 + Math.sin(this.animTime * 8) * 0.45;
+      g.beginPath();
+      g.circle(v.pos.x + 12, v.pos.y - 12, 4.2);
+      g.fill({ color: 0xf59e0b, alpha: pulse });
+      g.stroke({ width: 1.2, color: 0x0f172a, alpha: 0.9 });
+    }
   }
 
   private renderGatewayTraffic(def: CityDef): void {
@@ -2895,10 +2965,15 @@ export class WorldStage {
     const baseEc = gw.edgeCorridor;
     if (!baseEc || baseEc.length < 2) return;
     const vp = this.getViewportWorldRect();
-    const vpMargin = 450;
-    const extendFar = (pts: Vec2[]): Vec2[] => {
+    const vpMargin = 500;
+    const needDist = Math.max(1600, Math.hypot(vp.w, vp.h) + vpMargin * 2);
+
+    const easeOut = (t: number) => 1 - (1 - t) * (1 - t);
+    const easeIn = (t: number) => t * t;
+    const lerp = (a: number, b: number, t: number) => a + (b - a) * Math.max(0, Math.min(1, t));
+
+    const extendFar = (pts: Vec2[], bothSides: boolean): Vec2[] => {
       const out = pts.map((p) => ({ ...p }));
-      const needDist = Math.hypot(vp.w, vp.h) + vpMargin * 2;
       const last = out[out.length - 1];
       const prev = out[out.length - 2];
       const d = Math.max(1, Math.hypot(last.x - prev.x, last.y - prev.y));
@@ -2906,7 +2981,7 @@ export class WorldStage {
         x: last.x + ((last.x - prev.x) / d) * needDist,
         y: last.y + ((last.y - prev.y) / d) * needDist,
       });
-      if (gw.kind === 'airport') {
+      if (bothSides) {
         const p0 = out[0];
         const p1 = out[1];
         const d0 = Math.max(1, Math.hypot(p0.x - p1.x, p0.y - p1.y));
@@ -2917,14 +2992,13 @@ export class WorldStage {
       }
       return out;
     };
-    const ec = extendFar(baseEc);
 
-    const sampleEc = (tRaw: number): { pos: Vec2; angle: number } => {
+    const samplePoly = (pts: Vec2[], tRaw: number): { pos: Vec2; angle: number } => {
       const t = Math.max(0, Math.min(1, tRaw));
       let total = 0;
       const lens: number[] = [];
-      for (let i = 0; i < ec.length - 1; i++) {
-        const l = Math.hypot(ec[i + 1].x - ec[i].x, ec[i + 1].y - ec[i].y);
+      for (let i = 0; i < pts.length - 1; i++) {
+        const l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
         lens.push(l);
         total += l;
       }
@@ -2932,8 +3006,8 @@ export class WorldStage {
       for (let i = 0; i < lens.length; i++) {
         if (target <= lens[i] || i === lens.length - 1) {
           const frac = lens[i] > 0.001 ? target / lens[i] : 0;
-          const a = ec[i];
-          const b = ec[i + 1];
+          const a = pts[i];
+          const b = pts[i + 1];
           return {
             pos: { x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac },
             angle: Math.atan2(b.y - a.y, b.x - a.x),
@@ -2941,112 +3015,297 @@ export class WorldStage {
         }
         target -= lens[i];
       }
-      return { pos: ec[0], angle: 0 };
+      return { pos: pts[0], angle: 0 };
     };
 
-    const tCycle = (this.animTime * 0.085) % 1;
-    // Ping-pong smoothly for rail/ship, fly-through for airport, staggered flow for highway
-    const pingPong = tCycle < 0.5 ? tCycle * 2 : (1 - tCycle) * 2;
+    if (gw.kind === 'airport') {
+      // Multi-phase 24s cycle: Approach -> Touchdown/Brake -> Taxi/Gate Dwell -> Takeoff Roll -> Climb-Out
+      const cycle = (this.animTime / 24) % 1;
+      const gx = gw.pos.x;
+      const gy = gw.pos.y;
+      let px = gx;
+      let py = gy - 48;
+      let ang = 0;
+      let altScale = 1;
+      let showBeacon = false;
+
+      const farLeft = gx - needDist;
+      const farRight = gx + needDist;
+      if (cycle < 0.24) {
+        // Final approach from west descending toward north runway threshold
+        const u = cycle / 0.24;
+        px = lerp(farLeft, gx - 160, u);
+        py = gy - 48;
+        ang = 0;
+        altScale = lerp(1.85, 1.0, u);
+      } else if (cycle < 0.38) {
+        // Touchdown & smooth ease-out deceleration along north runway
+        const u = easeOut((cycle - 0.24) / 0.14);
+        px = lerp(gx - 160, gx + 100, u);
+        py = gy - 48;
+        ang = 0;
+        altScale = 1.0;
+      } else if (cycle < 0.44) {
+        // Taxi turn into terminal gate apron
+        const u = (cycle - 0.38) / 0.06;
+        px = lerp(gx + 100, gx + 20, u);
+        py = lerp(gy - 48, gy - 30, u);
+        ang = lerp(0, Math.PI * 0.5, u);
+        altScale = 0.96;
+        showBeacon = true;
+      } else if (cycle < 0.58) {
+        // Gate dwell at terminal
+        px = gx + 20;
+        py = gy - 30;
+        ang = Math.PI * 0.5;
+        altScale = 0.96;
+        showBeacon = Math.sin(this.animTime * 6) > 0;
+      } else if (cycle < 0.64) {
+        // Taxi out to south departure runway threshold
+        const u = (cycle - 0.58) / 0.06;
+        px = lerp(gx + 20, gx - 140, u);
+        py = lerp(gy - 30, gy + 52, u);
+        ang = lerp(Math.PI * 0.5, 0, u);
+        altScale = 0.98;
+        showBeacon = true;
+      } else if (cycle < 0.74) {
+        // Ease-in acceleration takeoff roll along south runway
+        const u = easeIn((cycle - 0.64) / 0.1);
+        px = lerp(gx - 140, gx + 150, u);
+        py = gy + 52;
+        ang = 0;
+        altScale = lerp(1.0, 1.06, Math.max(0, (u - 0.65) / 0.35));
+      } else {
+        // Lift-off & climb-out past east map edge
+        const u = (cycle - 0.74) / 0.26;
+        px = lerp(gx + 150, farRight, u);
+        py = gy + 52;
+        ang = 0;
+        altScale = lerp(1.06, 1.9, u);
+      }
+
+      const c = Math.cos(ang);
+      const s = Math.sin(ang);
+      const xf = (lx: number, ly: number, sc = altScale): [number, number] => [
+        px + (lx * c - ly * s) * sc,
+        py + (lx * s + ly * c) * sc,
+      ];
+      const shOff = 5 + (altScale - 0.96) * 38;
+      // Converging ground shadow
+      g.beginPath();
+      g.poly([
+        px + shOff + (-18 * c) * altScale, py + shOff + (-18 * s) * altScale,
+        px + shOff + (22 * c) * altScale, py + shOff + (22 * s) * altScale,
+        px + shOff + (-4 * c - 24 * s) * altScale, py + shOff + (-4 * s + 24 * c) * altScale,
+        px + shOff + (-10 * c) * altScale, py + shOff + (-10 * s) * altScale,
+        px + shOff + (-4 * c + 24 * s) * altScale, py + shOff + (-4 * s - 24 * c) * altScale,
+      ], true);
+      g.fill({ color: 0x020617, alpha: Math.max(0.14, 0.3 - (altScale - 1) * 0.14) });
+
+      // Sleek twin-engine commercial jetliner (pure polygons, zero arc())
+      // Swept main wings with winglets
+      g.beginPath();
+      g.poly([
+        ...xf(5, 0),
+        ...xf(-9, -24),
+        ...xf(-13, -24),
+        ...xf(-11, -20),
+        ...xf(-4, -3),
+        ...xf(-4, 3),
+        ...xf(-11, 20),
+        ...xf(-13, 24),
+        ...xf(-9, 24),
+      ], true);
+      g.fill({ color: 0xe2e8f0, alpha: 0.98 });
+      g.stroke({ width: 1.1, color: 0x475569, alpha: 0.6 });
+      // Under-wing twin engine pods
+      g.beginPath();
+      g.poly([...xf(1, -10), ...xf(-5, -10), ...xf(-5, -7), ...xf(1, -7)], true);
+      g.poly([...xf(1, 7), ...xf(-5, 7), ...xf(-5, 10), ...xf(1, 10)], true);
+      g.fill(0x334155);
+      // Horizontal tail stabilizers
+      g.beginPath();
+      g.poly([
+        ...xf(-13, 0),
+        ...xf(-20, -9.5),
+        ...xf(-22.5, -9.5),
+        ...xf(-18.5, 0),
+        ...xf(-22.5, 9.5),
+        ...xf(-20, 9.5),
+      ], true);
+      g.fill(0xe2e8f0);
+      // Tapered fuselage body
+      g.beginPath();
+      g.poly([
+        ...xf(22, 0),
+        ...xf(17, -2.8),
+        ...xf(8, -3.5),
+        ...xf(-14, -3.0),
+        ...xf(-22, 0),
+        ...xf(-14, 3.0),
+        ...xf(8, 3.5),
+        ...xf(17, 2.8),
+      ], true);
+      g.fill(0xf8fafc);
+      g.stroke({ width: 1.2, color: 0x64748b, alpha: 0.55 });
+      // Cockpit windshield & vertical tailfin livery stripe
+      g.beginPath();
+      g.poly([...xf(18.5, 0), ...xf(15.2, -1.9), ...xf(14.5, 0), ...xf(15.2, 1.9)], true);
+      g.fill(0x0f172a);
+      g.beginPath();
+      g.poly([...xf(-12, 0), ...xf(-22, -1.6), ...xf(-22, 1.6)], true);
+      g.fill(0x38bdf8);
+      if (showBeacon) {
+        g.beginPath();
+        g.circle(...xf(-11, -23), 2.2);
+        g.circle(...xf(-11, 23), 2.2);
+        g.fill(0xfbbf24);
+      }
+      return;
+    }
 
     if (gw.kind === 'euro-rail') {
-      const { pos, angle } = sampleEc(pingPong);
-      const c = Math.cos(angle);
-      const s = Math.sin(angle);
+      // Multi-phase 16s cycle: Arrive -> Ease-out Brake -> Platform Dwell -> Ease-in Accelerate Out
+      const ec = extendFar(baseEc, false);
+      const cycle = (this.animTime / 16) % 1;
+      let t = 0;
+      let dirFlip = false;
+      if (cycle < 0.34) {
+        t = 1 - easeOut(cycle / 0.34);
+        dirFlip = true;
+      } else if (cycle < 0.62) {
+        t = 0;
+      } else {
+        t = easeIn((cycle - 0.62) / 0.38);
+      }
+      const { pos, angle } = samplePoly(ec, t);
+      const ang = dirFlip ? angle + Math.PI : angle;
+      const c = Math.cos(ang);
+      const s = Math.sin(ang);
       const xf = (lx: number, ly: number): [number, number] => [pos.x + lx * c - ly * s, pos.y + lx * s + ly * c];
-      // 3-car sleek international express train
-      for (const carOff of [-28, 0, 28]) {
+      // 4-car sleek articulated Euro-Rail express matching in-game rail aesthetic
+      const cars = [-46, -15, 16, 47];
+      for (let i = 0; i < cars.length; i++) {
+        const off = cars[i];
+        const isHead = i === cars.length - 1;
+        const isTail = i === 0;
+        const nosePts: [number, number] = isHead ? xf(off + 17, 0) : xf(off + 13, 0);
         g.beginPath();
-        g.poly([...xf(carOff - 12, -5.5), ...xf(carOff + 12, -5.5), ...xf(carOff + 12, 5.5), ...xf(carOff - 12, 5.5)], true);
-        g.fill({ color: 0xe2e8f0, alpha: 0.96 });
-        g.stroke({ width: 1.4, color: 0xf59e0b, alpha: 0.92 });
+        if (isHead) {
+          g.poly([...xf(off - 13, -5.8), ...xf(off + 10, -5.8), ...nosePts, ...xf(off + 10, 5.8), ...xf(off - 13, 5.8)], true);
+        } else if (isTail) {
+          g.poly([...xf(off - 16, 0), ...xf(off - 10, -5.8), ...xf(off + 13, -5.8), ...xf(off + 13, 5.8), ...xf(off - 10, 5.8)], true);
+        } else {
+          g.poly([...xf(off - 13, -5.8), ...xf(off + 13, -5.8), ...xf(off + 13, 5.8), ...xf(off - 13, 5.8)], true);
+        }
+        g.fill({ color: 0xe2e8f0, alpha: 0.98 });
+        g.stroke({ width: 1.5, color: 0xf59e0b, alpha: 0.95 });
+        // Dark window ribbon
         g.beginPath();
-        g.poly([...xf(carOff - 8, -2.5), ...xf(carOff + 8, -2.5), ...xf(carOff + 8, 2.5), ...xf(carOff - 8, 2.5)], true);
-        g.fill({ color: 0x0f172a, alpha: 0.65 });
+        g.poly([...xf(off - 9, -2.5), ...xf(off + 9, -2.5), ...xf(off + 9, 2.5), ...xf(off - 9, 2.5)], true);
+        g.fill({ color: 0x0f172a, alpha: 0.78 });
       }
       return;
     }
 
     if (gw.kind === 'cruise-port') {
-      const inbound = tCycle < 0.5;
-      const { pos, angle } = sampleEc(pingPong);
-      const ang = inbound ? angle : angle + Math.PI;
+      // Multi-phase 22s cycle: Sail In -> Ease-out Dock at berth (y+72) -> Dwell -> Depart Out
+      const ec = extendFar(baseEc, false);
+      const cycle = (this.animTime / 22) % 1;
+      let t = 0;
+      let moving = 0;
+      let inbound = true;
+      if (cycle < 0.36) {
+        const u = cycle / 0.36;
+        t = 1 - easeOut(u);
+        moving = 1 - u;
+        inbound = true;
+      } else if (cycle < 0.64) {
+        t = 0;
+        moving = 0;
+        inbound = true;
+      } else {
+        const u = (cycle - 0.64) / 0.36;
+        t = easeIn(u);
+        moving = u;
+        inbound = false;
+      }
+      const { pos, angle } = samplePoly(ec, t);
+      const dockedPos = t < 0.002 ? { x: gw.pos.x, y: gw.pos.y + 72 } : pos;
+      const ang = t < 0.002 ? 0 : inbound ? angle + Math.PI : angle;
       const c = Math.cos(ang);
       const s = Math.sin(ang);
-      const xf = (lx: number, ly: number): [number, number] => [pos.x + lx * c - ly * s, pos.y + lx * s + ly * c];
-      // Wake lines
+      const xf = (lx: number, ly: number): [number, number] => [
+        dockedPos.x + lx * c - ly * s,
+        dockedPos.y + lx * s + ly * c,
+      ];
+      // Dynamic V-wake fading out when docked
+      if (moving > 0.08) {
+        g.beginPath();
+        g.moveTo(...xf(-46, -8)).lineTo(...xf(-46 - 44 * moving, -22 * moving));
+        g.moveTo(...xf(-46, 8)).lineTo(...xf(-46 - 44 * moving, 22 * moving));
+        g.stroke({ width: 2.4, color: 0xe0f2fe, alpha: 0.45 * moving });
+      }
+      // Drop shadow
+      const shx = 4;
+      const shy = 6;
+      const xfs = (lx: number, ly: number): [number, number] => [
+        dockedPos.x + lx * c - ly * s + shx,
+        dockedPos.y + lx * s + ly * c + shy,
+      ];
       g.beginPath();
-      g.moveTo(...xf(-26, -6)).lineTo(...xf(-56, -15));
-      g.moveTo(...xf(-26, 6)).lineTo(...xf(-56, 15));
-      g.stroke({ width: 2.2, color: 0xe0f2fe, alpha: 0.42 });
-      // Hull
+      g.poly([...xfs(-54, -14), ...xfs(38, -14), ...xfs(62, 0), ...xfs(38, 14), ...xfs(-54, 14)], true);
+      g.fill({ color: 0x02060c, alpha: this.theme === 'dark' ? 0.36 : 0.16 });
+      // Full luxury cruise liner hull matching in-game ferry aesthetic
       g.beginPath();
-      g.poly([...xf(-28, -9), ...xf(18, -9), ...xf(32, 0), ...xf(18, 9), ...xf(-28, 9)], true);
-      g.fill({ color: 0xf8fafc, alpha: 0.96 });
-      g.stroke({ width: 1.6, color: 0x0f172a, alpha: 0.6 });
-      // Deck superstructure
-      g.beginPath();
-      g.poly([...xf(-18, -5.5), ...xf(12, -5.5), ...xf(16, 0), ...xf(12, 5.5), ...xf(-18, 5.5)], true);
-      g.fill({ color: 0x38bdf8, alpha: 0.85 });
-      return;
-    }
-
-    if (gw.kind === 'airport') {
-      // Plane flies from edge -> touchdown -> short taxi -> takeoff toward opposite side
-      const flyT = tCycle;
-      const { pos, angle } = sampleEc(flyT);
-      const dirAngle = angle + Math.PI;
-      const c = Math.cos(dirAngle);
-      const s = Math.sin(dirAngle);
-      const xf = (lx: number, ly: number): [number, number] => [pos.x + lx * c - ly * s, pos.y + lx * s + ly * c];
-      const altScale = flyT < 0.25 ? 1 + (0.25 - flyT) * 0.9 : flyT > 0.75 ? 1 + (flyT - 0.75) * 0.9 : 1;
-      const shadowOff = 6 + (altScale - 1) * 34;
-      // Ground shadow
-      g.beginPath();
-      g.poly([
-        ...xf(-12 * altScale + shadowOff, shadowOff),
-        ...xf(14 * altScale + shadowOff, shadowOff),
-        ...xf(2 * altScale + shadowOff, 14 * altScale + shadowOff),
-        ...xf(-4 * altScale + shadowOff, shadowOff),
-        ...xf(2 * altScale + shadowOff, -14 * altScale + shadowOff),
-      ], true);
-      g.fill({ color: 0x020617, alpha: 0.28 });
-      // Fuselage + swept wings + tail
-      g.beginPath();
-      g.poly([...xf(-14 * altScale, -2.5 * altScale), ...xf(15 * altScale, 0), ...xf(-14 * altScale, 2.5 * altScale)], true);
+      g.poly([...xf(-54, -14), ...xf(38, -14), ...xf(62, 0), ...xf(38, 14), ...xf(-54, 14)], true);
       g.fill({ color: 0xf8fafc, alpha: 0.98 });
+      g.stroke({ width: 2.0, color: 0xfbbf24, alpha: 0.9 });
+      // Tiered upper deck
       g.beginPath();
-      g.poly([
-        ...xf(3 * altScale, 0),
-        ...xf(-7 * altScale, -18 * altScale),
-        ...xf(-10 * altScale, -16 * altScale),
-        ...xf(-2 * altScale, 0),
-        ...xf(-10 * altScale, 16 * altScale),
-        ...xf(-7 * altScale, 18 * altScale),
-      ], true);
+      g.poly([...xf(-44, -9.5), ...xf(30, -9.5), ...xf(40, 0), ...xf(30, 9.5), ...xf(-44, 9.5)], true);
       g.fill({ color: 0xe2e8f0, alpha: 0.98 });
+      // Pool decks (teal)
       g.beginPath();
-      g.poly([...xf(-10 * altScale, 0), ...xf(-15 * altScale, -6 * altScale), ...xf(-15 * altScale, 6 * altScale)], true);
-      g.fill({ color: 0xfbbf24, alpha: 0.95 });
+      g.poly([...xf(-16, -5.5), ...xf(6, -5.5), ...xf(6, 5.5), ...xf(-16, 5.5)], true);
+      g.fill(0x0d9488);
+      // Twin funnels
+      for (const fx of [-36, -24]) {
+        g.beginPath();
+        g.poly([...xf(fx, -4.5), ...xf(fx + 8, -4.5), ...xf(fx + 8, 4.5), ...xf(fx, 4.5)], true);
+        g.fill(0x1e3a5f);
+        g.stroke({ width: 1.2, color: 0xfbbf24 });
+      }
+      // Bridge glass
+      g.beginPath();
+      g.poly([...xf(26, -7), ...xf(33, -5), ...xf(33, 5), ...xf(26, 7)], true);
+      g.fill(0x0f172a);
       return;
     }
 
     if (gw.kind === 'highway-bridge') {
-      for (let i = 0; i < 3; i++) {
-        const pT = (this.animTime * 0.14 + i * 0.33) % 1;
-        const { pos, angle } = sampleEc(pT);
-        const c = Math.cos(angle);
-        const s = Math.sin(angle);
-        const laneOff = i % 2 === 0 ? -4.5 : 4.5;
-        const cx = pos.x - s * laneOff;
-        const cy = pos.y + c * laneOff;
+      const ec = extendFar(baseEc, false);
+      // Continuous staggered bidirectional traffic streams entering & exiting off-screen
+      for (let i = 0; i < 6; i++) {
+        const outgoing = i % 2 === 0;
+        const speed = outgoing ? 0.13 : 0.115;
+        const rawT = (this.animTime * speed + i * 0.17) % 1;
+        const pT = outgoing ? rawT : 1 - rawT;
+        const { pos, angle } = samplePoly(ec, pT);
+        const dirAng = outgoing ? angle : angle + Math.PI;
+        const c = Math.cos(dirAng);
+        const s = Math.sin(dirAng);
+        const laneOff = outgoing ? 8 : -8;
+        const cx = pos.x - Math.sin(angle) * laneOff;
+        const cy = pos.y + Math.cos(angle) * laneOff;
         g.beginPath();
         g.poly([
-          cx + c * -6 - s * -2.8, cy + s * -6 + c * -2.8,
-          cx + c * 6 - s * -2.8, cy + s * 6 + c * -2.8,
-          cx + c * 6 - s * 2.8, cy + s * 6 + c * 2.8,
-          cx + c * -6 - s * 2.8, cy + s * -6 + c * 2.8,
+          cx + c * -7 - s * -3.1, cy + s * -7 + c * -3.1,
+          cx + c * 7 - s * -3.1, cy + s * 7 + c * -3.1,
+          cx + c * 7 - s * 3.1, cy + s * 7 + c * 3.1,
+          cx + c * -7 - s * 3.1, cy + s * -7 + c * 3.1,
         ], true);
-        g.fill({ color: i % 2 === 0 ? 0x38bdf8 : 0xfbbf24, alpha: 0.92 });
+        g.fill({ color: outgoing ? 0x38bdf8 : 0xfbbf24, alpha: 0.94 });
       }
     }
   }

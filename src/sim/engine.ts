@@ -19,6 +19,7 @@ import {
   MAX_STATION_LEVEL,
   MAX_VARIANT_RANK,
   MIN_STATION_SPACING,
+  MODE_DEPOT_META,
   MODE_FARE_PRESETS,
   MODE_META,
   MODE_TECH_UNLOCK,
@@ -44,7 +45,6 @@ import {
   formatMoney,
   getAverageFarePerRider,
   getCityDepotAutoRepairSec,
-  getCityDepotCapacity,
   getCityInterchangeBonusPct,
   getCityPopTourismMult,
   getCityTransferLimit,
@@ -59,6 +59,7 @@ import {
   getLineManagerPassive,
   getLineModeChangeCost,
   getLineTicketFare,
+  getLineTrackServiceCost,
   getLineTrafficSpeedMult,
   getLineUpgradeCost,
   getLineVehicleCap,
@@ -66,6 +67,8 @@ import {
   getMaxLineLaneLevel,
   getMaxSurgeBoostPct,
   getMaxSurgeEnergy,
+  getModeDepotAutoRepairSec,
+  getModeDepotCapacity,
   getModeFareElasticity,
   getModeSpeedMult,
   getMoraleMultiplier,
@@ -80,6 +83,8 @@ import {
   getVariantEffectiveStats,
   getVariantSwitchCost,
   getVehicleDeployCost,
+  hasModeDepot,
+  hasModeTrackAutoMaint,
   isCitySwitchingUnlocked,
   isRapidMode,
 } from './economy';
@@ -111,10 +116,12 @@ import {
   generateStationName,
   isDistrictUnlockable,
   samplePolyline,
+  snapDepotBesideRoad,
   snapStationToRoadside,
   snapToShoreline,
 } from './placement';
 import type {
+  AutoBackupCadence,
   BottleneckStage,
   CityAnalytics,
   CityDef,
@@ -177,6 +184,7 @@ export interface SimEvent {
     | 'depot-upgraded'
     | 'depot-moved'
     | 'depot-deleted'
+    | 'notice'
     | 'error';
   message?: string;
   amount?: number;
@@ -637,6 +645,9 @@ export function createInitialCityState(
     variantId: variant.id,
     scheduleMatrix: createDefaultScheduleMatrix(),
     schedulePreset: 'balanced',
+    trackCondition: 100,
+    autoRecallPct: 25,
+    nightFareSurchargePct: 0,
     recentEarnings: [],
     cashPerMin: 0,
     isLoop: false,
@@ -687,10 +698,17 @@ export function createInitialCityState(
     [],
     cityDef.hubDistrictId
   );
+  const starterSnap = snapDepotBesideRoad(cityDef, chosenDepotPos, mode, 100);
+  const finalDepotPos =
+    starterSnap.snapped && canPlaceDepotAt(cityDef, city, starterSnap.pos).ok
+      ? starterSnap.pos
+      : chosenDepotPos;
   city.depots.push({
     id: makeDepotId(city),
-    name: 'Central Depot',
-    pos: { x: Math.round(chosenDepotPos.x), y: Math.round(chosenDepotPos.y) },
+    name: MODE_DEPOT_META[mode].name,
+    mode,
+    pos: { x: Math.round(finalDepotPos.x), y: Math.round(finalDepotPos.y) },
+    drivewayPos: finalDepotPos === starterSnap.pos ? starterSnap.drivewayPos : undefined,
     roadSnapPos: undefined,
     level: 1,
     isStarter: true,
@@ -778,7 +796,7 @@ export function createNewGame(config: FoundingConfig, nowMs: number = Date.now()
   }
 
   const state: GameState = {
-    schemaVersion: 13,
+    schemaVersion: 14,
     company,
     activeCityId: config.startingCityId,
     cities,
@@ -1333,29 +1351,112 @@ function tickCityActive(
     const hubMgr = getHubManagerPassive(city);
     const lineMgr = getLineManagerPassive(city, line.id);
     const laneSpeedBonus = !MODE_META[line.mode].isSurfaceRoad ? 1 + (line.upgrades?.lanes ?? 0) * 0.15 : 1;
-    const trafficSpeedMult = getLineTrafficSpeedMult(city, line);
-    const schedEff = getLineActiveScheduleEffect(line, city.clockHour ?? 7.5);
+    const trafficSpeedMult = getLineTrafficSpeedMult(city, line, company);
+    const schedEff = getLineActiveScheduleEffect(line, city.clockHour ?? 7.5, city);
+    const modeHasDepot = hasModeDepot(city, line.mode);
+    const modeBays = getModeDepotCapacity(city, company, line.mode);
+    const modeAutoRepairSec = getModeDepotAutoRepairSec(city, line.mode);
+    const modeTrackAutoMaint = hasModeTrackAutoMaint(city, line.mode);
+    const autoRecallPct = line.autoRecallPct ?? 25;
+    const trackCond = line.trackCondition ?? 100;
+    const trackSpeedMult = trackCond >= 70 ? 1.0 : Math.max(0.82, 1 - ((70 - trackCond) / 70) * 0.18);
+
+    // Count bays already occupied by parked/servicing vehicles of this mode on other lines
+    let modeBaysUsed = city.vehicles.filter(
+      (ov) =>
+        ov.mode === line.mode &&
+        ov.lineId !== line.id &&
+        (ov.serviceState === 'parked' || ov.serviceState === 'servicing')
+    ).length;
+    const modeVehCount = city.vehicles.filter((ov) => ov.mode === line.mode).length;
+    const modeOverBays = modeVehCount > modeBays;
+
+    const targetActive =
+      modeHasDepot && lineVehicles.length > 0
+        ? Math.max(1, Math.round(lineVehicles.length * schedEff.activeFleetFraction))
+        : lineVehicles.length;
+
+    // Update vehicle service states (active vs parked vs servicing)
+    let activeAssigned = 0;
+    for (let vi = 0; vi < lineVehicles.length; vi++) {
+      const v = lineVehicles[vi];
+      if (v.brokenDown) {
+        v.serviceState = 'broken';
+        continue;
+      }
+      if (v.serviceState === 'servicing') {
+        modeBaysUsed += 1;
+        continue;
+      }
+      if (modeHasDepot && activeAssigned >= targetActive && modeBaysUsed < modeBays) {
+        v.serviceState = 'parked';
+        modeBaysUsed += 1;
+        continue;
+      }
+      if (
+        modeHasDepot &&
+        autoRecallPct > 0 &&
+        v.reliability <= autoRecallPct &&
+        activeAssigned >= 1 &&
+        modeBaysUsed < modeBays
+      ) {
+        v.serviceState = 'servicing';
+        v.dwellTimer = 0;
+        v.pendingBoard = false;
+        modeBaysUsed += 1;
+        continue;
+      }
+      v.serviceState = 'active';
+      activeAssigned += 1;
+    }
+
+    // Line track condition wears slowly from active vehicles; Lv 3+ mode depot auto-maintains it
+    if (modeTrackAutoMaint) {
+      line.trackCondition = Math.min(100, trackCond + dt * 0.45);
+    } else if (activeAssigned > 0) {
+      line.trackCondition = Math.max(35, trackCond - dt * (0.0026 * activeAssigned));
+    }
+
     const dwellUpg = Math.max(0.6, 1 - Math.max(0, city.fleetLevel - 1) * 0.05);
     const rapidBonus = isRapidMode(line.mode) ? expressMpMult : 1;
     const effTotalLength = Math.max(1, total);
 
     for (const v of lineVehicles) {
+      const variant = getVariantById(v.variantId);
+      const vStats = getVariantEffectiveStats(variant, company);
+
       if (v.brokenDown) {
-        if (depotAutoRepairSec > 0 || depotOverhaulActive) {
-          const baseDur = depotAutoRepairSec > 0 ? depotAutoRepairSec : 6;
+        const repSec = modeAutoRepairSec > 0 ? modeAutoRepairSec : depotAutoRepairSec;
+        if (repSec > 0 || depotOverhaulActive) {
+          const baseDur = repSec > 0 ? repSec : 6;
           const speedBoost = depotChiefPassive.repairSpeedMult * (depotOverhaulActive ? 2.0 : 1.0);
           v.autoRepairProgress = (v.autoRepairProgress ?? 0) + (dt * speedBoost) / baseDur;
           v.reliability = Math.min(100, Math.round(v.autoRepairProgress * 100));
           if (v.autoRepairProgress >= 1) {
             v.brokenDown = false;
+            v.serviceState = 'active';
             v.autoRepairProgress = 0;
-            v.reliability = getVariantEffectiveStats(getVariantById(v.variantId), company).reliability;
+            v.reliability = vStats.reliability;
           }
         }
         continue;
       }
-      const variant = getVariantById(v.variantId);
-      const vStats = getVariantEffectiveStats(variant, company);
+      if (v.serviceState === 'parked') {
+        v.reliability = Math.min(vStats.reliability, v.reliability + dt * 5.5);
+        continue;
+      }
+      if (v.serviceState === 'servicing') {
+        const baseDur = Math.max(4, modeAutoRepairSec > 0 ? modeAutoRepairSec : 12);
+        const speedBoost = depotChiefPassive.repairSpeedMult * (depotOverhaulActive ? 2.0 : 1.0);
+        v.reliability = Math.min(vStats.reliability, v.reliability + (dt * speedBoost * 100) / baseDur);
+        if (v.reliability >= vStats.reliability - 0.5) {
+          v.reliability = vStats.reliability;
+          v.serviceState = 'active';
+          v.servicingDepotId = undefined;
+        }
+        continue;
+      }
+
       const effCap = getLineEffectiveCapacity(line, variant.capacity, company);
       const loadRatio = v.passengers / Math.max(1, effCap);
 
@@ -1399,6 +1500,7 @@ function tickCityActive(
 
       const prevProg = v.segmentProgress;
       const congestionSpeedMult = line.congested ? 0.7 : 1.0;
+      const condSpeedMult = v.reliability < 35 ? 0.82 : 1.0;
       const modeSpeed = getModeSpeedMult(line.mode);
       const pxPerSec =
         130 *
@@ -1407,6 +1509,8 @@ function tickCityActive(
         laneSpeedBonus *
         trafficSpeedMult *
         schedEff.speedMult *
+        trackSpeedMult *
+        condSpeedMult *
         rapidBonus *
         lineMgr.speedMult *
         fleetLevelMult *
@@ -1469,15 +1573,27 @@ function tickCityActive(
       v.angle = sampled.angle + (v.direction === -1 ? Math.PI : 0);
       v.segmentIndex = sampled.segmentIndex;
 
-      if (!repairShieldActive && !depotOverhaulActive && line.congested && loadRatio >= 0.9) {
+      if (!repairShieldActive && !depotOverhaulActive) {
+        const heavyLoad = line.congested && loadRatio >= 0.9;
+        const overBayMult = modeOverBays ? 1.5 : 1.0;
+        const baseWear = heavyLoad
+          ? ((100 - vStats.reliability) * 0.12 + 0.55)
+          : ((100 - vStats.reliability) * 0.015 + 0.08);
         const wearRate =
-          ((100 - vStats.reliability) * 0.12 + 0.55) *
+          baseWear *
+          overBayMult *
           lineMgr.wearMult *
           schedEff.wearMult *
           depotChiefPassive.wearMult;
-        v.reliability = Math.max(0, v.reliability - wearRate * dt);
+        if (heavyLoad || modeOverBays || !modeHasDepot) {
+          v.reliability = Math.max(0, v.reliability - wearRate * dt);
+        } else {
+          const gentleNet = dt * (0.28 + lineMgr.autoRepairRate + schedEff.reliabilityRegenBonus) - wearRate * dt * 0.65;
+          v.reliability = Math.max(0, Math.min(vStats.reliability, v.reliability + gentleNet));
+        }
         if (v.reliability <= 0) {
           v.brokenDown = true;
+          v.serviceState = 'broken';
           v.autoRepairProgress = 0;
           v.dwellTimer = 0;
           v.pendingBoard = false;
@@ -1486,7 +1602,7 @@ function tickCityActive(
       } else {
         v.reliability = Math.min(
           vStats.reliability,
-          v.reliability + dt * (0.65 + lineMgr.autoRepairRate + schedEff.reliabilityRegenBonus)
+          v.reliability + dt * (0.85 + lineMgr.autoRepairRate + schedEff.reliabilityRegenBonus)
         );
       }
 
@@ -2278,14 +2394,9 @@ export function buyVehicle(
       events,
     };
   }
-  const cityBayCap = getCityDepotCapacity(city, state.company);
-  if (city.vehicles.length >= cityBayCap) {
-    return {
-      ok: false,
-      reason: `City Depot bays full (${city.vehicles.length}/${cityBayCap}). Upgrade or build a Depot.`,
-      events,
-    };
-  }
+  const modeBays = getModeDepotCapacity(city, state.company, line.mode);
+  const modeVehCount = city.vehicles.filter((v) => v.mode === line.mode).length;
+  const overBaysAfter = modeVehCount >= modeBays;
   const variant = getVariantById(line.variantId);
   const vStats = getVariantEffectiveStats(variant, state.company);
   const deployCost = getVehicleDeployCost(city, line, variant);
@@ -2318,12 +2429,22 @@ export function buyVehicle(
     pendingBoard: false,
     reliability: vStats.reliability,
     brokenDown: false,
+    serviceState: 'active',
     atStationId: null,
     pos: sampled.pos,
     angle: sampled.angle + (dir === -1 ? Math.PI : 0),
     lastBoardedCount: 0,
     lastBoardedTick: 0,
   });
+  if (overBaysAfter) {
+    events.push({
+      kind: 'notice',
+      message:
+        modeBays === 0
+          ? `No ${MODE_DEPOT_META[line.mode].name} yet — unit wears faster & can't rest`
+          : `Over ${MODE_DEPOT_META[line.mode].shortName} bays (${modeVehCount + 1}/${modeBays}) — excess units wear 1.5× faster`,
+    });
+  }
 
   // Equally distribute all vehicles on the line so multiple buys never stack together
   if (spawnStationId) {
@@ -4182,29 +4303,53 @@ export function applyNetworkDraft(
 }
 
 // =========================================================================
-// Physical Depots & Time-of-Day Service Schedules (v13)
+// Physical Per-Mode Depots, Maintenance & Time-of-Day Schedules (v0.8.0)
 // =========================================================================
 
 export function placeDepot(
   state: GameState,
-  pos: Vec2
+  pos: Vec2,
+  mode: TransitMode = 'bus'
 ): { ok: boolean; reason?: string; depotId?: string; events: SimEvent[] } {
   const city = state.cities[state.activeCityId];
   const cityDef = getCityDef(state.activeCityId);
   if (!Array.isArray(city.depots)) city.depots = [];
-  const check = canPlaceDepotAt(cityDef, city, pos);
-  if (!check.ok || !check.districtId) {
-    return { ok: false, reason: check.reason ?? 'Invalid depot site', events: [] };
+
+  const snapped = snapDepotBesideRoad(cityDef, pos, mode, 120);
+  const candidatePos = snapped.snapped ? snapped.pos : pos;
+  const distDef = findDistrictAt(cityDef, candidatePos);
+  if (!distDef || !city.unlockedDistrictIds.includes(distDef.id)) {
+    return {
+      ok: false,
+      reason: distDef ? `Unlock ${distDef.name} first` : 'Place depot inside an unlocked district',
+      events: [],
+    };
   }
-  const distDef = cityDef.districts.find((d) => d.id === check.districtId)!;
-  const cost = getNextDepotBuildCost(city);
+  if (mode === 'ferry') {
+    if (!snapped.snapped) {
+      return { ok: false, reason: 'Place Marine Drydock along a coast, lake, or river bank', events: [] };
+    }
+    if (city.stations.some((s) => dist(s.pos, candidatePos) < 88) || city.depots.some((d) => dist(d.pos, candidatePos) < 95)) {
+      return { ok: false, reason: 'Too close to an existing station or depot', events: [] };
+    }
+  } else {
+    const check = canPlaceDepotAt(cityDef, city, candidatePos);
+    if (!check.ok || !check.districtId) {
+      return { ok: false, reason: check.reason ?? 'Invalid depot site', events: [] };
+    }
+  }
+
+  const cost = getNextDepotBuildCost(city, mode);
   if (city.cash < cost) {
-    return { ok: false, reason: `Need ${formatMoney(cost)} to build depot`, events: [] };
+    return { ok: false, reason: `Need ${formatMoney(cost)} to build ${MODE_DEPOT_META[mode].name}`, events: [] };
   }
+  const meta = MODE_DEPOT_META[mode];
   const depot: DepotState = {
     id: makeDepotId(city),
-    name: `${distDef.name.split(' ')[0]} Depot`,
-    pos: { x: Math.round(pos.x), y: Math.round(pos.y) },
+    name: `${distDef.name.split(' ')[0]} ${meta.shortName}`,
+    mode,
+    pos: { x: Math.round(candidatePos.x), y: Math.round(candidatePos.y) },
+    drivewayPos: snapped.drivewayPos,
     roadSnapPos: undefined,
     level: 1,
     isStarter: false,
@@ -4268,17 +4413,37 @@ export function moveDepot(
   const cityDef = getCityDef(state.activeCityId);
   const depot = city.depots?.find((d) => d.id === depotId);
   if (!depot) return { ok: false, reason: 'Depot not found', events: [] };
-  const check = canPlaceDepotAt(cityDef, city, pos, depotId);
-  if (!check.ok || !check.districtId) {
-    return { ok: false, reason: check.reason ?? 'Invalid depot site', events: [] };
+  const mode = depot.mode ?? 'bus';
+  const snapped = snapDepotBesideRoad(cityDef, pos, mode, 120);
+  const candidatePos = snapped.snapped ? snapped.pos : pos;
+  const distDef = findDistrictAt(cityDef, candidatePos);
+  if (!distDef || !city.unlockedDistrictIds.includes(distDef.id)) {
+    return { ok: false, reason: distDef ? `Unlock ${distDef.name} first` : 'Out of bounds', events: [] };
+  }
+  if (mode === 'ferry') {
+    if (!snapped.snapped) {
+      return { ok: false, reason: 'Keep Marine Drydock along a coast, lake, or river bank', events: [] };
+    }
+    if (
+      city.stations.some((s) => dist(s.pos, candidatePos) < 88) ||
+      city.depots.some((d) => d.id !== depotId && dist(d.pos, candidatePos) < 95)
+    ) {
+      return { ok: false, reason: 'Too close to another building', events: [] };
+    }
+  } else {
+    const check = canPlaceDepotAt(cityDef, city, candidatePos, depotId);
+    if (!check.ok || !check.districtId) {
+      return { ok: false, reason: check.reason ?? 'Invalid depot site', events: [] };
+    }
   }
   if (city.cash < RELOCATION_COST) {
     return { ok: false, reason: `Need ${formatMoney(RELOCATION_COST)} to relocate`, events: [] };
   }
   city.cash -= RELOCATION_COST;
-  depot.pos = { x: Math.round(pos.x), y: Math.round(pos.y) };
+  depot.pos = { x: Math.round(candidatePos.x), y: Math.round(candidatePos.y) };
+  depot.drivewayPos = snapped.drivewayPos;
   depot.roadSnapPos = undefined;
-  depot.districtId = check.districtId;
+  depot.districtId = distDef.id;
   return {
     ok: true,
     events: [{ kind: 'depot-moved', message: `Relocated ${depot.name}`, pos: depot.pos }],
@@ -4293,20 +4458,11 @@ export function deleteDepot(
   const depot = city.depots?.find((d) => d.id === depotId);
   if (!depot) return { ok: false, reason: 'Depot not found', refund: 0, events: [] };
   if (depot.isStarter) {
-    return { ok: false, reason: 'Starter Central Depot cannot be demolished', refund: 0, events: [] };
+    return { ok: false, reason: `Starter ${depot.name} cannot be demolished`, refund: 0, events: [] };
   }
-  const remainingCity = { ...city, depots: city.depots.filter((d) => d.id !== depotId) };
-  const remainingBays = getCityDepotCapacity(remainingCity, state.company);
-  if (city.vehicles.length > remainingBays) {
-    return {
-      ok: false,
-      reason: `Active fleet (${city.vehicles.length}) exceeds remaining bays (${remainingBays})`,
-      refund: 0,
-      events: [],
-    };
-  }
-  const refund = Math.round(DEPOT_BUILD_BASE_COST * 0.5);
-  city.depots = remainingCity.depots;
+  const base = MODE_DEPOT_META[depot.mode ?? 'bus']?.baseCost ?? DEPOT_BUILD_BASE_COST;
+  const refund = Math.round(base * 0.5);
+  city.depots = city.depots.filter((d) => d.id !== depotId);
   city.cash += refund;
   for (const dr of city.dispatchers) {
     if (dr.assignedTargetId === depotId) dr.assignedTargetId = null;
@@ -4327,6 +4483,9 @@ export function setLineSchedulePreset(
   const city = state.cities[state.activeCityId];
   const line = city.lines.find((l) => l.id === lineId);
   if (!line) return { ok: false, reason: 'Line not found', events: [] };
+  if (!hasModeDepot(city, line.mode)) {
+    return { ok: false, reason: `Build a ${MODE_DEPOT_META[line.mode].name} in Build mode to unlock scheduling`, events: [] };
+  }
   const preset = SCHEDULE_PRESETS[presetId];
   if (!preset) return { ok: false, reason: 'Unknown schedule preset', events: [] };
   line.scheduleMatrix = { ...preset.matrix };
@@ -4347,6 +4506,9 @@ export function setLinePeriodFrequency(
   const city = state.cities[state.activeCityId];
   const line = city.lines.find((l) => l.id === lineId);
   if (!line) return { ok: false, reason: 'Line not found', events: [] };
+  if (!hasModeDepot(city, line.mode)) {
+    return { ok: false, reason: `Build a ${MODE_DEPOT_META[line.mode].name} in Build mode to unlock scheduling`, events: [] };
+  }
   const nextMatrix = { ...(line.scheduleMatrix ?? createDefaultScheduleMatrix()), [period]: freq };
   line.scheduleMatrix = nextMatrix;
   const matched = SCHEDULE_PRESET_ORDER.find((pid) => {
@@ -4362,6 +4524,84 @@ export function setLinePeriodFrequency(
   recomputeCityTelemetry(city, state.company);
   return {
     ok: true,
-    events: [{ kind: 'upgrade', message: `${line.code} ${period}: ${freq}×` }],
+    events: [{ kind: 'upgrade', message: `${line.code} ${period} updated` }],
   };
+}
+
+export function recallVehicleToDepot(
+  state: GameState,
+  vehicleId: string
+): { ok: boolean; reason?: string; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const veh = city.vehicles.find((v) => v.id === vehicleId);
+  if (!veh) return { ok: false, reason: 'Vehicle not found', events: [] };
+  if (veh.brokenDown) {
+    return repairVehicle(state, vehicleId);
+  }
+  if (!hasModeDepot(city, veh.mode)) {
+    return { ok: false, reason: `Build a ${MODE_DEPOT_META[veh.mode].name} first`, events: [] };
+  }
+  const depot = city.depots.find((d) => (d.mode ?? 'bus') === veh.mode);
+  veh.serviceState = 'servicing';
+  veh.servicingDepotId = depot?.id;
+  veh.dwellTimer = 0;
+  veh.pendingBoard = false;
+  return {
+    ok: true,
+    events: [{ kind: 'repair', message: `Sent unit to ${depot?.name ?? 'depot'} for servicing` }],
+  };
+}
+
+export function serviceLineTrack(
+  state: GameState,
+  lineId: string
+): { ok: boolean; reason?: string; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const line = city.lines.find((l) => l.id === lineId);
+  if (!line) return { ok: false, reason: 'Line not found', events: [] };
+  const cost = getLineTrackServiceCost(line);
+  if (cost <= 0) return { ok: false, reason: 'Track is already in top condition', events: [] };
+  if (city.cash < cost) return { ok: false, reason: `Need ${formatMoney(cost)}`, events: [] };
+  city.cash -= cost;
+  line.trackCondition = 100;
+  return {
+    ok: true,
+    events: [{ kind: 'repair', message: `Serviced ${line.code} track to 100% (-${formatMoney(cost)})` }],
+  };
+}
+
+export function setLineAutoRecall(
+  state: GameState,
+  lineId: string,
+  pct: number
+): { ok: boolean; reason?: string; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const line = city.lines.find((l) => l.id === lineId);
+  if (!line) return { ok: false, reason: 'Line not found', events: [] };
+  if (!hasModeDepot(city, line.mode)) {
+    return { ok: false, reason: `Build a ${MODE_DEPOT_META[line.mode].name} first`, events: [] };
+  }
+  line.autoRecallPct = Math.max(0, Math.min(70, Math.round(pct)));
+  return { ok: true, events: [] };
+}
+
+export function setLineNightFareSurcharge(
+  state: GameState,
+  lineId: string,
+  pct: number
+): { ok: boolean; reason?: string; events: SimEvent[] } {
+  const city = state.cities[state.activeCityId];
+  const line = city.lines.find((l) => l.id === lineId);
+  if (!line) return { ok: false, reason: 'Line not found', events: [] };
+  line.nightFareSurchargePct = Math.max(0, Math.min(75, Math.round(pct)));
+  recomputeCityTelemetry(city, state.company);
+  return { ok: true, events: [] };
+}
+
+export function setAutoBackupCadence(
+  state: GameState,
+  cadence: AutoBackupCadence
+): void {
+  if (!state.company) return;
+  state.company.autoBackupCadence = cadence;
 }

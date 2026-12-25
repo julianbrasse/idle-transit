@@ -64,5 +64,6 @@ jobs:
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: Idle Transit ${{ env.RELEASE_TAG }}
+          prerelease: ${{ startsWith(env.RELEASE_TAG, 'v0.') }}
           files: dist-apk/IdleTransit-${{ env.RELEASE_TAG }}-android.apk
           generate_release_notes: true

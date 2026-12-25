@@ -76,7 +76,10 @@ interface CommandConsoleProps {
   onOpenLineDetails: (lineId: string) => void;
   onBuyVehicle: (lineId: string) => void;
   onSellVehicle: (lineId: string) => void;
-  onUpgradeLine: (lineId: string, kind: 'capacity' | 'lanes' | 'depot') => void;
+  onRecallVehicle?: (vehicleId: string) => void;
+  onServiceTrack?: (lineId: string) => void;
+  onSetAutoRecall?: (lineId: string, pct: number) => void;
+  onSetNightFareSurcharge?: (lineId: string, pct: number) => void;
   onSelectVariant: (lineId: string, variantId: string) => void;
   onUnlockVariant: (variantId: string) => void;
   onUpgradeVariant: (variantId: string) => void;
@@ -88,6 +91,12 @@ interface CommandConsoleProps {
   onChangeLineMode: (lineId: string, mode: TransitMode) => void;
   onSetLineSchedulePreset?: (lineId: string, presetId: SchedulePresetId) => void;
   onSetLinePeriodFrequency?: (lineId: string, period: DayPeriod, freq: ScheduleFrequency) => void;
+  depotBuildActive?: boolean;
+  depotBuildMode?: TransitMode;
+  depotBuildCost?: number;
+  onToggleDepotBuild?: () => void;
+  onSelectDepotBuildMode?: (mode: TransitMode) => void;
+  onStartBuildDepot?: (mode?: TransitMode) => void;
   onFocusStation: (stationId: string) => void;
   onRenameStation: (stationId: string, name: string) => void;
   onBoostStation: (stationId: string) => void;
@@ -135,7 +144,10 @@ export function CommandConsole({
   onOpenLineDetails,
   onBuyVehicle,
   onSellVehicle,
-  onUpgradeLine,
+  onRecallVehicle,
+  onServiceTrack,
+  onSetAutoRecall,
+  onSetNightFareSurcharge,
   onSelectVariant,
   onUnlockVariant,
   onUpgradeVariant,
@@ -147,6 +159,12 @@ export function CommandConsole({
   onChangeLineMode,
   onSetLineSchedulePreset,
   onSetLinePeriodFrequency,
+  depotBuildActive,
+  depotBuildMode,
+  depotBuildCost,
+  onToggleDepotBuild,
+  onSelectDepotBuildMode,
+  onStartBuildDepot,
   onFocusStation,
   onRenameStation,
   onBoostStation,
@@ -220,6 +238,11 @@ export function CommandConsole({
           onOpenLineDetails={onOpenLineDetails}
           onApply={onApplyDraft}
           onClose={onCloseEditor}
+          depotBuildActive={depotBuildActive}
+          depotBuildMode={depotBuildMode}
+          depotBuildCost={depotBuildCost}
+          onToggleDepotBuild={onToggleDepotBuild}
+          onSelectDepotBuildMode={onSelectDepotBuildMode}
         />
 
         <div className="desktop-editor-details" id="desktop-editor-details">
@@ -243,7 +266,10 @@ export function CommandConsole({
               hideIdentityControls
               onBuyVehicle={onBuyVehicle}
               onSellVehicle={onSellVehicle}
-              onUpgradeLine={onUpgradeLine}
+              onRecallVehicle={onRecallVehicle}
+              onServiceTrack={onServiceTrack}
+              onSetAutoRecall={onSetAutoRecall}
+              onSetNightFareSurcharge={onSetNightFareSurcharge}
               onSelectVariant={onSelectVariant}
               onUnlockVariant={onUnlockVariant}
               onUpgradeVariant={onUpgradeVariant}
@@ -255,6 +281,8 @@ export function CommandConsole({
               onChangeLineMode={onChangeLineMode}
               onSetLineSchedulePreset={onSetLineSchedulePreset}
               onSetLinePeriodFrequency={onSetLinePeriodFrequency}
+              onStartBuildDepot={onStartBuildDepot}
+              onOpenResearch={onOpenResearch}
               onFocusStation={onFocusStation}
               onOpenFares={() => onOpenStats('finance')}
             />

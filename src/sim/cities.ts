@@ -1005,10 +1005,10 @@ const VV_BROOK_NE = [
   { x: 2420, y: 1360 },
 ];
 
-const VV_RING_WEST = sampleQuadCurve({ x: 640, y: 1120 }, { x: 420, y: 1760 }, { x: 780, y: 2380 }, 10);
-const VV_RING_SOUTH = sampleQuadCurve({ x: 780, y: 2380 }, { x: 1780, y: 2760 }, { x: 2820, y: 2480 }, 10);
-const VV_RING_EAST = sampleQuadCurve({ x: 2820, y: 2480 }, { x: 3680, y: 1940 }, { x: 3440, y: 1160 }, 10);
-const VV_RING_NORTH = sampleQuadCurve({ x: 3440, y: 1160 }, { x: 2220, y: 760 }, { x: 640, y: 1120 }, 10);
+const VV_RING_WEST = sampleQuadCurve({ x: 540, y: 1620 }, { x: 380, y: 2020 }, { x: 780, y: 2380 }, 8);
+const VV_RING_NW = sampleQuadCurve({ x: 540, y: 1620 }, { x: 520, y: 1200 }, { x: 1220, y: 1120 }, 8);
+const VV_RING_SOUTH = sampleQuadCurve({ x: 780, y: 2380 }, { x: 1840, y: 2660 }, { x: 2860, y: 2260 }, 10);
+const VV_EAST_OUTER = sampleQuadCurve({ x: 3820, y: 2340 }, { x: 3740, y: 1940 }, { x: 3560, y: 1720 }, 6);
 
 export const VALENBROOK_VALLEY: CityDef = {
   id: 'valenbrook-valley',
@@ -1068,32 +1068,37 @@ export const VALENBROOK_VALLEY: CityDef = {
     ],
   },
   bridges: [
-    { id: 'vv-br-lake', name: 'Valenbrook Lake Span', from: { x: 1750, y: 1620 }, to: { x: 2830, y: 1620 }, width: 24, style: 'viaduct' },
+    { id: 'vv-br-lake', name: 'Valenbrook Lake Span', from: { x: 1740, y: 1620 }, to: { x: 2840, y: 1620 }, width: 24, style: 'viaduct' },
     { id: 'vv-br-nw-river', name: 'Old Mill Arch', from: { x: 1020, y: 780 }, to: { x: 1220, y: 1120 }, width: 22, style: 'arch' },
     { id: 'vv-br-ne-brook', name: 'Hochgrat Brook Bridge', from: { x: 2660, y: 720 }, to: { x: 3000, y: 800 }, width: 20, style: 'arch' },
-    { id: 'vv-br-se-river', name: 'South Bend Suspension', from: { x: 2920, y: 2280 }, to: { x: 3140, y: 1980 }, width: 24, style: 'suspension' },
+    { id: 'vv-br-se-river', name: 'South Bend Suspension', from: { x: 2860, y: 2260 }, to: { x: 3140, y: 1980 }, width: 24, style: 'suspension' },
     { id: 'vv-br-east-river', name: 'Eastbank Crossing', from: { x: 3640, y: 2680 }, to: { x: 3820, y: 2340 }, width: 22, style: 'cable-stayed' },
   ],
   roads: [
-    // Organic curved valley ring road (NOT a grid!)
+    // East-West valley highway reaching both outer map edges and lake viaduct abutments
+    { id: 'vv-hwy-w', tier: 'highway', points: [{ x: 0, y: 1680 }, { x: 540, y: 1620 }, { x: 960, y: 1640 }, { x: 1260, y: 1620 }, { x: 1740, y: 1620 }] },
+    { id: 'vv-hwy-e', tier: 'highway', points: [{ x: 2840, y: 1620 }, { x: 3160, y: 1580 }, { x: 3560, y: 1720 }, { x: 4020, y: 1960 }, { x: 4400, y: 2060 }] },
+    // Curved west, northwest, and south valley ring roads (no unbridged river crossings)
     { id: 'vv-ring-w', tier: 'arterial', points: VV_RING_WEST },
+    { id: 'vv-ring-nw', tier: 'arterial', points: VV_RING_NW },
     { id: 'vv-ring-s', tier: 'arterial', points: VV_RING_SOUTH },
-    { id: 'vv-ring-e', tier: 'arterial', points: VV_RING_EAST },
-    { id: 'vv-ring-n', tier: 'highway', points: VV_RING_NORTH },
-    // Winding West-to-East valley highway crossing lake viaduct & extending past edges
-    { id: 'vv-hwy-w', tier: 'highway', points: [{ x: 120, y: 1680 }, { x: 540, y: 1620 }, { x: 960, y: 1640 }, { x: 1260, y: 1620 }, { x: 1750, y: 1620 }] },
-    { id: 'vv-hwy-e', tier: 'highway', points: [{ x: 2830, y: 1620 }, { x: 3160, y: 1580 }, { x: 3560, y: 1720 }, { x: 4020, y: 1960 }, { x: 4280, y: 2060 }] },
-    // Diagonal SW-to-NE scenic highway (reaches rail hub south apron without overlapping rail edgeCorridor!)
-    { id: 'vv-diag-nw', tier: 'highway', points: [{ x: 120, y: 980 }, { x: 460, y: 860 }, { x: 1020, y: 780 }] },
-    { id: 'vv-diag-ne', tier: 'highway', points: [{ x: 1220, y: 1120 }, { x: 1260, y: 1620 }, { x: 1540, y: 2080 }, { x: 1980, y: 2480 }, { x: 2660, y: 2560 }, { x: 3640, y: 2680 }] },
-    // Foothills northern diagonal approach (separate from Euro-Rail east corridor y=620)
-    { id: 'vv-north-climb', tier: 'arterial', points: [{ x: 1020, y: 780 }, { x: 1420, y: 640 }, { x: 2040, y: 680 }, { x: 2660, y: 720 }] },
+    // Eastbank spine linking South Bend Suspension to Eastbank Highway & Rail Spur
+    { id: 'vv-east-link', tier: 'arterial', points: [{ x: 3140, y: 1980 }, { x: 3160, y: 1580 }, { x: 3380, y: 1180 }, { x: 3320, y: 840 }] },
+    { id: 'vv-east-outer', tier: 'avenue', points: VV_EAST_OUTER },
+    { id: 'vv-se-exit', tier: 'highway', points: [{ x: 3820, y: 2340 }, { x: 4060, y: 2280 }, { x: 4400, y: 2260 }] },
+    // Foothills northern highway staying north of VV_RIVER_MAIN and reaching top/west edges
+    { id: 'vv-diag-nw', tier: 'highway', points: [{ x: 0, y: 220 }, { x: 480, y: 360 }, { x: 820, y: 560 }, { x: 1020, y: 780 }] },
+    { id: 'vv-north-climb', tier: 'highway', points: [{ x: 1020, y: 780 }, { x: 1420, y: 640 }, { x: 2040, y: 680 }, { x: 2660, y: 720 }] },
+    { id: 'vv-north-exit', tier: 'highway', points: [{ x: 2040, y: 680 }, { x: 2060, y: 340 }, { x: 2080, y: 0 }] },
+    // Rail hub approach spur (separate from Euro-Rail east corridor y=620)
     { id: 'vv-rail-spur', tier: 'arterial', points: [{ x: 3000, y: 800 }, { x: 3320, y: 840 }, { x: 3680, y: 820 }, { x: 3680, y: 620 }] },
-    { id: 'vv-east-link', tier: 'avenue', points: [{ x: 3140, y: 1980 }, { x: 3360, y: 1460 }, { x: 3440, y: 1160 }, { x: 3320, y: 840 }] },
-    { id: 'vv-se-exit', tier: 'highway', points: [{ x: 3820, y: 2340 }, { x: 4060, y: 2180 }, { x: 4280, y: 2060 }] },
-    // Car-free Timber Village organic local lanes (strictly local!)
-    { id: 'vv-timber-1', tier: 'local', points: [{ x: 220, y: 2480 }, { x: 460, y: 2400 }, { x: 740, y: 2520 }] },
-    { id: 'vv-timber-2', tier: 'local', points: [{ x: 460, y: 2400 }, { x: 520, y: 2680 }, { x: 420, y: 2940 }] },
+    // Central North-South highway connecting Old Mill Arch, Old Town, South Shore & Eastbank Crossing
+    { id: 'vv-central-ns', tier: 'highway', points: [{ x: 1220, y: 1120 }, { x: 1260, y: 1620 }, { x: 1540, y: 2080 }, { x: 1980, y: 2480 }, { x: 2660, y: 2560 }, { x: 3120, y: 2620 }, { x: 3640, y: 2680 }] },
+    { id: 'vv-south-bend-link', tier: 'avenue', points: [{ x: 2660, y: 2560 }, { x: 2860, y: 2260 }] },
+    { id: 'vv-south-exit', tier: 'highway', points: [{ x: 1980, y: 2480 }, { x: 1980, y: 2840 }, { x: 1980, y: 3200 }] },
+    // Car-free Timber Village local lanes connected into Meadow / South ring at (780, 2380)
+    { id: 'vv-timber-1', tier: 'local', points: [{ x: 220, y: 2520 }, { x: 460, y: 2420 }, { x: 780, y: 2380 }] },
+    { id: 'vv-timber-2', tier: 'local', points: [{ x: 460, y: 2420 }, { x: 520, y: 2700 }, { x: 420, y: 2960 }] },
   ],
   starterStops: [
     { name: 'Meadow Square', districtId: 'vv-meadow', pos: { x: 540, y: 1620 } },

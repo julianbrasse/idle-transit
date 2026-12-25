@@ -43,7 +43,9 @@ export interface RiverDef {
 export interface DepotState {
   id: string;
   name: string;
+  mode: TransitMode;
   pos: Vec2;
+  drivewayPos?: Vec2;
   roadSnapPos?: Vec2;
   level: number; // 1..5
   isStarter?: boolean;
@@ -56,9 +58,12 @@ export type RushPhase = 'dawn' | 'morning-rush' | 'midday' | 'evening-rush' | 'n
 
 export type ResearchBranch = 'operations' | 'civic';
 
+export type AutoBackupCadence = 'off' | 'daily' | 'weekly' | 'monthly';
+
 export type MasterplanUpgradeId =
   | 'platform-cap'
   | 'fleet-speed'
+  | 'unit-capacity'
   | 'line-fleet-cap'
   | 'hub-clearing'
   | 'interchange-flow'
@@ -367,6 +372,8 @@ export interface VehicleState {
   pendingBoard?: boolean;
   reliability: number;
   brokenDown: boolean;
+  serviceState?: 'active' | 'parked' | 'servicing' | 'broken';
+  servicingDepotId?: string;
   atStationId: string | null;
   pos: Vec2;
   angle: number;
@@ -394,6 +401,9 @@ export interface TransitLineState {
   variantId: string;
   scheduleMatrix?: LineScheduleMatrix;
   schedulePreset?: SchedulePresetId | 'custom';
+  trackCondition?: number; // 0..100
+  autoRecallPct?: number; // 0 | 25 | 40 | 55
+  nightFareSurchargePct?: number; // 0 | 25 | 50 | 75
   recentEarnings?: Array<{ tSec: number; amount: number }>;
   cashPerMin?: number;
   isLoop: boolean;
@@ -557,6 +567,8 @@ export interface CompanyState {
   theme: ThemeMode;
   muted: boolean;
   notificationsEnabled?: boolean;
+  autoBackupCadence?: AutoBackupCadence;
+  lastAutoBackupUtcMs?: number;
   corporateGrantSentCount: number;
   onboardingStep: number;
   prestigeCount: number;
@@ -566,7 +578,7 @@ export interface CompanyState {
 }
 
 export interface GameState {
-  schemaVersion: 13;
+  schemaVersion: 14;
   company: CompanyState | null;
   activeCityId: CityId;
   cities: Record<CityId, CityState>;

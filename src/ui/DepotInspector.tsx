@@ -1,9 +1,20 @@
 import { useState } from 'react';
-import { DEPOT_AUTO_REPAIR_SEC, DEPOT_BAY_CAPACITY, MAX_DEPOT_LEVEL } from '../sim/catalog';
-import { formatMoney, getCityDepotAutoRepairSec, getCityDepotCapacity, getDepotUpgradeCost } from '../sim/economy';
+import {
+  DEPOT_AUTO_REPAIR_SEC,
+  DEPOT_BAY_CAPACITY,
+  DEPOT_TRACK_AUTO_MAINT_LEVEL,
+  MAX_DEPOT_LEVEL,
+  MODE_DEPOT_META,
+} from '../sim/catalog';
+import {
+  formatMoney,
+  getDepotUpgradeCost,
+  getModeDepotAutoRepairSec,
+  getModeDepotCapacity,
+} from '../sim/economy';
 import type { CityState, CompanyState, DepotState } from '../sim/types';
 import { Badge, Button, IconButton, UpgradeRow } from './kit';
-import { IconClose, IconRename, IconTrash } from './Icons';
+import { IconClose, IconRename, IconTrash, ModeIcon } from './Icons';
 
 export interface DepotInspectorProps {
   depot: DepotState;
@@ -12,6 +23,7 @@ export interface DepotInspectorProps {
   onClose: () => void;
   onUpgrade: (depotId: string) => void;
   onRename: (depotId: string, name: string) => void;
+  onMove?: (depotId: string) => void;
   onDelete: (depotId: string) => void;
 }
 
@@ -22,17 +34,23 @@ export function DepotInspector({
   onClose,
   onUpgrade,
   onRename,
+  onMove,
   onDelete,
 }: DepotInspectorProps) {
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(depot.name);
 
-  const curBays = DEPOT_BAY_CAPACITY[depot.level] ?? 6;
+  const mode = depot.mode ?? 'bus';
+  const modeMeta = MODE_DEPOT_META[mode];
+  const curBays = DEPOT_BAY_CAPACITY[depot.level] ?? 4;
   const nextBays = depot.level < MAX_DEPOT_LEVEL ? DEPOT_BAY_CAPACITY[depot.level + 1] : curBays;
   const curRepair = DEPOT_AUTO_REPAIR_SEC[depot.level] ?? 0;
   const nextRepair = depot.level < MAX_DEPOT_LEVEL ? DEPOT_AUTO_REPAIR_SEC[depot.level + 1] : curRepair;
-  const cityTotalBays = getCityDepotCapacity(city, company);
-  const bestRepair = getCityDepotAutoRepairSec(city);
+  const modeTotalBays = getModeDepotCapacity(city, company, mode);
+  const modeVehicles = city.vehicles.filter((v) => v.mode === mode);
+  const activeCount = modeVehicles.filter((v) => !v.brokenDown && v.serviceState !== 'parked' && v.serviceState !== 'servicing').length;
+  const restingCount = modeVehicles.filter((v) => v.serviceState === 'parked' || v.serviceState === 'servicing').length;
+  const bestRepair = getModeDepotAutoRepairSec(city, mode);
   const upgCost = getDepotUpgradeCost(depot.level);
   const isMax = depot.level >= MAX_DEPOT_LEVEL;
 
@@ -67,6 +85,7 @@ export function DepotInspector({
             </form>
           ) : (
             <div className="inspector-title-row">
+              <ModeIcon mode={mode} size={15} />
               <strong>{depot.name}</strong>
               <IconButton
                 size="sm"
@@ -81,8 +100,11 @@ export function DepotInspector({
             </div>
           )}
           <div className="inspector-sub">
-            <Badge tone="cyan">Lv {depot.level}/{MAX_DEPOT_LEVEL}</Badge>
-            {depot.isStarter && <Badge tone="gold">Central HQ Depot</Badge>}
+            <Badge tone="cyan">{modeMeta.shortName}</Badge>
+            <Badge tone="muted">Lv {depot.level}/{MAX_DEPOT_LEVEL}</Badge>
+            {depot.level >= DEPOT_TRACK_AUTO_MAINT_LEVEL && (
+              <Badge tone="emerald">Track Auto-Maint</Badge>
+            )}
           </div>
         </div>
         <IconButton size="sm" aria-label="Close" onClick={onClose}>
@@ -92,14 +114,16 @@ export function DepotInspector({
 
       <div className="depot-stats-grid">
         <div className="depot-stat-box">
-          <span>City Bays Used</span>
+          <span>Mode Bays</span>
           <strong className="mono">
-            {city.vehicles.length} / {cityTotalBays}
+            {modeVehicles.length} / {modeTotalBays}
           </strong>
         </div>
         <div className="depot-stat-box">
-          <span>This Depot</span>
-          <strong className="mono">{curBays} bays</strong>
+          <span>Active / Bay</span>
+          <strong className="mono">
+            {activeCount} / {restingCount}
+          </strong>
         </div>
         <div className="depot-stat-box">
           <span>Auto-Repair</span>
@@ -108,13 +132,13 @@ export function DepotInspector({
       </div>
 
       <UpgradeRow
-        title="Expand Depot Bays & Repair Crew"
+        title="Expand Bays & Repair Crew"
         deltaText={
           isMax
-            ? `${curBays} bays · ${curRepair}s auto-repair`
+            ? `${curBays} bays · ${curRepair}s repair · Auto track`
             : `${curBays} → ${nextBays} bays · ${
-                nextRepair > 0 ? `${curRepair > 0 ? `${curRepair}s → ` : ''}${nextRepair}s auto-repair` : 'Lv 2 unlocks auto-repair'
-              }`
+                nextRepair > 0 ? `${curRepair > 0 ? `${curRepair}s → ` : ''}${nextRepair}s repair` : 'Lv 2 auto-repair'
+              }${depot.level + 1 === DEPOT_TRACK_AUTO_MAINT_LEVEL ? ' · Auto track!' : ''}`
         }
         level={depot.level}
         maxLevel={MAX_DEPOT_LEVEL}
@@ -124,13 +148,18 @@ export function DepotInspector({
         onUpgrade={() => onUpgrade(depot.id)}
       />
 
-      {!depot.isStarter && (
-        <div className="depot-footer">
-          <Button size="sm" variant="danger" icon={<IconTrash size={14} />} onClick={() => onDelete(depot.id)}>
-            Demolish Depot (50% refund)
+      <div className="depot-footer" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {onMove && (
+          <Button id="depot-move-btn" size="sm" variant="surface" onClick={() => onMove(depot.id)}>
+            Move ($75)
           </Button>
-        </div>
-      )}
+        )}
+        {!depot.isStarter && (
+          <Button size="sm" variant="danger" icon={<IconTrash size={14} />} onClick={() => onDelete(depot.id)}>
+            Demolish (50%)
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

@@ -7,8 +7,18 @@ import {
   getAchievementFareMultiplier,
   getAchievementMetricValue,
 } from '../sim/engine';
-import { parseGameState, serializeGameState } from '../sim/storage';
-import type { GameState } from '../sim/types';
+import {
+  exportBackupToFile,
+  loadAutoBackups,
+  loadGistSyncConfig,
+  pullSaveFromGist,
+  pushSaveToGist,
+  saveAutoBackupSnapshot,
+  saveGistSyncConfig,
+  type AutoBackupSnapshot,
+} from '../sim/backups';
+import { parseGameState, serializeLeanBackup } from '../sim/storage';
+import type { AutoBackupCadence, GameState } from '../sim/types';
 import {
   IconAnalytics,
   IconBook,
@@ -35,6 +45,7 @@ interface CompanyModalProps {
   onToggleTheme: () => void;
   onToggleMute: () => void;
   onToggleNotifications: () => void;
+  onSetAutoBackupCadence?: (cadence: AutoBackupCadence) => void;
   onImportCustomMap?: (rawJson: string) => { ok: boolean; message: string };
   onChangeLiveryColor: (hex: string) => void;
   onImportSave: (imported: GameState) => void;
@@ -69,6 +80,7 @@ export function CompanyModal({
   onToggleTheme,
   onToggleMute,
   onToggleNotifications,
+  onSetAutoBackupCadence,
   onImportCustomMap,
   onChangeLiveryColor,
   onImportSave,
@@ -83,6 +95,9 @@ export function CompanyModal({
   const [importText, setImportText] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [autoSnaps, setAutoSnaps] = useState<AutoBackupSnapshot[]>(() => loadAutoBackups());
+  const [gistCfg, setGistCfg] = useState(() => loadGistSyncConfig());
+  const [gistBusy, setGistBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const busiestStation = city.stations
@@ -113,28 +128,51 @@ export function CompanyModal({
     }
   };
 
-  const handleExportFile = () => {
-    const json = serializeGameState(state);
-    const now = new Date();
-    const dd = String(now.getDate()).padStart(2, '0');
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const yy = String(now.getFullYear()).slice(-2);
-    const filename = `idletransit_backup_${dd}${mm}${yy}.json`;
-    try {
-      const blob = new Blob([json], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setFeedback(`Downloaded ${filename}.`);
-    } catch {
-      setImportText(json);
-      setFeedback('Could not start download — JSON placed below to copy.');
+  const handleExportFile = async () => {
+    const res = await exportBackupToFile(state);
+    setFeedback(res.message);
+    if (res.method === 'fallback') setImportText(res.json);
+  };
+
+  const handleSnapshotNow = () => {
+    const snap = saveAutoBackupSnapshot(state);
+    if (snap) {
+      setAutoSnaps(loadAutoBackups());
+      setFeedback(`Saved snapshot (${Math.max(1, Math.round(snap.sizeBytes / 1024))} KB).`);
     }
+  };
+
+  const handleRestoreSnap = (snap: AutoBackupSnapshot) => {
+    const parsed = parseGameState(snap.payload);
+    if (!parsed || !parsed.company) {
+      setFeedback('Could not parse selected snapshot.');
+      return;
+    }
+    onImportSave(parsed);
+    setFeedback(`Restored snapshot from ${new Date(snap.createdAtUtcMs).toLocaleString()}.`);
+  };
+
+  const handleGistPush = async () => {
+    setGistBusy(true);
+    saveGistSyncConfig(gistCfg);
+    const res = await pushSaveToGist(state, gistCfg);
+    setGistBusy(false);
+    if (res.gistId) {
+      setGistCfg((prev) => ({ ...prev, gistId: res.gistId!, lastSyncUtcMs: Date.now() }));
+    }
+    setFeedback(res.message);
+  };
+
+  const handleGistPull = async () => {
+    setGistBusy(true);
+    saveGistSyncConfig(gistCfg);
+    const res = await pullSaveFromGist(gistCfg);
+    setGistBusy(false);
+    if (res.ok && res.state) {
+      onImportSave(res.state);
+      setGistCfg((prev) => ({ ...prev, lastSyncUtcMs: Date.now() }));
+    }
+    setFeedback(res.message);
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -156,13 +194,13 @@ export function CompanyModal({
   };
 
   const handleCopyExport = async () => {
-    const json = serializeGameState(state);
+    const json = serializeLeanBackup(state);
     try {
       await navigator.clipboard.writeText(json);
-      setFeedback('Save JSON copied to clipboard.');
+      setFeedback(`Lean backup JSON (${Math.max(1, Math.round(json.length / 1024))} KB) copied.`);
     } catch {
       setImportText(json);
-      setFeedback('Save JSON placed below for manual copy.');
+      setFeedback('Lean backup JSON placed below for manual copy.');
     }
   };
 
@@ -524,7 +562,7 @@ export function CompanyModal({
             })}
           </div>
 
-          <div className="panel-block">
+          <div className="panel-block" id="hq-backups-panel">
             <div className="section-label">Offline Save Backup</div>
             <input
               ref={fileInputRef}
@@ -564,6 +602,62 @@ export function CompanyModal({
                 Import Pasted JSON
               </button>
             </div>
+
+            {onSetAutoBackupCadence && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+                <div className="panel-row">
+                  <span style={{ fontSize: 12, fontWeight: 700 }}>Auto-Backup Schedule</span>
+                  <button
+                    id="backup-snapshot-now-btn"
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={handleSnapshotNow}
+                  >
+                    Save Snapshot
+                  </button>
+                </div>
+                <div className="pill-choice-row" id="backup-cadence-row">
+                  {(['off', 'daily', 'weekly', 'monthly'] as AutoBackupCadence[]).map((cad) => (
+                    <button
+                      key={cad}
+                      id={`backup-cadence-${cad}`}
+                      type="button"
+                      className={`pill-choice-btn ${(company.autoBackupCadence ?? 'off') === cad ? 'active' : ''}`}
+                      onClick={() => {
+                        onSetAutoBackupCadence(cad);
+                        setFeedback(`Auto-backup set to ${cad}.`);
+                      }}
+                    >
+                      {cad[0].toUpperCase() + cad.slice(1)}
+                    </button>
+                  ))}
+                </div>
+                {autoSnaps.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }} id="backup-snapshots-list">
+                    {autoSnaps.map((snap) => (
+                      <div key={snap.id} className="backup-snap-row">
+                        <div style={{ minWidth: 0 }}>
+                          <div className="mono" style={{ fontSize: 11, fontWeight: 700 }}>
+                            {new Date(snap.createdAtUtcMs).toLocaleString()}
+                          </div>
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            {snap.companyName} · {Math.max(1, Math.round(snap.sizeBytes / 1024))} KB
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          onClick={() => handleRestoreSnap(snap)}
+                        >
+                          Restore
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <textarea
               className="text-input"
               style={{ height: 64, padding: 8, fontSize: 12, fontFamily: 'var(--font-mono)', resize: 'none' }}
@@ -572,6 +666,64 @@ export function CompanyModal({
               onChange={(e) => setImportText(e.target.value)}
             />
             {feedback && <div style={{ fontSize: 12, color: 'var(--signal-cyan)' }}>{feedback}</div>}
+          </div>
+
+          <div className="panel-block" id="hq-gist-sync-panel">
+            <div className="section-label">Cloud Sync (GitHub Gist · Optional)</div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              Zero-server cross-device sync using your own private GitHub Gist. Your token stays strictly on this device.
+            </div>
+            <input
+              id="gist-token-input"
+              type="password"
+              className="text-input mono"
+              placeholder="GitHub token (gist scope)"
+              value={gistCfg.token}
+              onChange={(e) => {
+                const next = { ...gistCfg, token: e.target.value };
+                setGistCfg(next);
+                saveGistSyncConfig(next);
+              }}
+            />
+            <input
+              id="gist-id-input"
+              type="text"
+              className="text-input mono"
+              placeholder="Gist ID (auto-created on first push)"
+              value={gistCfg.gistId}
+              onChange={(e) => {
+                const next = { ...gistCfg, gistId: e.target.value.trim() };
+                setGistCfg(next);
+                saveGistSyncConfig(next);
+              }}
+            />
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                id="gist-push-btn"
+                type="button"
+                className="btn-secondary btn-sm"
+                style={{ flex: 1 }}
+                disabled={gistBusy || !gistCfg.token.trim()}
+                onClick={handleGistPush}
+              >
+                {gistBusy ? 'Syncing...' : 'Push to Gist'}
+              </button>
+              <button
+                id="gist-pull-btn"
+                type="button"
+                className="btn-secondary btn-sm"
+                style={{ flex: 1 }}
+                disabled={gistBusy || !gistCfg.gistId.trim()}
+                onClick={handleGistPull}
+              >
+                {gistBusy ? 'Syncing...' : 'Pull from Gist'}
+              </button>
+            </div>
+            {gistCfg.lastSyncUtcMs && (
+              <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                Last synced: {new Date(gistCfg.lastSyncUtcMs).toLocaleString()}
+              </div>
+            )}
           </div>
 
           <div className="panel-block">

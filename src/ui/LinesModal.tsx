@@ -6,13 +6,10 @@ import {
 } from '../sim/catalog';
 import {
   formatMoney,
-  getCityDepotAutoRepairSec,
   getCityDepotCapacity,
   getLineTicketFare,
   getLineTrafficSpeedMult,
   getLineVehicleCap,
-  getNextDepotBuildCost,
-  getVariantEffectiveStats,
 } from '../sim/engine';
 import type {
   CityState,
@@ -23,32 +20,36 @@ import type {
   TransitMode,
 } from '../sim/types';
 import {
-  IconChevronDown,
-  IconChevronUp,
+  IconDown,
   IconEditRoute,
   IconLines,
   IconPlus,
-  IconResearch,
+  IconUp,
   ModeIcon,
 } from './Icons';
 import { LineDetailsPanel } from './LineDetailsPanel';
-import { Badge, Button, Card, IconButton, Modal, StatBar } from './kit';
+import { Badge, Button, IconButton, Modal, StatBar } from './kit';
 
 interface LinesModalProps {
   company: CompanyState;
   city: CityState;
   initialExpandedLineId?: string | null;
   onClose: () => void;
+  onOpenFares?: () => void;
+  onOpenResearch?: () => void;
   onBuyVehicle: (lineId: string) => void;
   onSellVehicle: (lineId: string) => void;
-  onUpgradeLine: (lineId: string, kind: 'capacity' | 'lanes' | 'depot') => void;
+  onRecallVehicle?: (vehicleId: string) => void;
+  onServiceTrack?: (lineId: string) => void;
+  onSetAutoRecall?: (lineId: string, pct: number) => void;
+  onSetNightFareSurcharge?: (lineId: string, pct: number) => void;
   onSelectVariant: (lineId: string, variantId: string) => void;
   onUnlockVariant: (variantId: string) => void;
   onUpgradeVariant: (variantId: string) => void;
-  onStartCreateLine: () => void;
-  onStartPlaceDepot?: () => void;
   onPlaceOnLine: (lineId: string) => void;
-  onEditRoute: (lineId: string) => void;
+  onCreateNewLine: () => void;
+  onEditLineRoute: (lineId: string) => void;
+  onStartBuildDepot?: (mode?: TransitMode) => void;
   onToggleLoop: (lineId: string) => void;
   onSetLineCode: (lineId: string, code: string) => void;
   onSetLineColor: (lineId: string, hex: string) => void;
@@ -57,27 +58,30 @@ interface LinesModalProps {
   onChangeLineMode: (lineId: string, mode: TransitMode) => void;
   onSetLineSchedulePreset?: (lineId: string, presetId: SchedulePresetId) => void;
   onSetLinePeriodFrequency?: (lineId: string, period: DayPeriod, freq: ScheduleFrequency) => void;
-  onOpenResearch: () => void;
-  onOpenFares: () => void;
+  onOpenResearchModes?: () => void;
+  onFocusStation?: (stationId: string) => void;
 }
-
-const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
 
 export function LinesModal({
   company,
   city,
-  initialExpandedLineId,
+  initialExpandedLineId = null,
   onClose,
+  onOpenFares,
+  onOpenResearch,
   onBuyVehicle,
   onSellVehicle,
-  onUpgradeLine,
+  onRecallVehicle,
+  onServiceTrack,
+  onSetAutoRecall,
+  onSetNightFareSurcharge,
   onSelectVariant,
   onUnlockVariant,
   onUpgradeVariant,
-  onStartCreateLine,
-  onStartPlaceDepot,
   onPlaceOnLine,
-  onEditRoute,
+  onCreateNewLine,
+  onEditLineRoute,
+  onStartBuildDepot,
   onToggleLoop,
   onSetLineCode,
   onSetLineColor,
@@ -86,79 +90,42 @@ export function LinesModal({
   onChangeLineMode,
   onSetLineSchedulePreset,
   onSetLinePeriodFrequency,
-  onOpenResearch,
-  onOpenFares,
+  onOpenResearchModes,
+  onFocusStation,
 }: LinesModalProps) {
-  const [filterMode, setFilterMode] = useState<'all' | TransitMode>('all');
   const [expandedId, setExpandedId] = useState<string | null>(
-    initialExpandedLineId ?? (city.lines.length === 1 ? city.lines[0].id : null)
+    initialExpandedLineId ?? null
   );
+  const [filterMode, setFilterMode] = useState<'all' | TransitMode>('all');
 
-  const unlockedModes = MODE_ORDER.filter((m) => (company.unlockedTechModes ?? ['bus']).includes(m));
-  const lockedModes = MODE_ORDER.filter((m) => !(company.unlockedTechModes ?? ['bus']).includes(m));
+  const unlockedModes = MODE_ORDER.filter((m) =>
+    (company.unlockedTechModes ?? ['bus']).includes(m)
+  );
   const visibleLines =
     filterMode === 'all' ? city.lines : city.lines.filter((l) => l.mode === filterMode);
+  const totalDepotBays = getCityDepotCapacity(city, company);
   const depotCount = city.depots?.length ?? 0;
-  const totalBays = getCityDepotCapacity(city, company);
-  const autoRepairSec = getCityDepotAutoRepairSec(city);
-  const nextDepotCost = getNextDepotBuildCost(city);
-  const baysFull = city.vehicles.length >= totalBays;
 
   return (
     <Modal
       id="lines-modal"
       title="Lines & Fleet"
       icon={<IconLines size={18} />}
-      headerRight={
-        <>
-          <Button variant="surface" size="sm" onClick={onOpenFares}>
-            Fares
-          </Button>
-          <Button
-            variant="surface"
-            size="sm"
-            icon={<IconResearch size={13} />}
-            onClick={onOpenResearch}
-          >
-            {company.blueprints} BP
-          </Button>
-        </>
-      }
       onClose={onClose}
       closeLabel="Close Lines"
-    >
-      {/* Physical Fleet Depots Summary Card */}
-      <Card tone={baysFull ? 'gold' : 'default'}>
-        <div className="panel-row" style={{ gap: 8, flexWrap: 'wrap' }}>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontWeight: 800, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <span>Fleet Depots ({depotCount})</span>
-              <Badge tone={baysFull ? 'coral' : 'cyan'}>
-                Bays {city.vehicles.length}/{totalBays}
-              </Badge>
-              <Badge tone={autoRepairSec > 0 ? 'emerald' : 'muted'}>
-                {autoRepairSec > 0 ? `Auto-Repair ${autoRepairSec}s` : 'Repair: Lv 2+'}
-              </Badge>
-            </div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-              Physical map depots provide citywide vehicle bays and Lv 2+ auto-repair — zero upkeep taxes. Tap any depot on the map to upgrade it.
-            </div>
-          </div>
-          {onStartPlaceDepot && (
-            <Button
-              id="lines-place-depot-btn"
-              variant={city.cash >= nextDepotCost ? 'primary' : 'surface'}
-              size="sm"
-              icon={<IconPlus size={13} />}
-              disabled={city.cash < nextDepotCost}
-              onClick={onStartPlaceDepot}
-            >
-              Place Depot · {formatMoney(nextDepotCost)}
+      headerRight={
+        <>
+          <Badge tone={city.vehicles.length > totalDepotBays ? 'coral' : 'cyan'}>
+            {depotCount} Depots · {city.vehicles.length}/{totalDepotBays} bays
+          </Badge>
+          {onOpenFares && (
+            <Button variant="surface" size="sm" onClick={onOpenFares}>
+              Fares
             </Button>
           )}
-        </div>
-      </Card>
-
+        </>
+      }
+    >
       {/* Mode Filter Bar */}
       <div className="lines-filter-row" role="tablist" aria-label="Filter lines by mode">
         <button
@@ -204,17 +171,19 @@ export function LinesModal({
       {visibleLines.map((line) => {
         const isExpanded = expandedId === line.id;
         const activeVar = getVariantById(line.variantId);
-        const activeStats = getVariantEffectiveStats(activeVar, company);
         const vehicles = city.vehicles.filter((v) => v.lineId === line.id);
-        const lineCap = getLineVehicleCap(line, company, city);
-        const nonHubStops = line.stopIds.filter(
-          (id) => !city.stations.find((s) => s.id === id)?.isHub
+        const activeVehCount = vehicles.filter(
+          (v) => !v.brokenDown && v.serviceState !== 'parked' && v.serviceState !== 'servicing'
         ).length;
+        const brokenCount = vehicles.filter((v) => v.brokenDown).length;
+        const lowCondCount = vehicles.filter((v) => !v.brokenDown && v.reliability < 35).length;
+        const lineCap = getLineVehicleCap(line, company, city);
         const loadPct = Math.round(line.loadFactor * 100);
-        const trafficMult = getLineTrafficSpeedMult(city, line);
+        const trackPct = Math.round(line.trackCondition ?? 100);
+        const trafficMult = getLineTrafficSpeedMult(city, line, company);
         const trafficPenaltyPct = Math.round((1 - trafficMult) * 100);
         const isSurface = MODE_META[line.mode].isSurfaceRoad;
-        const ticketFare = getLineTicketFare(city, company, line);
+        const fare = getLineTicketFare(city, company, line);
 
         return (
           <div
@@ -222,76 +191,64 @@ export function LinesModal({
             id={`line-card-${line.code}`}
             className={`panel-block line-card ${isExpanded ? 'expanded' : 'collapsed'}`}
           >
-            {/* Compact Always-Visible Header */}
-            <div className="line-card-header">
+            {/* Clean 2-Row Collapsed Header */}
+            <div className="lc-row-top">
               <button
                 id={`lines-toggle-${line.code}`}
                 type="button"
                 className="line-card-toggle"
                 onClick={() => setExpandedId(isExpanded ? null : line.id)}
                 aria-expanded={isExpanded}
+                style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10 }}
               >
                 <span
                   className="route-code"
-                  style={{ background: line.color, minWidth: 36, textAlign: 'center' }}
+                  style={{ background: line.color, minWidth: 38, textAlign: 'center', flexShrink: 0 }}
                 >
                   {line.code}
                 </span>
-                <div style={{ minWidth: 0, textAlign: 'left', flex: 1 }}>
-                  <div
-                    style={{
-                      fontWeight: 900,
-                      fontSize: 13.5,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      flexWrap: 'wrap',
-                    }}
-                  >
+                <div style={{ minWidth: 0, flex: 1, textAlign: 'left' }}>
+                  <div className="lc-title">
                     <ModeIcon mode={line.mode} size={14} />
                     <span>{MODE_META[line.mode].shortLabel}</span>
-                    <Badge tone="cyan">${ticketFare.toFixed(2)}</Badge>
-                    <Badge tone="emerald">{formatMoney(line.cashPerMin ?? 0)}/m</Badge>
-                    {isSurface && trafficPenaltyPct > 0 && (
-                      <Badge tone="coral">-{trafficPenaltyPct}% traffic</Badge>
-                    )}
-                    {!isSurface && <Badge tone="emerald">Grade-sep</Badge>}
+                    <span className="lc-model-sub">· {activeVar.manufacturer}</span>
                   </div>
-                  <div className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                    <strong>
-                      {vehicles.length}/{lineCap}
-                    </strong>{' '}
-                    units · {nonHubStops}/{activeVar.maxStops} stops · {loadPct}% load ·{' '}
-                    {activeVar.manufacturer}
-                    {activeStats.rank > 0 ? ` Mk ${ROMAN[activeStats.rank]}` : ''}
+                  <div className="lc-row-meta mono">
+                    <span>{activeVehCount}/{lineCap}</span>
+                    <span>·</span>
+                    <span>{loadPct}%</span>
+                    <span>·</span>
+                    <span>T{trackPct}%</span>
+                    {brokenCount > 0 && <Badge tone="coral">{brokenCount}!</Badge>}
+                    {brokenCount === 0 && lowCondCount > 0 && <Badge tone="gold">{lowCondCount}</Badge>}
+                    {isSurface && trafficPenaltyPct >= 15 && <Badge tone="coral">-{trafficPenaltyPct}%</Badge>}
                   </div>
                 </div>
               </button>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-                <Button
-                  id={`lines-edit-route-${line.code}`}
-                  variant="surface"
-                  size="sm"
-                  icon={<IconEditRoute size={13} />}
-                  onClick={() => onEditRoute(line.id)}
-                  title="Edit this line directly on the map"
-                >
-                  Map
-                </Button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                <Badge tone="emerald">{formatMoney(line.cashPerMin ?? 0)}/m</Badge>
                 <IconButton
                   size="sm"
-                  onClick={() => setExpandedId(isExpanded ? null : line.id)}
-                  aria-label={isExpanded ? `Collapse ${line.code}` : `Expand ${line.code}`}
+                  aria-label={`Edit ${line.code} on map`}
+                  title={`Edit ${line.code} route on map`}
+                  onClick={() => onEditLineRoute(line.id)}
                 >
-                  {isExpanded ? <IconChevronUp size={15} /> : <IconChevronDown size={15} />}
+                  <IconEditRoute size={14} />
+                </IconButton>
+                <IconButton
+                  size="sm"
+                  aria-label={isExpanded ? `Collapse ${line.code}` : `Expand ${line.code}`}
+                  onClick={() => setExpandedId(isExpanded ? null : line.id)}
+                >
+                  {isExpanded ? <IconUp size={15} /> : <IconDown size={15} />}
                 </IconButton>
               </div>
             </div>
 
             <StatBar
               pct={Math.max(4, loadPct)}
-              height={6}
+              height={4}
               color={
                 loadPct >= 88
                   ? 'var(--signal-crimson)'
@@ -306,9 +263,13 @@ export function LinesModal({
                 company={company}
                 city={city}
                 line={line}
+                fareDisplay={fare}
                 onBuyVehicle={onBuyVehicle}
                 onSellVehicle={onSellVehicle}
-                onUpgradeLine={onUpgradeLine}
+                onRecallVehicle={onRecallVehicle}
+                onServiceTrack={onServiceTrack}
+                onSetAutoRecall={onSetAutoRecall}
+                onSetNightFareSurcharge={onSetNightFareSurcharge}
                 onSelectVariant={onSelectVariant}
                 onUnlockVariant={onUnlockVariant}
                 onUpgradeVariant={onUpgradeVariant}
@@ -321,43 +282,52 @@ export function LinesModal({
                 onChangeLineMode={onChangeLineMode}
                 onSetLineSchedulePreset={onSetLineSchedulePreset}
                 onSetLinePeriodFrequency={onSetLinePeriodFrequency}
-                onOpenFares={onOpenFares}
+                onStartBuildDepot={onStartBuildDepot}
+                onOpenResearch={onOpenResearch ?? onOpenResearchModes}
+                onFocusStation={onFocusStation}
               />
             )}
           </div>
         );
       })}
 
-      {/* Create New Line on Map + Research Modes */}
-      <div className="panel-block" style={{ gap: 8 }}>
-        <div className="section-label">Expand Network</div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      {/* Bottom CTAs */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8 }}>
           <Button
             id="lines-create-on-map-btn"
             variant="primary"
-            size="sm"
-            icon={<IconPlus size={14} />}
-            style={{ flex: 1 }}
-            onClick={onStartCreateLine}
+            size="md"
+            icon={<IconPlus size={15} />}
+            onClick={onCreateNewLine}
+            fullWidth
           >
-            Create New Line on Map
+            New Line on Map
           </Button>
-          {lockedModes.length > 0 && (
+          {onStartBuildDepot && (
             <Button
-              id="lines-research-modes-btn"
-              variant="accent"
-              size="sm"
-              icon={<IconResearch size={14} />}
-              onClick={onOpenResearch}
+              id="lines-build-depot-btn"
+              variant="surface"
+              size="md"
+              icon={<IconPlus size={15} />}
+              onClick={() => onStartBuildDepot(filterMode === 'all' ? 'bus' : filterMode)}
+              fullWidth
             >
-              Research New Modes ({lockedModes.length})
+              Build Depot
             </Button>
           )}
         </div>
-        <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-          Pick stops, line code, and color directly on the map. Ticket fares are tuned per mode in
-          Fares &amp; Finance.
-        </div>
+        {onOpenResearchModes && (
+          <Button
+            id="lines-research-modes-btn"
+            variant="surface"
+            size="md"
+            onClick={onOpenResearchModes}
+            fullWidth
+          >
+            Upgrade Models &amp; Unlock Modes in Research →
+          </Button>
+        )}
       </div>
     </Modal>
   );

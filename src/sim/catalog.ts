@@ -44,9 +44,25 @@ export const MAX_VARIANT_RANK = 5;
 
 export const MAX_DEPOT_LEVEL = 5;
 export const DEPOT_BUILD_BASE_COST = 1400;
-export const DEPOT_BAY_CAPACITY = [0, 6, 9, 13, 18, 24];
+export const DEPOT_BAY_CAPACITY = [0, 4, 6, 8, 11, 14];
 export const DEPOT_UPGRADE_COSTS = [0, 1200, 2800, 6500, 15000];
 export const DEPOT_AUTO_REPAIR_SEC = [0, 0, 14, 9, 5, 2.5];
+export const DEPOT_TRACK_AUTO_MAINT_LEVEL = 3;
+
+export const MODE_DEPOT_META: Record<
+  TransitMode,
+  { name: string; shortName: string; baseCost: number; isWaterfront?: boolean }
+> = {
+  bus: { name: 'Bus Depot', shortName: 'Bus Depot', baseCost: 1100 },
+  tram: { name: 'Tram Yard', shortName: 'Tram Yard', baseCost: 1500 },
+  ferry: { name: 'Marine Drydock', shortName: 'Drydock', baseCost: 1650, isWaterfront: true },
+  cable: { name: 'Cable Car Yard', shortName: 'Cable Yard', baseCost: 1900 },
+  metro: { name: 'Metro Rail Yard', shortName: 'Metro Yard', baseCost: 2600 },
+  elevated: { name: 'Rail Ops Depot', shortName: 'Rail Depot', baseCost: 2900 },
+};
+
+export const AUTO_RECALL_THRESHOLDS = [0, 25, 40, 55] as const;
+export const NIGHT_FARE_SURCHARGES = [0, 25, 50, 75] as const;
 
 export const MODE_INFRA_COST_PER_100PX: Record<TransitMode, number> = {
   bus: 30,
@@ -71,11 +87,12 @@ export const SCHEDULE_FREQUENCIES: Array<{
   speedMult: number;
   wearMult: number;
   regenPerSec: number;
+  activeFleetFraction: number;
 }> = [
-  { value: 0.5, label: 'Low', shortLabel: '0.5×', speedMult: 0.82, wearMult: 0.25, regenPerSec: 2.2 },
-  { value: 1.0, label: 'Normal', shortLabel: '1.0×', speedMult: 1.0, wearMult: 1.0, regenPerSec: 0 },
-  { value: 1.3, label: 'High', shortLabel: '1.3×', speedMult: 1.15, wearMult: 1.35, regenPerSec: 0 },
-  { value: 1.6, label: 'Peak', shortLabel: '1.6×', speedMult: 1.3, wearMult: 1.85, regenPerSec: 0 },
+  { value: 0.5, label: 'Low', shortLabel: '35%', speedMult: 0.9, wearMult: 0.55, regenPerSec: 2.2, activeFleetFraction: 0.35 },
+  { value: 1.0, label: 'Normal', shortLabel: '65%', speedMult: 1.0, wearMult: 1.0, regenPerSec: 0, activeFleetFraction: 0.65 },
+  { value: 1.3, label: 'High', shortLabel: '85%', speedMult: 1.12, wearMult: 1.3, regenPerSec: 0, activeFleetFraction: 0.85 },
+  { value: 1.6, label: 'Peak', shortLabel: '100%', speedMult: 1.24, wearMult: 1.65, regenPerSec: 0, activeFleetFraction: 1.0 },
 ];
 
 export const SCHEDULE_PRESETS: Record<
@@ -974,16 +991,28 @@ export const MASTERPLAN_UPGRADES: MasterplanUpgradeDef[] = [
     perRankLabel: '+20% Hub',
   },
   {
+    id: 'unit-capacity',
+    branch: 'operations',
+    tier: 1,
+    prereqIds: [],
+    name: 'High-Density Interiors',
+    description: 'Increases passenger capacity on every transit vehicle across all cities (replaces per-line capacity upgrades).',
+    maxRank: 6,
+    baseCost: 1,
+    costStep: 1,
+    perRankLabel: '+15% Unit Cap',
+  },
+  {
     id: 'line-fleet-cap',
     branch: 'operations',
     tier: 2,
     prereqIds: ['fleet-speed'],
     name: 'Fleet Dispatch Slots',
-    description: 'Raises the maximum vehicle cap on every transit line worldwide.',
+    description: 'Raises the maximum vehicle cap per line and adds +2 bays to every mode Depot.',
     maxRank: 4,
     baseCost: 2,
     costStep: 2,
-    perRankLabel: '+1 Max Unit/Line',
+    perRankLabel: '+1 Unit/Line · +2 Bays',
   },
   {
     id: 'dispatch-overdrive',
@@ -1113,6 +1142,7 @@ export function createEmptyMasterplanRanks(): Record<MasterplanUpgradeId, number
   return {
     'platform-cap': 0,
     'fleet-speed': 0,
+    'unit-capacity': 0,
     'line-fleet-cap': 0,
     'hub-clearing': 0,
     'interchange-flow': 0,

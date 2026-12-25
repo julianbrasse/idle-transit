@@ -6,7 +6,8 @@ Idle Transit maps are pure JSON data structures (`CityDef`), and you can design,
 
 Open **Map Studio** from the Founding screen, **Settings & HQ → Custom Maps**, **Cities → Open Map Studio**, or directly at `./map-builder.html`:
 
-1. **Choose a Preset:**
+1. **Choose a Preset or Built-in Template (`v0.8.0`):**
+   - **Clone any of the 5 built-in cities** (*Vespera Bay*, *Aurelia Crossing*, *Montclair Basin*, *Solara Peninsula*, *Valenbrook Valley*) as an editable `(Remix)` map!
    - **Silverpine Valley (`4000×2800` Landlocked):** Winding rivers feeding a central glacial lake, forested banks, car-free *Chalet Terrace*, and an eastern Euro-Rail corridor.
    - **Landlocked Valley:** Continental valley map with a central lake and rail terminus.
    - **Island Preset:** Coastal archipelago with airport gateway.

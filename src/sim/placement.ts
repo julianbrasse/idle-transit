@@ -205,6 +205,70 @@ export function findOffRoadDepotSpot(
   return { x: Math.round(nearPos.x + 110), y: Math.round(nearPos.y + 70) };
 }
 
+export function snapDepotBesideRoad(
+  cityDef: CityDef,
+  rawPos: Vec2,
+  mode: TransitMode,
+  maxRoadSnapDist = 120
+): { pos: Vec2; drivewayPos?: Vec2; snapped: boolean } {
+  if (mode === 'ferry') {
+    const shore = snapToShoreline(cityDef, rawPos);
+    return { pos: shore.pos, drivewayPos: undefined, snapped: shore.snapDist <= 180 };
+  }
+  const clamped = clampToPlayBounds(cityDef, rawPos);
+  let bestRoadPt: Vec2 | null = null;
+  let bestNormal: Vec2 | null = null;
+  let bestHalfW = 10;
+  let bestDist = Infinity;
+
+  for (const road of cityDef.roads) {
+    const hw = ROAD_HALF_WIDTH[road.tier] ?? 8;
+    for (let i = 0; i < road.points.length - 1; i++) {
+      const a = road.points[i];
+      const b = road.points[i + 1];
+      const segLen = dist(a, b);
+      if (segLen < 1) continue;
+      const proj = closestPointOnSegment(clamped, a, b);
+      const d = dist(clamped, proj);
+      if (d < bestDist && d <= maxRoadSnapDist) {
+        const dx = clamped.x - proj.x;
+        const dy = clamped.y - proj.y;
+        const mag = Math.hypot(dx, dy);
+        let nx = -(b.y - a.y) / segLen;
+        let ny = (b.x - a.x) / segLen;
+        if (mag > 1) {
+          if (dx * nx + dy * ny < 0) {
+            nx = -nx;
+            ny = -ny;
+          }
+        }
+        bestDist = d;
+        bestRoadPt = proj;
+        bestNormal = { x: nx, y: ny };
+        bestHalfW = hw;
+      }
+    }
+  }
+
+  if (!bestRoadPt || !bestNormal) {
+    return { pos: { x: Math.round(clamped.x), y: Math.round(clamped.y) }, snapped: false };
+  }
+
+  const offset = bestHalfW + 38;
+  const cand: Vec2 = {
+    x: Math.round(bestRoadPt.x + bestNormal.x * offset),
+    y: Math.round(bestRoadPt.y + bestNormal.y * offset),
+  };
+  if (findLandPolygonIndex(cityDef, cand) !== -1 && !isPointOnRoad(cityDef, cand, 28)) {
+    return {
+      pos: cand,
+      drivewayPos: { x: Math.round(bestRoadPt.x), y: Math.round(bestRoadPt.y) },
+      snapped: true,
+    };
+  }
+  return { pos: { x: Math.round(clamped.x), y: Math.round(clamped.y) }, snapped: false };
+}
+
 export function computeSharedCorridorFraction(
   existingLines: TransitLineState[],
   mode: TransitMode,

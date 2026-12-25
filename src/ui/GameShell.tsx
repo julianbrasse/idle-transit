@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { sfx } from '../audio/sfx';
 import { WorldStage } from '../render/WorldStage';
-import { DISPATCHERS, TRANSIT_COLORS, getVariantById } from '../sim/catalog';
+import { DISPATCHERS, MODE_DEPOT_META, TRANSIT_COLORS, getVariantById } from '../sim/catalog';
+import { maybeRunScheduledAutoBackup } from '../sim/backups';
 import { getCityDef, registerCustomCityDefs } from '../sim/cities';
 import { loadCustomCityDefs, saveCustomCityDef, validateCustomCityDef } from '../sim/customMaps';
 import {
@@ -31,9 +32,12 @@ import {
   evaluateNetworkDraft,
   formatMoney,
   getLineVehicleCap,
+  getNextDepotBuildCost,
   getVehicleDeployCost,
   hireDispatcher,
+  moveDepot,
   placeDepot,
+  recallVehicleToDepot,
   removeStationFromLine,
   renameCompany,
   renameDepot,
@@ -44,8 +48,12 @@ import {
   respondToCivicEvent,
   sellVehicle,
   sendCityTransfer,
+  serviceLineTrack,
+  setAutoBackupCadence,
+  setLineAutoRecall,
   setLineCode,
   setLineColor,
+  setLineNightFareSurcharge,
   setLinePeriodFrequency,
   setLineSchedulePreset,
   setLineVariant,
@@ -63,12 +71,11 @@ import {
   upgradeDispatcher,
   upgradeInterchange,
   upgradeInternationalGateway,
-  upgradeLine,
   upgradeStage,
   upgradeVariant,
   type SimEvent,
 } from '../sim/engine';
-import { snapStationToRoadside } from '../sim/placement';
+import { snapStationToRoadside, snapToShoreline } from '../sim/placement';
 import { saveGameToStorage } from '../sim/storage';
 import type {
   BottleneckStage,
@@ -164,6 +171,12 @@ export function GameShell({
   const [selectedDepotId, setSelectedDepotId] = useState<string | null>(null);
   const [selectedDistrictId, setSelectedDistrictId] = useState<string | null>(null);
   const [depotPlaceMode, setDepotPlaceMode] = useState(false);
+  const [depotBuildMode, setDepotBuildMode] = useState<TransitMode>('bus');
+  const [movingDepotId, setMovingDepotId] = useState<string | null>(null);
+  const depotBuildModeRef = useRef<TransitMode>('bus');
+  const movingDepotIdRef = useRef<string | null>(null);
+  depotBuildModeRef.current = depotBuildMode;
+  movingDepotIdRef.current = movingDepotId;
 
   const forceUiSync = () => setUiTick((t) => t + 1);
 
@@ -206,6 +219,7 @@ export function GameShell({
           closeEditor();
         } else if (depotPlaceMode) {
           setDepotPlaceMode(false);
+          setMovingDepotId(null);
           stageRef.current?.setDepotPlaceMode(false);
         } else if (selectedDepotId) {
           setSelectedDepotId(null);
@@ -348,6 +362,14 @@ export function GameShell({
       } else if (ev.kind === 'error') {
         sfx.playCrisisAlert();
         if (ev.message) showToast(ev.message);
+      } else if (ev.kind === 'notice' || ev.kind === 'depot-placed' || ev.kind === 'depot-moved' || ev.kind === 'depot-upgraded') {
+        if (ev.kind === 'depot-placed' || ev.kind === 'depot-moved') {
+          sfx.playPlaceStation();
+          if (ev.pos) stageRef.current?.spawnSurgeRipple(ev.pos.x, ev.pos.y, 0x22d3ee, 160);
+        } else if (ev.kind === 'depot-upgraded') {
+          sfx.playLineUpgrade();
+        }
+        if (ev.message) showToast(ev.message);
       } else if (ev.kind === 'contract-claimed') {
         sfx.playContractClaim();
         if (ev.message) showToast(ev.message);
@@ -390,6 +412,7 @@ export function GameShell({
     const host = hostRef.current;
     if (!host) return;
     sfx.setMuted(Boolean(stateRef.current.company?.muted));
+    maybeRunScheduledAutoBackup(stateRef.current, Date.now());
 
     const stage = new WorldStage(host, {
       onStationTap: (stationId) => {
@@ -410,10 +433,26 @@ export function GameShell({
         });
       },
       onDepotPlaceTap: (worldPos) => {
-        const res = placeDepot(stateRef.current, worldPos);
+        const relocateId = movingDepotIdRef.current;
+        if (relocateId) {
+          const res = moveDepot(stateRef.current, relocateId, worldPos);
+          handleSimEvents(res.events);
+          if (res.ok) {
+            setDepotPlaceMode(false);
+            setMovingDepotId(null);
+            stageRef.current?.setDepotPlaceMode(false);
+            setSelectedDepotId(relocateId);
+            stageRef.current?.setSelectedDepotId(relocateId);
+            saveGameToStorage(stateRef.current);
+          } else if (res.reason) {
+            showToast(res.reason);
+          }
+          forceUiSync();
+          return;
+        }
+        const res = placeDepot(stateRef.current, worldPos, depotBuildModeRef.current);
         handleSimEvents(res.events);
         if (res.ok) {
-          sfx.playPlaceStation();
           setDepotPlaceMode(false);
           stageRef.current?.setDepotPlaceMode(false);
           if (res.depotId) {
@@ -443,7 +482,10 @@ export function GameShell({
           const isDock = prev.mode === 'ferry';
           let pos = raw;
           let roadSnapPos: Vec2 | undefined;
-          if (!isDock && snapToRoadRef.current) {
+          if (isDock) {
+            const sh = snapToShoreline(cityDef, raw);
+            if (sh.snapDist <= 160) pos = sh.pos;
+          } else if (snapToRoadRef.current) {
             const sn = snapStationToRoadside(cityDef, raw, prev.mode === 'cable' ? 48 : 110);
             pos = sn.pos;
             roadSnapPos = sn.roadSnapPos;
@@ -498,7 +540,10 @@ export function GameShell({
             prev.newStations.find((n) => n.tempId === ref)?.isDock;
           const curCity = stateRef.current.cities[stateRef.current.activeCityId];
           const isExistingDock = curCity.stations.find((s) => s.id === ref)?.isDock;
-          if (!isDraftDock && !isExistingDock && snapToRoadRef.current) {
+          if (isDraftDock || isExistingDock) {
+            const sh = snapToShoreline(cityDef, raw);
+            if (sh.snapDist <= 160) pos = sh.pos;
+          } else if (snapToRoadRef.current) {
             const sn = snapStationToRoadside(cityDef, raw, prev.mode === 'cable' ? 48 : 110);
             pos = sn.pos;
             roadSnapPos = sn.roadSnapPos;
@@ -601,8 +646,10 @@ export function GameShell({
       saveAcc += dt;
       if (saveAcc >= 8) {
         saveAcc = 0;
-        stateRef.current.lastSavedAtMs = Date.now();
+        const nowMs = Date.now();
+        stateRef.current.lastSavedAtMs = nowMs;
         saveGameToStorage(stateRef.current);
+        maybeRunScheduledAutoBackup(stateRef.current, nowMs);
       }
       rafId = requestAnimationFrame(loop);
     };
@@ -681,13 +728,21 @@ export function GameShell({
     setNetworkDraft(null);
     networkDraftRef.current = null;
     stageRef.current?.setNetworkDraft(null, null);
+    setDepotPlaceMode(false);
+    setMovingDepotId(null);
+    stageRef.current?.setDepotPlaceMode(false);
     saveGameToStorage(stateRef.current);
   };
 
   const openEditor = (targetLineId?: string | 'new') => {
     sfx.playClick();
     setSelectedStationId(null);
+    setSelectedDepotId(null);
+    stageRef.current?.setSelectedDepotId(null);
     setActiveModal(null);
+    setDepotPlaceMode(false);
+    setMovingDepotId(null);
+    stageRef.current?.setDepotPlaceMode(false);
     const chosen = targetLineId ?? city.lines[0]?.id ?? 'new';
     const nextDraft = buildDraftForTarget(chosen);
     setNetworkDraft(nextDraft);
@@ -697,6 +752,9 @@ export function GameShell({
 
   const selectDraftTarget = (targetId: string | 'new') => {
     sfx.playClick();
+    setDepotPlaceMode(false);
+    setMovingDepotId(null);
+    stageRef.current?.setDepotPlaceMode(false);
     const nextDraft = buildDraftForTarget(targetId);
     setNetworkDraft(nextDraft);
     networkDraftRef.current = nextDraft;
@@ -793,15 +851,91 @@ export function GameShell({
     forceUiSync();
   };
 
-  const handleStartPlaceDepot = () => {
+  const handleStartBuildDepot = (mode?: TransitMode) => {
+    const nextMode: TransitMode = mode ?? depotBuildModeRef.current ?? 'bus';
     setActiveModal(null);
     setSelectedStationId(null);
     setSelectedDistrictId(null);
     setSelectedDepotId(null);
     stageRef.current?.setSelectedDepotId(null);
+    const chosen = city.lines[0]?.id ?? 'new';
+    const nextDraft = buildDraftForTarget(chosen);
+    setNetworkDraft(nextDraft);
+    networkDraftRef.current = nextDraft;
+    stageRef.current?.setNetworkDraft(nextDraft, evaluateNetworkDraft(stateRef.current, nextDraft));
+    setMovingDepotId(null);
+    setDepotBuildMode(nextMode);
     setDepotPlaceMode(true);
-    stageRef.current?.setDepotPlaceMode(true);
-    showToast('Tap land inside an unlocked district to build a Depot');
+    stageRef.current?.setDepotPlaceMode(true, nextMode);
+    showToast(`Tap site to build ${MODE_DEPOT_META[nextMode].name}`);
+  };
+
+  const handleToggleDepotBuild = () => {
+    sfx.playClick();
+    setMovingDepotId(null);
+    setDepotPlaceMode((prev) => {
+      const next = !prev;
+      stageRef.current?.setDepotPlaceMode(next, depotBuildModeRef.current);
+      return next;
+    });
+  };
+
+  const handleSelectDepotBuildMode = (mode: TransitMode) => {
+    sfx.playClick();
+    setMovingDepotId(null);
+    setDepotBuildMode(mode);
+    setDepotPlaceMode(true);
+    stageRef.current?.setDepotPlaceMode(true, mode);
+  };
+
+  const handleMoveDepot = (depotId: string) => {
+    const dp = city.depots?.find((d) => d.id === depotId);
+    if (!dp) return;
+    const mode = dp.mode ?? 'bus';
+    sfx.playClick();
+    setSelectedDepotId(null);
+    stageRef.current?.setSelectedDepotId(null);
+    setMovingDepotId(depotId);
+    setDepotBuildMode(mode);
+    setDepotPlaceMode(true);
+    stageRef.current?.setDepotPlaceMode(true, mode);
+    showToast(`Tap a new site to relocate ${dp.name} ($75)`);
+  };
+
+  const handleRecallVehicle = (vehicleId: string) => {
+    const res = recallVehicleToDepot(stateRef.current, vehicleId);
+    handleSimEvents(res.events);
+    if (res.ok) sfx.playClick();
+    else if (res.reason) showToast(res.reason);
+    saveGameToStorage(stateRef.current);
+    forceUiSync();
+  };
+
+  const handleServiceTrack = (lineId: string) => {
+    const res = serviceLineTrack(stateRef.current, lineId);
+    handleSimEvents(res.events);
+    if (res.ok) sfx.playUpgrade();
+    else if (res.reason) showToast(res.reason);
+    saveGameToStorage(stateRef.current);
+    forceUiSync();
+  };
+
+  const handleSetAutoRecall = (lineId: string, pct: number) => {
+    const res = setLineAutoRecall(stateRef.current, lineId, pct);
+    handleSimEvents(res.events);
+    if (res.ok) sfx.playClick();
+    else if (res.reason) showToast(res.reason);
+    saveGameToStorage(stateRef.current);
+    forceUiSync();
+  };
+
+  const handleSetNightFareSurcharge = (lineId: string, pct: number) => {
+    const res = setLineNightFareSurcharge(stateRef.current, lineId, pct);
+    handleSimEvents(res.events);
+    if (res.ok) sfx.playClick();
+    else if (res.reason) showToast(res.reason);
+    saveGameToStorage(stateRef.current);
+    forceUiSync();
   };
 
   const handleUpgradeDepot = (depotId: string) => {
@@ -1260,14 +1394,19 @@ export function GameShell({
             />
           )}
 
-          {depotPlaceMode && (
+          {depotPlaceMode && !networkDraft && (
             <div className="depot-place-banner">
-              <span>Tap an unlocked district on land to place Depot</span>
+              <span>
+                {movingDepotId
+                  ? `Tap a new ${depotBuildMode === 'ferry' ? 'shoreline' : 'roadside'} site to relocate depot ($75)`
+                  : `Tap an unlocked ${depotBuildMode === 'ferry' ? 'shoreline' : 'roadside'} site to place ${MODE_DEPOT_META[depotBuildMode].name}`}
+              </span>
               <button
                 type="button"
                 className="btn-secondary btn-sm"
                 onClick={() => {
                   setDepotPlaceMode(false);
+                  setMovingDepotId(null);
                   stageRef.current?.setDepotPlaceMode(false);
                 }}
               >
@@ -1290,6 +1429,7 @@ export function GameShell({
                 }}
                 onUpgrade={handleUpgradeDepot}
                 onRename={handleRenameDepot}
+                onMove={handleMoveDepot}
                 onDelete={handleDeleteDepot}
               />
             );
@@ -1414,13 +1554,16 @@ export function GameShell({
             saveGameToStorage(stateRef.current);
             forceUiSync();
           }}
-          onUpgradeLine={(lineId, kind) => {
-            const res = upgradeLine(stateRef.current, lineId, kind);
-            handleSimEvents(res.events);
-            if (!res.ok && res.reason) showToast(res.reason);
-            saveGameToStorage(stateRef.current);
-            forceUiSync();
-          }}
+          onRecallVehicle={handleRecallVehicle}
+          onServiceTrack={handleServiceTrack}
+          onSetAutoRecall={handleSetAutoRecall}
+          onSetNightFareSurcharge={handleSetNightFareSurcharge}
+          depotBuildActive={depotPlaceMode && !movingDepotId}
+          depotBuildMode={depotBuildMode}
+          depotBuildCost={getNextDepotBuildCost(city, depotBuildMode)}
+          onToggleDepotBuild={handleToggleDepotBuild}
+          onSelectDepotBuildMode={handleSelectDepotBuildMode}
+          onStartBuildDepot={handleStartBuildDepot}
           onSelectVariant={(lineId, variantId) => {
             const res = setLineVariant(stateRef.current, lineId, variantId);
             handleSimEvents(res.events);
@@ -1575,13 +1718,10 @@ export function GameShell({
             saveGameToStorage(stateRef.current);
             forceUiSync();
           }}
-          onUpgradeLine={(lineId, kind) => {
-            const res = upgradeLine(stateRef.current, lineId, kind);
-            handleSimEvents(res.events);
-            if (!res.ok && res.reason) showToast(res.reason);
-            saveGameToStorage(stateRef.current);
-            forceUiSync();
-          }}
+          onRecallVehicle={handleRecallVehicle}
+          onServiceTrack={handleServiceTrack}
+          onSetAutoRecall={handleSetAutoRecall}
+          onSetNightFareSurcharge={handleSetNightFareSurcharge}
           onSelectVariant={(lineId, variantId) => {
             const res = setLineVariant(stateRef.current, lineId, variantId);
             handleSimEvents(res.events);
@@ -1603,9 +1743,9 @@ export function GameShell({
             saveGameToStorage(stateRef.current);
             forceUiSync();
           }}
-          onStartCreateLine={() => openEditor('new')}
+          onCreateNewLine={() => openEditor('new')}
           onPlaceOnLine={(lineId) => openEditor(lineId)}
-          onEditRoute={(lineId) => openEditor(lineId)}
+          onEditLineRoute={(lineId) => openEditor(lineId)}
           onToggleLoop={(lineId) => {
             const res = toggleLineLoop(stateRef.current, lineId);
             handleSimEvents(res.events);
@@ -1642,7 +1782,7 @@ export function GameShell({
             forceUiSync();
           }}
           onChangeLineMode={handleChangeLineMode}
-          onStartPlaceDepot={handleStartPlaceDepot}
+          onStartBuildDepot={handleStartBuildDepot}
           onSetLineSchedulePreset={handleSetLineSchedulePreset}
           onSetLinePeriodFrequency={handleSetLinePeriodFrequency}
           onOpenResearch={() => setActiveModal('research')}
@@ -1787,6 +1927,11 @@ export function GameShell({
           onToggleTheme={handleToggleTheme}
           onToggleMute={handleToggleMute}
           onToggleNotifications={handleToggleNotifications}
+          onSetAutoBackupCadence={(cad) => {
+            setAutoBackupCadence(stateRef.current, cad);
+            saveGameToStorage(stateRef.current);
+            forceUiSync();
+          }}
           onImportCustomMap={handleImportCustomMap}
           onChangeLiveryColor={handleChangeLiveryColor}
           onImportSave={onImportSave}

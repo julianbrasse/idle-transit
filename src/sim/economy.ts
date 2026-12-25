@@ -6,6 +6,7 @@ import {
   DEPOT_AUTO_REPAIR_SEC,
   DEPOT_BAY_CAPACITY,
   DEPOT_BUILD_BASE_COST,
+  DEPOT_TRACK_AUTO_MAINT_LEVEL,
   DEPOT_UPGRADE_COSTS,
   GATEWAY_MAX_LEVEL,
   GATEWAY_TRANSFER_LIMITS,
@@ -13,6 +14,7 @@ import {
   MAX_DEPOT_LEVEL,
   MAX_LINE_LANE_LEVEL,
   MODE_BASE_LINE_COST,
+  MODE_DEPOT_META,
   MODE_FARE_PRESETS,
   MODE_META,
   NEW_LINE_COST,
@@ -155,10 +157,11 @@ export function getLineModeChangeCost(
   return roundNiceCost(Math.max(180, baseLineDiff * 0.7 + vehDiff));
 }
 
-// Physical Depots (A2: bay capacity & Lv 2+ auto-repair, zero cash upkeep taxes)
-export function getNextDepotBuildCost(city: CityState): number {
-  const count = city.depots?.length ?? 0;
-  return roundNiceCost(DEPOT_BUILD_BASE_COST * Math.pow(1.9, Math.max(0, count - 1)));
+// Physical Per-Mode Depots (bay capacity, scheduling unlock, auto-recall & Lv 3+ track auto-maintenance)
+export function getNextDepotBuildCost(city: CityState, mode: TransitMode = 'bus'): number {
+  const modeCount = (city.depots ?? []).filter((d) => (d.mode ?? 'bus') === mode).length;
+  const base = MODE_DEPOT_META[mode]?.baseCost ?? DEPOT_BUILD_BASE_COST;
+  return roundNiceCost(base * Math.pow(1.8, modeCount));
 }
 
 export function getDepotUpgradeCost(level: number): number {
@@ -166,15 +169,52 @@ export function getDepotUpgradeCost(level: number): number {
   return DEPOT_UPGRADE_COSTS[idx] ?? 15000;
 }
 
+export function hasModeDepot(city: CityState, mode: TransitMode): boolean {
+  return (city.depots ?? []).some((d) => (d.mode ?? 'bus') === mode);
+}
+
+export function getModeDepotCapacity(
+  city: CityState,
+  company: CompanyState | null | undefined,
+  mode: TransitMode
+): number {
+  const depots = (city.depots ?? []).filter((d) => (d.mode ?? 'bus') === mode);
+  if (depots.length === 0) return 0;
+  let bays = 0;
+  for (const d of depots) {
+    const lvl = Math.max(1, Math.min(MAX_DEPOT_LEVEL, Math.round(d.level ?? 1)));
+    bays += DEPOT_BAY_CAPACITY[lvl] ?? 4;
+  }
+  const researchBonus = (company?.masterplanRanks?.['line-fleet-cap'] ?? 0) * 2;
+  return bays + researchBonus;
+}
+
+export function getModeDepotAutoRepairSec(city: CityState, mode: TransitMode): number {
+  const depots = (city.depots ?? []).filter((d) => (d.mode ?? 'bus') === mode);
+  let best = 0;
+  for (const d of depots) {
+    const lvl = Math.max(1, Math.min(MAX_DEPOT_LEVEL, Math.round(d.level ?? 1)));
+    const sec = DEPOT_AUTO_REPAIR_SEC[lvl] ?? 0;
+    if (sec > 0 && (best === 0 || sec < best)) best = sec;
+  }
+  return best;
+}
+
+export function hasModeTrackAutoMaint(city: CityState, mode: TransitMode): boolean {
+  return (city.depots ?? []).some(
+    (d) => (d.mode ?? 'bus') === mode && (d.level ?? 1) >= DEPOT_TRACK_AUTO_MAINT_LEVEL
+  );
+}
+
 export function getCityDepotCapacity(city: CityState, company?: CompanyState | null): number {
   const depots = city.depots ?? [];
   let bays = 0;
   for (const d of depots) {
     const lvl = Math.max(1, Math.min(MAX_DEPOT_LEVEL, Math.round(d.level ?? 1)));
-    bays += DEPOT_BAY_CAPACITY[lvl] ?? 6;
+    bays += DEPOT_BAY_CAPACITY[lvl] ?? 4;
   }
   const researchBonus = (company?.masterplanRanks?.['line-fleet-cap'] ?? 0) * 2;
-  return Math.max(6, bays + researchBonus);
+  return Math.max(4, bays + researchBonus);
 }
 
 export function getCityDepotAutoRepairSec(city: CityState): number {
@@ -186,6 +226,13 @@ export function getCityDepotAutoRepairSec(city: CityState): number {
     if (sec > 0 && (best === 0 || sec < best)) best = sec;
   }
   return best;
+}
+
+export function getLineTrackServiceCost(line: TransitLineState): number {
+  const missing = Math.max(0, 100 - (line.trackCondition ?? 100));
+  if (missing < 1) return 0;
+  const modeMult = Math.max(1, MODE_META[line.mode].fareBonus * 0.65);
+  return roundNiceCost(Math.max(40, missing * 4.5 * modeMult));
 }
 
 export function getMaxLineLaneLevel(company: CompanyState | null, mode: TransitMode): number {
@@ -212,9 +259,12 @@ export function getLineEffectiveCapacity(
   variantCap: number,
   company?: CompanyState | null,
 ): number {
-  const capLvl = line.upgrades?.capacity ?? 0;
+  const legacyCapLvl = line.upgrades?.capacity ?? 0;
+  const researchCapRank = company?.masterplanRanks?.['unit-capacity'] ?? 0;
   const vRank = company?.variantRanks?.[line.variantId] ?? 0;
-  return Math.round(variantCap * (1 + vRank * 0.15) * (1 + capLvl * 0.2));
+  return Math.round(
+    variantCap * (1 + vRank * 0.15) * (1 + legacyCapLvl * 0.2) * (1 + researchCapRank * 0.15)
+  );
 }
 
 export function getLineVehicleCap(
@@ -227,7 +277,7 @@ export function getLineVehicleCap(
   return BASE_LINE_VEHICLE_CAP + depot + researchBonus;
 }
 
-// Time-of-Day Schedule Matrix (A2)
+// Time-of-Day Schedule Matrix
 export function getDayPeriodForHour(hour: number): DayPeriod {
   const h = ((hour % 24) + 24) % 24;
   if (h >= 6 && h < 10) return 'morning';
@@ -239,6 +289,7 @@ export function getDayPeriodForHour(hour: number): DayPeriod {
 export function getLineActiveScheduleEffect(
   line: TransitLineState,
   hour: number,
+  city?: CityState | null,
 ): {
   period: DayPeriod;
   periodLabel: string;
@@ -247,11 +298,14 @@ export function getLineActiveScheduleEffect(
   speedMult: number;
   wearMult: number;
   reliabilityRegenBonus: number;
+  activeFleetFraction: number;
+  isNight: boolean;
 } {
   const period = getDayPeriodForHour(hour);
   const periodMeta = DAY_PERIODS.find((p) => p.id === period) ?? DAY_PERIODS[1];
+  const unlocked = city ? hasModeDepot(city, line.mode) : true;
   const matrix = line.scheduleMatrix ?? createDefaultScheduleMatrix();
-  const freq = (matrix[period] ?? 1.0) as ScheduleFrequency;
+  const freq = unlocked ? ((matrix[period] ?? 1.0) as ScheduleFrequency) : 1.0;
   const meta = SCHEDULE_FREQUENCIES.find((f) => f.value === freq) ?? SCHEDULE_FREQUENCIES[1];
   return {
     period,
@@ -261,7 +315,34 @@ export function getLineActiveScheduleEffect(
     speedMult: meta.speedMult,
     wearMult: meta.wearMult,
     reliabilityRegenBonus: meta.regenPerSec,
+    activeFleetFraction: meta.activeFleetFraction,
+    isNight: period === 'night',
   };
+}
+
+export function getLineScheduleForecast(
+  city: CityState,
+  _company: CompanyState | null,
+  line: TransitLineState
+): {
+  rushCoveragePct: number;
+  nightActiveUnits: number;
+  restingBaysUsed: number;
+  nightFareMult: number;
+  underScheduledRush: boolean;
+} {
+  const vehicles = city.vehicles.filter((v) => v.lineId === line.id).length;
+  const matrix = line.scheduleMatrix ?? createDefaultScheduleMatrix();
+  const mMeta = SCHEDULE_FREQUENCIES.find((f) => f.value === matrix.morning) ?? SCHEDULE_FREQUENCIES[1];
+  const eMeta = SCHEDULE_FREQUENCIES.find((f) => f.value === matrix.evening) ?? SCHEDULE_FREQUENCIES[1];
+  const nMeta = SCHEDULE_FREQUENCIES.find((f) => f.value === matrix.night) ?? SCHEDULE_FREQUENCIES[1];
+  const avgRushFrac = (mMeta.activeFleetFraction + eMeta.activeFleetFraction) * 0.5;
+  const rushCoveragePct = Math.round(avgRushFrac * 100);
+  const nightActiveUnits = vehicles > 0 ? Math.max(1, Math.round(vehicles * nMeta.activeFleetFraction)) : 0;
+  const restingBaysUsed = Math.max(0, vehicles - nightActiveUnits);
+  const nightFareMult = 1 + (line.nightFareSurchargePct ?? 0) / 100;
+  const underScheduledRush = hasModeDepot(city, line.mode) && avgRushFrac < 0.72 && line.loadFactor > 0.55;
+  return { rushCoveragePct, nightActiveUnits, restingBaysUsed, nightFareMult, underScheduledRush };
 }
 
 export function getCityTransferLimit(city: CityState, company: CompanyState | null): number {
@@ -299,11 +380,19 @@ export function getModeFareElasticity(mode: TransitMode, price: number): number 
   return Math.round(Math.max(0.55, 1 - (r - 1) * 0.42) * 100) / 100;
 }
 
-export function getLineTrafficSpeedMult(city: CityState, line: TransitLineState): number {
+export function getLineTrafficSpeedMult(
+  city: CityState,
+  line: TransitLineState,
+  company?: CompanyState | null
+): number {
   if (!MODE_META[line.mode].isSurfaceRoad) return 1.0;
   const traffic = Math.max(0, Math.min(100, city.trafficIndex ?? 35));
   const sharedLvl = city.sharedLaneLevel ?? 0;
-  const laneLvl = Math.max(0, Math.min(MAX_LINE_LANE_LEVEL, Math.max(line.upgrades?.lanes ?? 0, sharedLvl)));
+  const researchLvl = company?.masterplanRanks?.['dedicated-lanes'] ?? 0;
+  const laneLvl = Math.max(
+    0,
+    Math.min(MAX_LINE_LANE_LEVEL, Math.max(line.upgrades?.lanes ?? 0, sharedLvl, researchLvl))
+  );
   const protection = LANE_TIER_META[laneLvl]?.delayReduction ?? 0;
   return Math.max(0.55, 1 - (traffic / 100) * 0.4 * (1 - protection));
 }
@@ -570,7 +659,9 @@ export function getLineTicketFare(
   const lineMgr = getLineManagerPassive(city, line.id);
   const expressMpMult = getMasterplanBonus(company, 'express-routing', 0.15);
   const rapidMult = isRapidMode(line.mode) ? expressMpMult : 1;
-  return basePrice * totalMult * lineMgr.fareMult * rapidMult;
+  const isNight = getDayPeriodForHour(city.clockHour ?? 7.5) === 'night';
+  const nightMult = isNight ? 1 + (line.nightFareSurchargePct ?? 0) / 100 : 1;
+  return basePrice * totalMult * lineMgr.fareMult * rapidMult * nightMult;
 }
 
 export function getAverageFarePerRider(city: CityState, company: CompanyState | null): number {
@@ -653,6 +744,21 @@ export function computeMoraleBreakdown(
   const broken = city.vehicles.filter((v) => v.brokenDown).length;
   if (broken > 0) {
     factors.push({ label: `Stalled units (${broken})`, delta: -5 * broken });
+  }
+
+  const rush = getRushPhaseInfo(city.clockHour ?? 7.5);
+  if (rush.phase === 'morning-rush' || rush.phase === 'evening-rush') {
+    const underSched = city.lines.filter(
+      (l) => getLineScheduleForecast(city, company, l).underScheduledRush
+    ).length;
+    if (underSched > 0) {
+      factors.push({ label: `Under-scheduled rush (${underSched})`, delta: -Math.min(12, underSched * 4) });
+    }
+  }
+
+  const wornTracks = city.lines.filter((l) => (l.trackCondition ?? 100) < 55).length;
+  if (wornTracks > 0) {
+    factors.push({ label: `Worn tracks (${wornTracks})`, delta: -Math.min(10, wornTracks * 3) });
   }
 
   if ((city.gatewayLevel ?? 0) === 0) {

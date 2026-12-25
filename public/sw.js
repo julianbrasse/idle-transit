@@ -1,7 +1,8 @@
-const CACHE_NAME = 'idle-transit-v11-0-0';
+const CACHE_NAME = 'idle-transit-v12-0-0';
 const CORE_ASSETS = [
   './',
   './index.html',
+  './map-builder.html',
   './manifest.webmanifest',
   './icon.svg',
   './icon-192.png',

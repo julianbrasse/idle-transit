@@ -268,6 +268,10 @@ export const VESPERA_BAY: CityDef = {
     pos: { x: 2900, y: 2140 },
     districtId: 'vb-airport',
     unlockCost: 2500,
+    edgeCorridor: [
+      { x: 2620, y: 2140 },
+      { x: 3600, y: 2140 },
+    ],
   },
   bridges: [
     { id: 'vb-br-north', name: 'North Estuary Span', from: VB_BR_NORTH_A, to: VB_BR_NORTH_B, width: 22, style: 'cable-stayed' },
@@ -506,6 +510,10 @@ export const AURELIA_CROSSING: CityDef = {
     pos: AC_CRUISE_POS,
     districtId: 'ac-cruiseport',
     unlockCost: 2500,
+    edgeCorridor: [
+      { x: AC_CRUISE_POS.x + 120, y: 2600 },
+      { x: AC_CRUISE_POS.x + 40, y: AC_CRUISE_POS.y + 85 },
+    ],
   },
   bridges: [
     { id: 'ac-br-sm-n', name: 'Rialto North Span', from: AC_BR_SM_N_A, to: AC_BR_SM_N_B, width: 22, style: 'arch' },
@@ -702,7 +710,17 @@ export const MONTCLAIR_BASIN: CityDef = {
     pos: { x: 3140, y: 460 },
     districtId: 'mc-eurorail',
     unlockCost: 2500,
+    edgeCorridor: [
+      { x: 3140, y: 460 },
+      { x: 3360, y: 460 },
+      { x: 3600, y: 460 },
+    ],
   },
+  elevationZones: [
+    { id: 'mc-elev-north', name: 'Pinecrest Slope', polygon: rectPoly(160, 160, 2000, 660), elevationM: 550 },
+    { id: 'mc-elev-glacier', name: 'Glacier Ridge', polygon: rectPoly(2520, 960, 3320, 1580), elevationM: 1150 },
+    { id: 'mc-elev-south', name: 'South Moraine', polygon: rectPoly(220, 1980, 1800, 2420), elevationM: 480 },
+  ],
   bridges: [
     { id: 'mc-br-ch-w', name: 'West Lake Causeway', from: MC_BR_CH_W_A, to: MC_BR_CH_W_B, width: 22, style: 'arch' },
     { id: 'mc-br-ch-n', name: 'Chapel North Span', from: MC_BR_CH_N_A, to: MC_BR_CH_N_B, width: 22, style: 'suspension' },
@@ -910,7 +928,15 @@ export const SOLARA_PENINSULA: CityDef = {
     pos: { x: 2960, y: 1960 },
     districtId: 'sp-airport',
     unlockCost: 2500,
+    edgeCorridor: [
+      { x: 2660, y: 1960 },
+      { x: 3600, y: 1960 },
+    ],
   },
+  elevationZones: [
+    { id: 'sp-elev-mesa', name: 'Suncrest Mesa', polygon: rectPoly(2280, 180, 3420, 1220), elevationM: 850 },
+    { id: 'sp-elev-terrace', name: 'Caldera Terrace', polygon: rectPoly(160, 220, 960, 1180), elevationM: 380 },
+  ],
   bridges: [
     { id: 'sp-br-hm', name: 'Caldera Arch', from: SP_BR_HM_A, to: SP_BR_HM_B, width: 22, style: 'arch' },
     { id: 'sp-br-ho', name: 'Cay Footbridge', from: SP_BR_HO_A, to: SP_BR_HO_B, width: 16, style: 'arch' },
@@ -965,11 +991,128 @@ export const SOLARA_PENINSULA: CityDef = {
   ],
 };
 
-export const CITIES: Record<CityId, CityDef> = {
+// ──────────────────────────────────────────────────────────────
+// 5. VALENBROOK VALLEY — Landlocked Alpine Basin + Lake + Euro-Rail
+// ──────────────────────────────────────────────────────────────
+const VB_VALLEY_LAKE = chaikinClosed(
+  [
+    { x: 1560, y: 1120 },
+    { x: 1860, y: 1040 },
+    { x: 2220, y: 1120 },
+    { x: 2340, y: 1380 },
+    { x: 2180, y: 1620 },
+    { x: 1780, y: 1640 },
+    { x: 1520, y: 1460 },
+  ],
+  2
+);
+
+export const VALENBROOK_VALLEY: CityDef = {
+  id: 'valenbrook-valley',
+  name: 'Valenbrook Valley',
+  regionLabel: 'Landlocked Alpine Lake & Rail',
+  subtitle: 'Continental valley surrounded by forested peaks, a central glacial lake, car-free Timber Village & international rail line.',
+  worldWidth: 3600,
+  worldHeight: 2600,
+  playBounds: { minX: 120, minY: 120, maxX: 3480, maxY: 2480 },
+  terrainMode: 'landlocked',
+  hubPos: { x: 1040, y: 1340 },
+  hubName: 'Valenbrook Old Town',
+  hubDistrictId: 'vv-oldtown',
+  seed: 648192,
+  landPolygons: [rectPoly(0, 0, 3600, 2600)],
+  lakes: [VB_VALLEY_LAKE],
+  waterShallowPolygons: [],
+  waterDeepPaths: [],
+  elevationContours: [],
+  elevationZones: [
+    { id: 'vv-elev-ridge-w', name: 'Hochgrat West', polygon: rectPoly(140, 140, 1520, 720), elevationM: 720 },
+    { id: 'vv-elev-ridge-e', name: 'Hochgrat Summit', polygon: rectPoly(1520, 140, 3440, 620), elevationM: 1250 },
+    { id: 'vv-elev-south', name: 'South Alpine Terrace', polygon: rectPoly(220, 1980, 3360, 2460), elevationM: 540 },
+  ],
+  parks: [
+    { id: 'vv-pk-west', name: 'Larch Commons', polygon: chaikinClosed(rectPoly(260, 1020, 560, 1260), 2) },
+    { id: 'vv-pk-north', name: 'Hochgrat Pine Reserve', polygon: chaikinClosed(rectPoly(1780, 260, 2180, 520), 2) },
+    { id: 'vv-pk-south', name: 'Lakeview Meadow', polygon: chaikinClosed(rectPoly(1700, 1740, 2140, 1960), 2) },
+  ],
+  districts: [
+    // 2 Starter Unlocked Core Districts
+    { id: 'vv-oldtown', name: 'Valenbrook Old Town', kind: 'core', polygon: rectPoly(660, 880, 1500, 1840), demandDensity: 1.72, blockDensity: 0.86, baseHeight: 0.88, labelPos: { x: 1060, y: 1580 }, starterUnlocked: true, unlockCost: 0 },
+    { id: 'vv-meadow', name: 'Meadow Flats', kind: 'residential', polygon: rectPoly(120, 880, 660, 1840), demandDensity: 1.32, blockDensity: 0.62, baseHeight: 0.5, labelPos: { x: 390, y: 1540 }, starterUnlocked: true, unlockCost: 0 },
+    // 5 Unlockable Expansion Zones
+    { id: 'vv-lakesouth', name: 'South Shore', kind: 'market', polygon: rectPoly(660, 1840, 2480, 2480), demandDensity: 1.48, blockDensity: 0.68, baseHeight: 0.62, labelPos: { x: 1560, y: 2280 }, unlockCost: 600 },
+    { id: 'vv-timber', name: 'Timber Village', kind: 'historic', polygon: rectPoly(120, 1840, 660, 2480), demandDensity: 1.38, blockDensity: 0.58, baseHeight: 0.52, labelPos: { x: 390, y: 2280 }, unlockCost: 1500, modeRestriction: 'car-free' },
+    { id: 'vv-hochgrat', name: 'Hochgrat Ridge', kind: 'campus', polygon: rectPoly(120, 140, 2320, 880), demandDensity: 1.48, blockDensity: 0.44, baseHeight: 0.56, labelPos: { x: 1060, y: 500 }, unlockCost: 3000, modeRestriction: 'alpine-steep' },
+    { id: 'vv-eastbank', name: 'Eastbank Quarter', kind: 'industrial', polygon: rectPoly(2360, 1080, 3480, 2480), demandDensity: 1.42, blockDensity: 0.62, baseHeight: 0.6, labelPos: { x: 2940, y: 1780 }, unlockCost: 5500 },
+    { id: 'vv-railhub', name: 'Central Rail Hub', kind: 'core', polygon: rectPoly(2320, 140, 3480, 1080), demandDensity: 1.74, blockDensity: 0.52, baseHeight: 0.72, labelPos: { x: 2920, y: 980 }, unlockCost: 9500 },
+  ],
+  landmarks: [
+    { id: 'vv-lm-cathedral', name: 'Valenbrook Abbey', kind: 'cathedral', pos: { x: 1280, y: 1120 }, radius: 185, demandBonus: 0.34 },
+    { id: 'vv-lm-obs', name: 'Hochgrat Observatory', kind: 'observatory', pos: { x: 1460, y: 360 }, radius: 190, demandBonus: 0.34 },
+    { id: 'vv-lm-market', name: 'Meadow Market Hall', kind: 'market-hall', pos: { x: 420, y: 1140 }, radius: 180, demandBonus: 0.28 },
+    { id: 'vv-lm-citadel', name: 'Alpine Clocktower', kind: 'citadel', pos: { x: 2560, y: 1480 }, radius: 185, demandBonus: 0.3 },
+    { id: 'vv-lm-stadium', name: 'Valley Arena', kind: 'stadium', pos: { x: 1320, y: 2120 }, radius: 205, demandBonus: 0.35 },
+    { id: 'vv-lm-campus', name: 'Polytechnic North', kind: 'campus', pos: { x: 2660, y: 400 }, radius: 190, demandBonus: 0.32 },
+  ],
+  gateway: {
+    kind: 'euro-rail',
+    name: 'Valenbrook Central Rail',
+    pos: { x: 3060, y: 780 },
+    districtId: 'vv-railhub',
+    unlockCost: 2500,
+    edgeCorridor: [
+      { x: 3060, y: 780 },
+      { x: 3340, y: 780 },
+      { x: 3600, y: 780 },
+    ],
+  },
+  bridges: [
+    { id: 'vv-br-lake', name: 'Valenbrook Lake Span', from: { x: 1520, y: 1340 }, to: { x: 2340, y: 1340 }, width: 22, style: 'viaduct' },
+  ],
+  roads: [
+    // East-west continental valley spines
+    { id: 'vv-h-mid', tier: 'highway', points: [{ x: 120, y: 1340 }, { x: 640, y: 1340 }, { x: 1040, y: 1340 }, { x: 1520, y: 1340 }] },
+    { id: 'vv-h-mid-e', tier: 'highway', points: [{ x: 2340, y: 1340 }, { x: 2940, y: 1340 }, { x: 3480, y: 1340 }] },
+    { id: 'vv-h-north', tier: 'highway', points: [{ x: 120, y: 780 }, { x: 640, y: 780 }, { x: 1040, y: 780 }, { x: 1860, y: 780 }, { x: 2940, y: 780 }, { x: 3060, y: 780 }, { x: 3480, y: 780 }] },
+    { id: 'vv-h-south', tier: 'arterial', points: [{ x: 680, y: 1860 }, { x: 1040, y: 1860 }, { x: 1960, y: 1860 }, { x: 2940, y: 1860 }, { x: 3480, y: 1860 }] },
+    // North-south valley spines
+    { id: 'vv-v-west', tier: 'arterial', points: [{ x: 640, y: 160 }, { x: 640, y: 780 }, { x: 640, y: 1340 }, { x: 640, y: 1820 }] },
+    { id: 'vv-v-core', tier: 'highway', points: [{ x: 1040, y: 160 }, { x: 1040, y: 780 }, { x: 1040, y: 1340 }, { x: 1040, y: 1860 }, { x: 1040, y: 2440 }] },
+    { id: 'vv-v-east', tier: 'arterial', points: [{ x: 2940, y: 160 }, { x: 2940, y: 780 }, { x: 2940, y: 1340 }, { x: 2940, y: 1860 }, { x: 2940, y: 2440 }] },
+    { id: 'vv-v-mid-n', tier: 'avenue', points: [{ x: 1860, y: 620 }, { x: 1860, y: 780 }, { x: 1860, y: 1020 }] },
+    { id: 'vv-v-mid-s', tier: 'avenue', points: [{ x: 1960, y: 1860 }, { x: 1960, y: 2440 }] },
+    { id: 'vv-h-bot', tier: 'avenue', points: [{ x: 680, y: 2340 }, { x: 1040, y: 2340 }, { x: 1960, y: 2340 }, { x: 2940, y: 2340 }] },
+    // Car-free Timber Village lanes (strictly local)
+    { id: 'vv-tm-h', tier: 'local', points: [{ x: 180, y: 2120 }, { x: 420, y: 2120 }, { x: 640, y: 2120 }] },
+    { id: 'vv-tm-v', tier: 'local', points: [{ x: 420, y: 1880 }, { x: 420, y: 2120 }, { x: 420, y: 2400 }] },
+  ],
+  starterStops: [
+    { name: 'Meadow Square', districtId: 'vv-meadow', pos: { x: 640, y: 1340 } },
+    { name: 'North Gate', districtId: 'vv-oldtown', pos: { x: 1040, y: 980 } },
+  ],
+  ferryStarterStops: [
+    { name: 'West Lake Pier', districtId: 'vv-oldtown', pos: { x: 1520, y: 1420 } },
+    { name: 'East Lake Pier', districtId: 'vv-eastbank', pos: { x: 2320, y: 1420 } },
+  ],
+  metroStarterStop: { name: 'Old Town Metro', districtId: 'vv-oldtown', pos: { x: 1040, y: 1640 } },
+  cableStarterStops: [
+    { name: 'Valley Base Lift', districtId: 'vv-oldtown', pos: { x: 1040, y: 780 } },
+    { name: 'Hochgrat Top Lift', districtId: 'vv-hochgrat', pos: { x: 1860, y: 620 } },
+  ],
+  elevatedStarterStop: { name: 'South Shore Rail', districtId: 'vv-lakesouth', pos: { x: 1960, y: 1860 } },
+  waterDecorPaths: [],
+  pierRects: [
+    { x: 1500, y: 1412, w: 42, h: 16, angle: 0 },
+    { x: 2300, y: 1412, w: 42, h: 16, angle: 0 },
+  ],
+};
+
+export const CITIES: Record<string, CityDef> = {
   'vespera-bay': VESPERA_BAY,
   'aurelia-crossing': AURELIA_CROSSING,
   'montclair-basin': MONTCLAIR_BASIN,
   'solara-peninsula': SOLARA_PENINSULA,
+  'valenbrook-valley': VALENBROOK_VALLEY,
 };
 
 export const CITY_LIST: CityDef[] = [
@@ -977,8 +1120,26 @@ export const CITY_LIST: CityDef[] = [
   AURELIA_CROSSING,
   MONTCLAIR_BASIN,
   SOLARA_PENINSULA,
+  VALENBROOK_VALLEY,
 ];
 
+const CUSTOM_CITY_REGISTRY: Record<string, CityDef> = {};
+
+export function registerCustomCityDefs(defs: CityDef[]): void {
+  for (const k of Object.keys(CUSTOM_CITY_REGISTRY)) delete CUSTOM_CITY_REGISTRY[k];
+  for (const d of defs) {
+    CUSTOM_CITY_REGISTRY[d.id] = d;
+  }
+}
+
+export function getCustomCityList(): CityDef[] {
+  return Object.values(CUSTOM_CITY_REGISTRY);
+}
+
+export function getAllCities(): CityDef[] {
+  return [...CITY_LIST, ...Object.values(CUSTOM_CITY_REGISTRY)];
+}
+
 export function getCityDef(id: CityId): CityDef {
-  return CITIES[id] ?? VESPERA_BAY;
+  return CITIES[id] ?? CUSTOM_CITY_REGISTRY[id] ?? VESPERA_BAY;
 }

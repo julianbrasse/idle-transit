@@ -1,12 +1,13 @@
 import {
   DISPATCHERS,
   MAX_LINE_LANE_LEVEL,
+  MAX_STATION_LEVEL,
   createDefaultModeFarePrices,
   createEmptyMasterplanRanks,
   getStarterUnlockedVariantIds,
   getVariantsForMode,
 } from './catalog';
-import { CITY_LIST, getCityDef } from './cities';
+import { CITY_LIST, getAllCities, getCityDef } from './cities';
 import {
   createEmptyAnalytics,
   createEmptyLineUpgrades,
@@ -22,10 +23,11 @@ import {
   findLandPolygonIndex,
   snapToRoadNetwork,
 } from './placement';
-import type { CityId, EmblemId, GameState, TransitMode, Vec2 } from './types';
+import type { EmblemId, GameState, TransitMode, Vec2 } from './types';
 
-export const SAVE_STORAGE_KEY = 'idle-transit.save.v11';
+export const SAVE_STORAGE_KEY = 'idle-transit.save.v12';
 const LEGACY_STORAGE_KEYS = [
+  'idle-transit.save.v11',
   'idle-transit.save.v10',
   'idle-transit.save.v9',
   'idle-transit.save.v8',
@@ -37,11 +39,12 @@ const LEGACY_STORAGE_KEYS = [
 ];
 
 const VALID_EMBLEMS: EmblemId[] = ['compass', 'tram', 'anchor', 'crown', 'flame', 'navigation'];
-const VALID_CITY_IDS: CityId[] = [
+const VALID_CITY_IDS: string[] = [
   'vespera-bay',
   'aurelia-crossing',
   'montclair-basin',
   'solara-peninsula',
+  'valenbrook-valley',
 ];
 
 function mapLegacyMode(mode: string): TransitMode {
@@ -138,13 +141,17 @@ export function parseGameState(raw: string): GameState | null {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown> & Partial<GameState>;
     const ver = Number(parsed?.schemaVersion);
-    if (!parsed || ver < 1 || ver > 11 || !Number.isFinite(ver)) {
+    if (!parsed || ver < 1 || ver > 12 || !Number.isFinite(ver)) {
       return null;
     }
     if (!parsed.cities || !parsed.cities['vespera-bay'] || !parsed.cities['aurelia-crossing']) {
       return null;
     }
-    if (!parsed.activeCityId || !VALID_CITY_IDS.includes(parsed.activeCityId)) {
+    const knownCityIds = new Set<string>([
+      ...VALID_CITY_IDS,
+      ...getAllCities().map((d) => d.id),
+    ]);
+    if (!parsed.activeCityId || !knownCityIds.has(parsed.activeCityId)) {
       return null;
     }
 
@@ -199,39 +206,32 @@ export function parseGameState(raw: string): GameState | null {
       if (typeof parsed.company.onboardingStep !== 'number') {
         parsed.company.onboardingStep = 3;
       }
+      if (typeof parsed.company.notificationsEnabled !== 'boolean') {
+        parsed.company.notificationsEnabled = false;
+      }
+      if (typeof parsed.company.showContours !== 'boolean') {
+        parsed.company.showContours = true;
+      }
     }
 
-    // Backfill 3rd & 4th cities if missing
-    if (!parsed.cities['montclair-basin']) {
-      const def = getCityDef('montclair-basin');
-      parsed.cities['montclair-basin'] = createInitialCityState(
-        def,
-        'bus',
-        'solaris-urbino-12',
-        parsed.company?.name ?? 'Transit Authority',
-        false,
-        nowMs
-      );
-    }
-    if (!parsed.cities['solara-peninsula']) {
-      const def = getCityDef('solara-peninsula');
-      parsed.cities['solara-peninsula'] = createInitialCityState(
-        def,
-        'bus',
-        'solaris-urbino-12',
-        parsed.company?.name ?? 'Transit Authority',
-        false,
-        nowMs
-      );
-    }
-    if (parsed.company && typeof parsed.company.notificationsEnabled !== 'boolean') {
-      parsed.company.notificationsEnabled = false;
+    // Backfill 3rd, 4th, 5th & custom cities if missing
+    for (const def of getAllCities()) {
+      if (!parsed.cities[def.id]) {
+        parsed.cities[def.id] = createInitialCityState(
+          def,
+          'bus',
+          'solaris-urbino-12',
+          parsed.company?.name ?? 'Transit Authority',
+          false,
+          nowMs
+        );
+      }
     }
 
     // For pre-v7 saves, cleanly rebuild city maps onto the true-island layouts
     // while carrying forward company identity, blueprints, achievements, research, cash, and prestige count.
     if (ver < 7) {
-      for (const def of CITY_LIST) {
+      for (const def of getAllCities()) {
         const old = parsed.cities[def.id];
         const fresh = createInitialCityState(
           def,
@@ -258,15 +258,17 @@ export function parseGameState(raw: string): GameState | null {
         parsed.cities[def.id] = fresh;
         recomputeCityTelemetry(fresh, parsed.company ?? null);
       }
-      parsed.schemaVersion = 11;
+      parsed.schemaVersion = 12;
       ensureDailyContracts(parsed as GameState, nowMs);
       return parsed as GameState;
     }
 
-    for (const def of CITY_LIST) {
+    for (const def of getAllCities()) {
       const c = parsed.cities[def.id];
       if (!c) continue;
       if (typeof c.totalUpgradesPurchased !== 'number') c.totalUpgradesPurchased = 0;
+      if (typeof c.depotLevel !== 'number') c.depotLevel = 0;
+      if (typeof c.sharedLaneLevel !== 'number') c.sharedLaneLevel = 0;
       if (typeof c.contractsCompletedCount !== 'number') c.contractsCompletedCount = 0;
       if (!Array.isArray(c.contracts)) c.contracts = [];
       if (typeof c.contractSeq !== 'number') c.contractSeq = 0;
@@ -342,6 +344,10 @@ export function parseGameState(raw: string): GameState | null {
       for (const s of c.stations) {
         if (typeof s.buildCostPaid !== 'number') s.buildCostPaid = 250;
         if (typeof s.interchangeLevel !== 'number') s.interchangeLevel = 0;
+        if (ver < 12 && s.interchangeLevel > 0) {
+          s.localBoostLevel = Math.min(MAX_STATION_LEVEL, (s.localBoostLevel ?? 0) + s.interchangeLevel);
+          s.interchangeLevel = 0;
+        }
         if (s.isHub) {
           s.pos = { ...def.hubPos };
         } else if (s.isInternationalGateway) {
@@ -404,6 +410,18 @@ export function parseGameState(raw: string): GameState | null {
         l.totalLength = built.totalLength;
         l.edgeKeys = built.edgeKeys;
       }
+      let maxSharedLane = c.sharedLaneLevel ?? 0;
+      for (const l of c.lines) {
+        if ((l.mode === 'bus' || l.mode === 'tram') && (l.upgrades?.lanes ?? 0) > maxSharedLane) {
+          maxSharedLane = l.upgrades.lanes;
+        }
+      }
+      c.sharedLaneLevel = maxSharedLane;
+      for (const l of c.lines) {
+        if (l.mode === 'bus' || l.mode === 'tram') {
+          l.upgrades.lanes = maxSharedLane;
+        }
+      }
       for (const v of c.vehicles) {
         v.mode = mapLegacyMode(v.mode);
         v.variantId = mapLegacyVariant(v.variantId, v.mode);
@@ -412,7 +430,7 @@ export function parseGameState(raw: string): GameState | null {
       recomputeCityTelemetry(c, parsed.company ?? null);
     }
 
-    parsed.schemaVersion = 11;
+    parsed.schemaVersion = 12;
     ensureDailyContracts(parsed as GameState, nowMs);
     return parsed as GameState;
   } catch {

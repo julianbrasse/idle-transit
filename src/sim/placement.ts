@@ -1,11 +1,14 @@
 import {
   CATCHMENT_RADIUS,
   MIN_STATION_SPACING,
+  MODE_INFRA_COST_PER_100PX,
   RELOCATION_COST,
+  SHARED_CORRIDOR_DISCOUNT,
   UPGRADE_COSTS,
   getVariantById,
   roundNiceCost,
 } from './catalog';
+import { computePathElevationMetrics, computeSharedCorridorFraction } from './elevation';
 import { findRoadPath } from './roadGraph';
 import type {
   CityDef,
@@ -40,10 +43,52 @@ export function pointInPolygon(p: Vec2, polygon: Vec2[]): boolean {
 }
 
 export function findLandPolygonIndex(cityDef: CityDef, p: Vec2): number {
+  if (cityDef.terrainMode === 'landlocked') {
+    if (p.x < 0 || p.x > cityDef.worldWidth || p.y < 0 || p.y > cityDef.worldHeight) {
+      return -1;
+    }
+    if (cityDef.lakes) {
+      for (const lake of cityDef.lakes) {
+        if (lake.length >= 3 && pointInPolygon(p, lake)) return -1;
+      }
+    }
+    return 0;
+  }
   for (let i = 0; i < cityDef.landPolygons.length; i++) {
     if (pointInPolygon(p, cityDef.landPolygons[i])) return i;
   }
   return -1;
+}
+
+export function computeCorridorInfraCost(
+  cityDef: CityDef,
+  city: CityState,
+  mode: TransitMode,
+  polyline: Vec2[],
+  ignoreLineId?: string
+): {
+  rawCost: number;
+  sharedFraction: number;
+  sharedDiscount: number;
+  elevationSurchargePct: number;
+  finalCost: number;
+} {
+  if (polyline.length < 2) {
+    return { rawCost: 0, sharedFraction: 0, sharedDiscount: 0, elevationSurchargePct: 0, finalCost: 0 };
+  }
+  const metrics = computePathElevationMetrics(cityDef, polyline);
+  const ratePer100 = MODE_INFRA_COST_PER_100PX[mode] ?? 40;
+  const rawCost = roundNiceCost((metrics.effectiveDistancePx / 100) * ratePer100);
+  const sharedFraction = computeSharedCorridorFraction(city.lines, mode, polyline, ignoreLineId);
+  const sharedDiscount = roundNiceCost(rawCost * sharedFraction * SHARED_CORRIDOR_DISCOUNT);
+  const finalCost = Math.max(0, rawCost - sharedDiscount);
+  return {
+    rawCost,
+    sharedFraction,
+    sharedDiscount,
+    elevationSurchargePct: metrics.elevationSurchargePct,
+    finalCost,
+  };
 }
 
 export function findDistrictAt(cityDef: CityDef, p: Vec2): DistrictDef | null {

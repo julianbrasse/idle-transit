@@ -9,7 +9,27 @@ export type BottleneckStage = 'concourse' | 'fleet' | 'hub';
 
 export type AlertLevel = 'nominal' | 'congested' | 'critical' | 'crisis';
 
-export type CityId = 'vespera-bay' | 'aurelia-crossing' | 'montclair-basin' | 'solara-peninsula';
+export type BuiltInCityId =
+  | 'vespera-bay'
+  | 'aurelia-crossing'
+  | 'montclair-basin'
+  | 'solara-peninsula'
+  | 'valenbrook-valley';
+
+export type CityId = BuiltInCityId | (string & {});
+
+export type TerrainMode = 'island' | 'landlocked';
+
+export type ServiceSchedule = 'all-day' | 'rush-surge' | 'night-eco';
+
+export type GatewayKind = 'airport' | 'cruise-port' | 'euro-rail' | 'highway-bridge';
+
+export interface ElevationZone {
+  id: string;
+  name: string;
+  polygon: Vec2[];
+  elevationM: number;
+}
 
 export type EmblemId = 'compass' | 'tram' | 'anchor' | 'crown' | 'flame' | 'navigation';
 
@@ -208,11 +228,12 @@ export interface LandmarkDef {
 }
 
 export interface InternationalGatewayDef {
-  kind: 'airport' | 'cruise-port' | 'euro-rail';
+  kind: GatewayKind;
   name: string;
   pos: Vec2;
   districtId: string;
   unlockCost: number;
+  edgeCorridor?: Vec2[];
 }
 
 export interface BridgeDef {
@@ -238,6 +259,10 @@ export interface CityDef {
   worldWidth: number;
   worldHeight: number;
   playBounds: { minX: number; minY: number; maxX: number; maxY: number };
+  terrainMode?: TerrainMode;
+  lakes?: Vec2[][];
+  elevationZones?: ElevationZone[];
+  isCustom?: boolean;
   hubPos: Vec2;
   hubName: string;
   hubDistrictId: string;
@@ -316,11 +341,13 @@ export interface VehicleState {
   angle: number;
   lastBoardedCount: number;
   lastBoardedTick: number;
+  headwayPaceSec?: number;
+  headwaySpeedMult?: number;
 }
 
 export interface LineUpgrades {
   capacity: number;
-  lanes: number; // Dedicated transit lane (bus/tram) or Express Signal (other modes), Lv 0..4
+  lanes: number; // Shared surface transitway tier (bus/tram), Lv 0..3
   depot: number; // +1 Max vehicle per level, Lv 0..5
   speed?: number; // Legacy migration
   dwell?: number; // Legacy migration
@@ -335,6 +362,7 @@ export interface TransitLineState {
   variantId: string;
   /** @deprecated Legacy v7 field migrated to city.modeFarePrices. */
   fareClass?: FareClass;
+  schedule?: ServiceSchedule;
   isLoop: boolean;
   loadFactor: number;
   stopIds: string[];
@@ -402,6 +430,7 @@ export interface CityTelemetry {
   projectedCashPerSec: number;
   actualCashPerSec: number;
   finesPerSec: number;
+  maintenancePerSec?: number;
   netCashPerSec: number;
   avgLoadFactor: number;
   crisisStationCount: number;
@@ -437,6 +466,9 @@ export interface CityState {
   concourseLevel: number;
   fleetLevel: number;
   hubLevel: number;
+  depotLevel?: number;
+  sharedLaneLevel?: number;
+  depotsUnlocked?: boolean;
   hubQueue: number;
   hubPendingCash: number;
   hubCapacity: number;
@@ -494,6 +526,7 @@ export interface CompanyState {
   theme: ThemeMode;
   muted: boolean;
   notificationsEnabled?: boolean;
+  showContours?: boolean;
   corporateGrantSentCount: number;
   onboardingStep: number;
   prestigeCount: number;
@@ -503,7 +536,7 @@ export interface CompanyState {
 }
 
 export interface GameState {
-  schemaVersion: 11;
+  schemaVersion: 12;
   company: CompanyState | null;
   activeCityId: CityId;
   cities: Record<CityId, CityState>;
@@ -591,6 +624,9 @@ export interface NetworkDraftEvaluation {
   newStationsCost: number;
   moveCost: number;
   moveCount: number;
+  trackInfraCost: number;
+  sharedDiscount: number;
+  elevationSurchargePct: number;
   lockedDistrictId?: string;
   lockedDistrictName?: string;
   lockedDistrictCost?: number;

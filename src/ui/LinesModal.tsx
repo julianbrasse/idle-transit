@@ -1,16 +1,22 @@
 import { useState } from 'react';
 import {
+  DEPOT_UPGRADE_COSTS,
+  MAX_CITY_DEPOT_LEVEL,
   MODE_META,
   MODE_ORDER,
   getVariantById,
 } from '../sim/catalog';
 import {
+  formatMoney,
+  formatRate,
+  getCityDepotVehicleBonus,
   getLineTicketFare,
   getLineTrafficSpeedMult,
   getLineVehicleCap,
   getVariantEffectiveStats,
+  isDepotsUnlocked,
 } from '../sim/engine';
-import type { CityState, CompanyState, TransitMode } from '../sim/types';
+import type { CityState, CompanyState, ServiceSchedule, TransitMode } from '../sim/types';
 import {
   IconChevronDown,
   IconChevronUp,
@@ -21,7 +27,7 @@ import {
   ModeIcon,
 } from './Icons';
 import { LineDetailsPanel } from './LineDetailsPanel';
-import { Badge, Button, IconButton, Modal, StatBar } from './kit';
+import { Badge, Button, Card, IconButton, Modal, StatBar, UpgradeRow } from './kit';
 
 interface LinesModalProps {
   company: CompanyState;
@@ -43,6 +49,8 @@ interface LinesModalProps {
   onReorderStop: (lineId: string, fromIdx: number, toIdx: number) => void;
   onRemoveStop: (lineId: string, stationId: string) => void;
   onChangeLineMode: (lineId: string, mode: TransitMode) => void;
+  onUpgradeCityDepot?: () => void;
+  onSetLineSchedule?: (lineId: string, schedule: ServiceSchedule) => void;
   onOpenResearch: () => void;
   onOpenFares: () => void;
 }
@@ -69,6 +77,8 @@ export function LinesModal({
   onReorderStop,
   onRemoveStop,
   onChangeLineMode,
+  onUpgradeCityDepot,
+  onSetLineSchedule,
   onOpenResearch,
   onOpenFares,
 }: LinesModalProps) {
@@ -81,6 +91,12 @@ export function LinesModal({
   const lockedModes = MODE_ORDER.filter((m) => !(company.unlockedTechModes ?? ['bus']).includes(m));
   const visibleLines =
     filterMode === 'all' ? city.lines : city.lines.filter((l) => l.mode === filterMode);
+  const depotsOpen = isDepotsUnlocked(company, city);
+  const depotLvl = city.depotLevel ?? 0;
+  const depotMaxed = depotLvl >= MAX_CITY_DEPOT_LEVEL;
+  const depotCost = DEPOT_UPGRADE_COSTS[depotLvl] ?? 80000;
+  const depotBonusUnits = getCityDepotVehicleBonus(city);
+  const upkeepPerSec = city.telemetry.maintenancePerSec ?? 0;
 
   return (
     <Modal
@@ -105,6 +121,36 @@ export function LinesModal({
       onClose={onClose}
       closeLabel="Close Lines"
     >
+      {/* Mid-game City Depot & Maintenance Card */}
+      <Card tone={depotsOpen ? 'default' : 'default'}>
+        {depotsOpen ? (
+          <UpgradeRow
+            id="city-depot-upgrade-row"
+            title="City Depot & Maintenance"
+            level={depotLvl}
+            maxLevel={MAX_CITY_DEPOT_LEVEL}
+            deltaText={
+              depotMaxed
+                ? `+${depotBonusUnits} Cap/Line · -${Math.round(Math.min(55, depotLvl * 8))}% Upkeep`
+                : `Upkeep ${formatRate(-upkeepPerSec)} · -8%/lv`
+            }
+            subtitle="Auto-repairs stalled units & boosts fleet cap (+1 unit/line every 2 levels). Upkeep is capped at 35% of revenue & $0 offline."
+            costText={formatMoney(depotCost)}
+            canAfford={city.cash >= depotCost}
+            maxed={depotMaxed}
+            accentColor="var(--signal-emerald)"
+            onUpgrade={() => onUpgradeCityDepot?.()}
+          />
+        ) : (
+          <div className="panel-row" style={{ gap: 8 }}>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              <strong>City Depots &amp; Maintenance</strong> unlock after commissioning Gateway Lv 1 or researching your 2nd transit mode.
+            </span>
+            <Badge tone="gold">Locked</Badge>
+          </div>
+        )}
+      </Card>
+
       {/* Mode Filter Bar */}
       <div className="lines-filter-row" role="tablist" aria-label="Filter lines by mode">
         <button
@@ -152,7 +198,7 @@ export function LinesModal({
         const activeVar = getVariantById(line.variantId);
         const activeStats = getVariantEffectiveStats(activeVar, company);
         const vehicles = city.vehicles.filter((v) => v.lineId === line.id);
-        const lineCap = getLineVehicleCap(line, company);
+        const lineCap = getLineVehicleCap(line, company, city);
         const nonHubStops = line.stopIds.filter(
           (id) => !city.stations.find((s) => s.id === id)?.isHub
         ).length;
@@ -264,6 +310,7 @@ export function LinesModal({
                 onReorderStop={onReorderStop}
                 onRemoveStop={onRemoveStop}
                 onChangeLineMode={onChangeLineMode}
+                onSetLineSchedule={onSetLineSchedule}
                 onOpenFares={onOpenFares}
               />
             )}

@@ -1,4 +1,5 @@
-import { CITY_LIST, getCityDef } from '../sim/cities';
+import { useRef, useState } from 'react';
+import { getAllCities, getCityDef } from '../sim/cities';
 import {
   formatMoney,
   formatRate,
@@ -7,7 +8,7 @@ import {
 } from '../sim/engine';
 import type { CityId, GameState } from '../sim/types';
 import { CityMapPreview } from './CityMapPreview';
-import { IconCity, IconClose, IconGlobe, IconLock, IconPlane, IconTransfer } from './Icons';
+import { IconCity, IconClose, IconGlobe, IconLock, IconPlane, IconTransfer, IconUpload } from './Icons';
 
 interface CitiesModalProps {
   state: GameState;
@@ -15,6 +16,7 @@ interface CitiesModalProps {
   onSwitchCity: (cityId: CityId) => void;
   onSendTransfer: (fromId: CityId, toId: CityId, amount: number) => void;
   onFocusGateway: () => void;
+  onImportCustomMap?: (rawJson: string) => { ok: boolean; message: string };
 }
 
 export function CitiesModal({
@@ -23,11 +25,15 @@ export function CitiesModal({
   onSwitchCity,
   onSendTransfer,
   onFocusGateway,
+  onImportCustomMap,
 }: CitiesModalProps) {
   const activeCity = state.cities[state.activeCityId];
   const activeDef = getCityDef(state.activeCityId);
   const switchingUnlocked = isCitySwitchingUnlocked(state);
   const company = state.company;
+  const allCities = getAllCities();
+  const mapInputRef = useRef<HTMLInputElement | null>(null);
+  const [importMsg, setImportMsg] = useState<string | null>(null);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -56,7 +62,7 @@ export function CitiesModal({
                 International Travel Locked
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                Commission <strong>{activeDef.gateway.name}</strong> (Lv 1) in {activeDef.name} to unlock switching across all 4 cities, boost tourism fares, and wire funds.
+                Commission <strong>{activeDef.gateway.name}</strong> (Lv 1) in {activeDef.name} to unlock switching across all {allCities.length} cities, boost tourism fares, and wire funds.
               </div>
               <button
                 id="focus-gateway-btn"
@@ -70,12 +76,56 @@ export function CitiesModal({
             </div>
           )}
 
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <a
+              id="cities-map-studio-link"
+              className="btn-primary btn-sm"
+              style={{ textDecoration: 'none' }}
+              href="./map-builder.html"
+            >
+              Open Map Studio
+            </a>
+            <input
+              ref={mapInputRef}
+              id="cities-import-map-input"
+              type="file"
+              accept=".json,application/json"
+              style={{ display: 'none' }}
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file || !onImportCustomMap) return;
+                try {
+                  const res = onImportCustomMap(await file.text());
+                  setImportMsg(res.message);
+                } catch {
+                  setImportMsg(`Failed to read ${file.name}`);
+                }
+              }}
+            />
+            {onImportCustomMap && (
+              <button
+                id="cities-import-map-btn"
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => mapInputRef.current?.click()}
+              >
+                <IconUpload size={13} />
+                Import Map (.json)
+              </button>
+            )}
+            {importMsg && (
+              <span style={{ fontSize: 11.5, color: 'var(--signal-cyan)' }}>{importMsg}</span>
+            )}
+          </div>
+
           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
             Operating Cash, Fleet, Stations, Population, and Tourism stay per-city and never wipe on switch. Inactive cities run safely in the background with zero losses.
           </div>
 
-          {CITY_LIST.map((def) => {
+          {allCities.map((def) => {
             const c = state.cities[def.id];
+            if (!c) return null;
             const isActive = def.id === state.activeCityId;
             const activeCrew = c.dispatchers.filter((d) => Boolean(d.assignedTargetId)).length;
             const gwLvl = c.gatewayLevel ?? 0;

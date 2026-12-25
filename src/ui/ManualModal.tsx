@@ -54,102 +54,102 @@ export function ManualModal({ onClose }: ManualModalProps) {
             <div className="manual-grid">
               <div className="manual-card">
                 <strong>Platforms (Station Capacity)</strong>
-                <span>Expands platform queues so busy stops do not spill over into Transit Crisis fines.</span>
+                <span>+25% platform queue capacity and +8% ticket fare yield per level across the city.</span>
               </div>
               <div className="manual-card">
                 <strong>Speed (Fleet Speed)</strong>
-                <span>Accelerates vehicles across every line, cutting rider wait times and raising throughput.</span>
+                <span>Compounding ×1.12 speed multiplier and -5% station dwell time per level (capped -40%).</span>
               </div>
               <div className="manual-card">
                 <strong>Hub (Hub Clearing)</strong>
-                <span>Clears incoming riders at your Central Interchange and turns queued tickets into operating cash.</span>
+                <span>+30% Central Hub clearing throughput and +5% transfer bonus per level on 2+ line stops.</span>
               </div>
             </div>
             <p className="manual-tip">
-              Overfilled stops (95%+ for 12s) trigger a Transit Crisis that slows earnings and adds fines. Upgrade Platforms, add a vehicle, or call a Staff boost to clear the jam.
+              Overfilled stops (95%+ for 12s) trigger a Transit Crisis that slows earnings and adds fines. Upgrade Platforms, boost the unified Station Level (Lv 0–8), add a vehicle, or call a Staff boost to clear the jam.
             </p>
           </div>
         )}
 
         {section === 'editor' && (
           <div className="manual-section">
-            <h3>2. Plan & Build Editor</h3>
+            <h3>2. Plan &amp; Build Editor</h3>
             <p>
-              The simulation keeps running while you draft so you can earn funds while previewing new corridors. Changes only charge money when you tap Build / Apply.
+              The simulation keeps running while you draft so you can earn funds while previewing new corridors. Panning, zooming, and drafting all work while paused too. Changes only charge money when you tap Apply.
             </p>
             <div className="manual-grid">
               <div className="manual-card">
-                <strong>Add Stop</strong>
-                <span>Click solid land (or shoreline for Ferry) to drop a new draft stop and append it to the route.</span>
+                <strong>Dynamic Infra Pricing</strong>
+                <span>New/moved corridors scale with distance × elevation climb × mode infra cost. Overlapping same-mode tracks earn a <strong>-45% shared-corridor discount</strong>.</span>
               </div>
               <div className="manual-card">
-                <strong>Move</strong>
-                <span>Drag any existing or draft station to relocate it. Hub and Gateway stay anchored.</span>
+                <strong>Shared Priority Lanes</strong>
+                <span>Upgrading Priority Lanes on any Bus or Tram line upgrades the shared city-wide lane tier across all surface lines.</span>
               </div>
               <div className="manual-card">
-                <strong>Route</strong>
-                <span>Click existing stations to toggle them on or off the active line and build shared Interchanges.</span>
+                <strong>Unified Station Level</strong>
+                <span>Each stop has one Station Level (Lv 0–8): +16 platform capacity per level plus automatic +12% transfer bonus whenever 2+ lines meet.</span>
               </div>
               <div className="manual-card">
-                <strong>Bend</strong>
-                <span>Drag midpoint handles between stops to bend corridors along scenic streets or avoid traffic.</span>
+                <strong>Map Studio (Custom Maps)</strong>
+                <span>Build Island or Landlocked cities (including Alpine Ski Resorts) in the standalone <strong>Map Studio</strong> and import them via Settings or Cities.</span>
               </div>
             </div>
             <p className="manual-tip">
-              <strong>Road Snap Toggle:</strong> With <em>Snap: Road</em> enabled, Bus and Tram stops magnetically anchor to the roadside curb (16px offset) with a curb connector dot on the road where vehicles actually stop. Switch to <em>Snap: Free</em> to place anywhere on solid land.
+              <strong>Road Snap &amp; Contours:</strong> With <em>Snap: Road</em> enabled, Bus and Tram stops magnetically anchor to roads. Toggle fine altitude contour lines anytime inside <strong>Settings &amp; HQ</strong>.
             </p>
           </div>
         )}
 
         {section === 'modes' && (
           <div className="manual-section">
-            <h3>3. Transit Modes, Priority Lanes & Terrain</h3>
+            <h3>3. Transit Modes, Priority Lanes &amp; Terrain</h3>
             <p>
-              Start with Bus (or Tram at founding) and unlock more modes in the permanent <strong>Research Tree</strong> using Blueprints and Cash.
+              Start with Bus (or Tram at founding) and unlock more modes in the permanent <strong>Research Tree</strong> using Blueprints and Cash. Locked modes stay collapsed until unlocked or expanded.
             </p>
             <div className="manual-grid">
               <div className="manual-card">
-                <strong>Bus & Tram (Surface)</strong>
-                <span>Follow real roads and bridges. Affected by street traffic unless upgraded with Priority Lanes.</span>
+                <strong>Bus &amp; Tram (Surface)</strong>
+                <span>Follow real roads and bridges. Affected by street traffic unless upgraded with Shared Priority Lanes.</span>
               </div>
               <div className="manual-card">
-                <strong>Ferry & Cable Car</strong>
-                <span>Ferry docks hug shorelines; Cable Cars cross water and ridges overhead — completely traffic-free.</span>
+                <strong>Ferry &amp; Cable Car</strong>
+                <span>Ferry docks hug shorelines/lakes; Cable Cars cross water and steep ridges overhead — completely traffic-free.</span>
               </div>
               <div className="manual-card">
-                <strong>Metro & Elevated Rail</strong>
+                <strong>Metro &amp; Elevated Rail</strong>
                 <span>Grade-separated high-capacity rapid corridors with zero street traffic and premium fare yields.</span>
               </div>
             </div>
-            <h4>Priority Lanes (Bus & Tram — 3 Physical Tiers)</h4>
+            <h4>Shared Priority Lanes (Bus &amp; Tram — 3 Tiers)</h4>
             <ul className="manual-list">
               <li><strong>Mixed Traffic (0):</strong> Shares lanes with cars; full traffic delays apply.</li>
-              <li><strong>Painted Transit Lane (1):</strong> -35% traffic delay.</li>
+              <li><strong>Painted Transit Lane (1):</strong> -35% traffic delay across all surface lines.</li>
               <li><strong>Signal Priority (2):</strong> -70% traffic delay via green-wave lights.</li>
               <li><strong>Separated Transitway (3):</strong> -100% traffic-immune. Unlocks via <em>Dedicated Transitways</em> Research.</li>
             </ul>
             <h4>Terrain Mode Restrictions (Outer Districts)</h4>
             <ul className="manual-list">
               <li><strong>Car-Free Historic Zone:</strong> No Buses allowed (use Tram, Metro, Ferry, Cable Car, or Elevated Rail).</li>
-              <li><strong>Steep Alpine Ridge:</strong> No Trams allowed (use Bus, Cable Car, Metro, or Elevated Rail).</li>
+              <li><strong>Steep Alpine Ridge:</strong> No Trams allowed; steep grades add climb distance &amp; build cost (Cable Car shines!).</li>
             </ul>
           </div>
         )}
 
         {section === 'economy' && (
           <div className="manual-section">
-            <h3>4. Economy, Fares & Commuter Happiness</h3>
+            <h3>4. Economy, Depots &amp; Commuter Happiness</h3>
             <p>
-              Real ticket income is collected when riders alight or clear through the Central Hub. Adjust ticket prices per mode in the <strong>Stats &gt; Fares</strong> tab — lower fares boost ridership and Happiness, while higher fares raise revenue per ticket.
+              Real ticket income is collected when riders alight or clear through the Central Hub. Adjust ticket prices per mode in <strong>Stats &gt; Fares</strong> — lower fares boost ridership and Happiness, while higher fares raise revenue per ticket.
             </p>
             <div className="manual-grid">
               <div className="manual-card">
-                <strong>Commuter Happiness</strong>
-                <span>Moves between 0.75× and 1.25× fare yield. Influenced by wait times, ticket price, traffic, breakdowns, and interchanges.</span>
+                <strong>Depots &amp; Schedules (Mid-Game)</strong>
+                <span>Unlocks after Gateway Lv 1 or your 2nd mode. Upgrade City Depots (Lv 0–6) for +1 unit/line every 2 levels, auto-repairs, and -8% upkeep/lv. Pick <strong>All-Day</strong>, <strong>Rush+</strong>, or <strong>Eco</strong> schedules per line.</span>
               </div>
               <div className="manual-card">
-                <strong>Rush Hours & Traffic</strong>
-                <span>Morning (07:00–10:00) and Evening (16:30–19:30) peaks raise demand and road congestion.</span>
+                <strong>Fair Upkeep Guarantee</strong>
+                <span>Active maintenance is capped at 35% of gross revenue, never pushes cash below $0, and is strictly <strong>$0 offline</strong>.</span>
               </div>
               <div className="manual-card">
                 <strong>Offline Progress (100% Safe)</strong>
@@ -161,14 +161,14 @@ export function ManualModal({ onClose }: ManualModalProps) {
 
         {section === 'progression' && (
           <div className="manual-section">
-            <h3>5. Contracts, Staff, Gateways, Prestige & Achievements</h3>
+            <h3>5. Contracts, Staff, Gateways, Prestige &amp; Achievements</h3>
             <ul className="manual-list">
-              <li><strong>Daily Contracts (4/day):</strong> Four tiered objectives (Easy, Standard, Hard, Major) refresh each calendar day with zero infinite respawn. Claim all 4 to unlock the <strong>Daily Sweep Bonus (+$3,500 · +4 BP)</strong>.</li>
-              <li><strong>Staff:</strong> Hire and promote 4 specialists (Corridor Chief, Hub Director, Fleet Engineer, Revenue Director). Assign them to a line or the Hub for passive boosts and triggerable active abilities.</li>
-              <li><strong>International Gateways:</strong> Upgrade your city&apos;s Airport, Cruise Port, or Euro-Rail terminal to Lv 1 to unlock switching across all 4 cities (including <em>Solara Peninsula</em>), boost tourism fares, and wire funds between cities.</li>
-              <li><strong>Whole-Company Prestige:</strong> Once at least 3 cities have a Lv 1+ Gateway and your network meets the cumulative rider/cash targets, reset all cities together for a permanent <strong>+35% global fare multiplier per Prestige</strong> and Blueprints. Research (including <strong>Offline Vault Cap</strong>: 2h → 6h → 12h → 24h → Unlimited), unlocked modes, vehicle models, ranks, Blueprints, and Achievements are kept forever.</li>
-              <li><strong>Mode Conversion &amp; Local Alerts:</strong> Convert any unlocked land line between modes inside Line Details (Routes/lanes adjust safely). Opt in to offline-earnings and Daily Contract notifications under <strong>Settings &amp; HQ</strong>.</li>
-              <li><strong>Tiered Achievements (I–V):</strong> Eight long-horizon 5-tier chains spanning multi-city play, mode unlocks, Daily Contracts, and Whole-Company Prestige cycles.</li>
+              <li><strong>5 Built-In Cities + Custom Maps:</strong> Vespera Bay, Aurelia Crossing, Montclair Basin, Solara Peninsula, and landlocked <strong>Valenbrook Valley</strong> — plus any custom Island or Landlocked map built in <strong>Map Studio</strong>.</li>
+              <li><strong>Dynamic Fleet Pricing:</strong> Switching a line&apos;s vehicle model or transit mode charges the fair price delta across your fleet &amp; corridor infrastructure.</li>
+              <li><strong>Daily Contracts (4/day):</strong> Four tiered objectives refresh each calendar day. Claim all 4 for the <strong>Daily Sweep Bonus (+$3,500 · +4 BP)</strong>.</li>
+              <li><strong>Staff:</strong> Hire and promote 4 specialists (Corridor Chief, Hub Director, Fleet Engineer, Revenue Director). Assign them to a line or the Hub for passive boosts and active abilities.</li>
+              <li><strong>International Gateways:</strong> Upgrade your city&apos;s Airport, Cruise Port, Euro-Rail, or Highway terminal to Lv 1 to unlock multi-city switching, tourism boosts, and cash transfers.</li>
+              <li><strong>Whole-Company Prestige:</strong> Once 3+ cities have a Lv 1+ Gateway and network targets are met, reset all cities together for a permanent <strong>+35% global fare multiplier per Prestige</strong> and Blueprints. Research, modes, vehicle models/ranks, Blueprints, and Achievements persist forever.</li>
             </ul>
           </div>
         )}

@@ -2,6 +2,7 @@ import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Text, TextStyle } from 'pixi.js';
 import { MIN_STATION_SPACING, getVariantById } from '../sim/catalog';
 import { getCityDef } from '../sim/cities';
+import { getLineEffectiveCapacity } from '../sim/engine';
 import { findRoadPath } from '../sim/roadGraph';
 import { buildCorridorPath, closestPointOnSegment, dist, pointInPolygon } from '../sim/placement';
 import { AmbientAgentSystem, PERSON_DOT_RADIUS, type BuildingLot } from './ambientAgents';
@@ -22,6 +23,30 @@ import type {
   Vec2,
   VehicleState,
 } from '../sim/types';
+
+function isPointInLake(def: CityDef, pt: Vec2): boolean {
+  return Boolean(def.lakes?.some((lake) => lake.length >= 3 && pointInPolygon(pt, lake)));
+}
+
+function isSolidLandForScatter(def: CityDef, pt: Vec2): boolean {
+  if (isPointInLake(def, pt)) return false;
+  // Margin check so building roofs never overhang lake water
+  if (def.lakes && def.lakes.length > 0) {
+    const m = 18;
+    if (
+      isPointInLake(def, { x: pt.x + m, y: pt.y }) ||
+      isPointInLake(def, { x: pt.x - m, y: pt.y }) ||
+      isPointInLake(def, { x: pt.x, y: pt.y + m }) ||
+      isPointInLake(def, { x: pt.x, y: pt.y - m })
+    ) {
+      return false;
+    }
+  }
+  if (def.terrainMode === 'landlocked') {
+    return pt.x >= 0 && pt.x <= def.worldWidth && pt.y >= 0 && pt.y <= def.worldHeight;
+  }
+  return def.landPolygons.some((poly) => pointInPolygon(pt, poly));
+}
 
 function seededRand(seed: number): () => number {
   let s = seed >>> 0;
@@ -490,18 +515,61 @@ const SOLARA_LIGHT: Palette = {
   roadDash: 0x8b7e6d,
 };
 
-const DARK_PALETTES: Record<CityId, Palette> = {
+const VALENBROOK_DARK: Palette = {
+  ...MONTCLAIR_DARK,
+  ocean: 0x0b2a3c,
+  oceanHex: '#0B2A3C',
+  oceanShallow: 0x123e57,
+  oceanRim: 0x1c5978,
+  land: 0x1b2628,
+  landShadow: 0x0c1415,
+  shoreStroke: 0x3b6c7a,
+  parkFill: 0x1a382c,
+  parkStroke: 0x2c6349,
+  roofHigh: 0x2d3f42,
+  roofMid: 0x243336,
+  roofLow: 0x1f2d30,
+  roofStroke: 0x3a5256,
+  roadLocal: 0x253236,
+  roadAve: 0x2c3c40,
+  roadArt: 0x34464b,
+  roadDash: 0x628188,
+};
+
+const VALENBROOK_LIGHT: Palette = {
+  ...MONTCLAIR_LIGHT,
+  ocean: 0x8cc2d9,
+  oceanHex: '#8CC2D9',
+  oceanShallow: 0xb1d8e8,
+  oceanRim: 0x5296b5,
+  land: 0xeef3eb,
+  shoreStroke: 0x6b9bae,
+  parkFill: 0xc2dfbe,
+  parkStroke: 0x76a874,
+  roofHigh: 0xc9d4ce,
+  roofMid: 0xd5dfda,
+  roofLow: 0xe1e8e4,
+  roofStroke: 0xa1b2a9,
+  roadLocal: 0xd8dfd8,
+  roadAve: 0xcdd5cd,
+  roadArt: 0xc1cbc1,
+  roadDash: 0x7b8d7e,
+};
+
+const DARK_PALETTES: Record<string, Palette> = {
   'vespera-bay': VESPERA_DARK,
   'aurelia-crossing': AURELIA_DARK,
   'montclair-basin': MONTCLAIR_DARK,
   'solara-peninsula': SOLARA_DARK,
+  'valenbrook-valley': VALENBROOK_DARK,
 };
 
-const LIGHT_PALETTES: Record<CityId, Palette> = {
+const LIGHT_PALETTES: Record<string, Palette> = {
   'vespera-bay': VESPERA_LIGHT,
   'aurelia-crossing': AURELIA_LIGHT,
   'montclair-basin': MONTCLAIR_LIGHT,
   'solara-peninsula': SOLARA_LIGHT,
+  'valenbrook-valley': VALENBROOK_LIGHT,
 };
 
 interface RippleEffect {
@@ -586,6 +654,8 @@ export class WorldStage {
   private theme: ThemeMode = 'dark';
   private builtCityId: CityId | null = null;
   private builtTheme: ThemeMode | null = null;
+  private builtShowContours = true;
+  private gatewayTrafficLayer = new Graphics();
   private waterGlints: Array<{ x: number; y: number; len: number; phase: number; speed: number }> = [];
   private ripples: RippleEffect[] = [];
   private popups: FloatingPopup[] = [];
@@ -699,6 +769,7 @@ export class WorldStage {
       this.placementLayer,
       this.stationsLayer,
       this.vehiclesLayer,
+      this.gatewayTrafficLayer,
       this.dronesLayer,
       this.popupLayer
     );
@@ -1187,39 +1258,98 @@ export class WorldStage {
     const def = getCityDef(cityId);
     const rand = seededRand(def.seed);
     this.boundsMask.clear();
-    for (const lp of def.landPolygons) {
-      if (lp.length < 3) continue;
+    if (def.terrainMode === 'landlocked') {
       this.boundsMask.beginPath();
-      this.boundsMask.moveTo(lp[0].x, lp[0].y);
-      for (let i = 1; i < lp.length; i++) this.boundsMask.lineTo(lp[i].x, lp[i].y);
-      this.boundsMask.closePath();
+      this.boundsMask.rect(0, 0, def.worldWidth, def.worldHeight);
       this.boundsMask.fill(0xffffff);
+    } else {
+      for (const lp of def.landPolygons) {
+        if (lp.length < 3) continue;
+        this.boundsMask.beginPath();
+        this.boundsMask.moveTo(lp[0].x, lp[0].y);
+        for (let i = 1; i < lp.length; i++) this.boundsMask.lineTo(lp[i].x, lp[i].y);
+        this.boundsMask.closePath();
+        this.boundsMask.fill(0xffffff);
+      }
     }
     let g = new Graphics();
 
-    // 1. Endless ocean plate (clean deep slate/water fill, no artificial grid)
-    g.beginPath();
-    g.rect(-2000, -1800, def.worldWidth + 4000, def.worldHeight + 3600);
-    g.fill(pal.ocean);
+    const isLandlocked = def.terrainMode === 'landlocked';
+    if (isLandlocked) {
+      // Full continuous landmass plate (continental valley / ski resort!)
+      g.beginPath();
+      g.rect(-2000, -1800, def.worldWidth + 4000, def.worldHeight + 3600);
+      g.fill(pal.land);
 
-    // 2. Soft borderless concentric bathymetric shelf glows around land polygons
-    for (const poly of def.landPolygons) {
-      const flat = poly.flatMap((p) => [p.x, p.y]);
+      // Carved alpine lakes with soft shallow shelf & shoreline rim
+      if (def.lakes) {
+        for (const lake of def.lakes) {
+          if (lake.length < 3) continue;
+          const flat = lake.flatMap((p) => [p.x, p.y]);
+          g.beginPath();
+          g.poly(flat, true);
+          g.stroke({ width: 52, color: pal.oceanShallow, alpha: this.theme === 'dark' ? 0.34 : 0.42, join: 'round' });
+          g.beginPath();
+          g.poly(flat, true);
+          g.fill(pal.ocean);
+          g.stroke({ width: 3.4, color: pal.shoreStroke, alpha: 0.92, join: 'round' });
+        }
+      }
+    } else {
+      // 1. Endless ocean plate (clean deep slate/water fill, no artificial grid)
       g.beginPath();
-      g.poly(flat, true);
-      g.stroke({ width: 120, color: pal.oceanShallow, alpha: this.theme === 'dark' ? 0.34 : 0.42, join: 'round' });
-      g.beginPath();
-      g.poly(flat, true);
-      g.stroke({ width: 58, color: pal.oceanRim, alpha: this.theme === 'dark' ? 0.24 : 0.28, join: 'round' });
-    }
-    for (const poly of def.waterShallowPolygons) {
-      g.beginPath();
-      g.poly(poly.flatMap((p) => [p.x, p.y]), true);
-      g.fill({ color: pal.oceanShallow, alpha: this.theme === 'dark' ? 0.42 : 0.38 });
+      g.rect(-2000, -1800, def.worldWidth + 4000, def.worldHeight + 3600);
+      g.fill(pal.ocean);
+
+      // 2. Soft borderless concentric bathymetric shelf glows around land polygons
+      for (const poly of def.landPolygons) {
+        const flat = poly.flatMap((p) => [p.x, p.y]);
+        g.beginPath();
+        g.poly(flat, true);
+        g.stroke({ width: 120, color: pal.oceanShallow, alpha: this.theme === 'dark' ? 0.34 : 0.42, join: 'round' });
+        g.beginPath();
+        g.poly(flat, true);
+        g.stroke({ width: 58, color: pal.oceanRim, alpha: this.theme === 'dark' ? 0.24 : 0.28, join: 'round' });
+      }
+      for (const poly of def.waterShallowPolygons) {
+        g.beginPath();
+        g.poly(poly.flatMap((p) => [p.x, p.y]), true);
+        g.fill({ color: pal.oceanShallow, alpha: this.theme === 'dark' ? 0.42 : 0.38 });
+      }
+
+      // 4. Piers / docks (true cos/sin rotation around pier origin)
+      if (def.pierRects) {
+        for (const pier of def.pierRects) {
+          const c = Math.cos(pier.angle);
+          const s = Math.sin(pier.angle);
+          const hw = pier.w * 0.5;
+          const hh = pier.h * 0.5;
+          const cx = pier.x + hw;
+          const cy = pier.y + hh;
+          const rot = (lx: number, ly: number): [number, number] => [cx + lx * c - ly * s, cy + lx * s + ly * c];
+          g.beginPath();
+          g.poly([...rot(-hw, -hh), ...rot(hw, -hh), ...rot(hw, hh), ...rot(-hw, hh)], true);
+          g.fill(pal.pierFill);
+          g.stroke({ width: 1.6, color: pal.pierStroke, alpha: 0.8 });
+        }
+      }
+
+      // 5. Organic landmasses
+      for (const poly of def.landPolygons) {
+        g.beginPath();
+        g.poly(poly.flatMap((p) => [p.x + 10, p.y + 12]), true);
+        g.fill({ color: pal.landShadow, alpha: this.theme === 'dark' ? 0.55 : 0.24 });
+      }
+      for (const poly of def.landPolygons) {
+        g.beginPath();
+        g.poly(poly.flatMap((p) => [p.x, p.y]), true);
+        g.fill(pal.land);
+        g.stroke({ width: 3.6, color: pal.shoreStroke, alpha: 0.92 });
+      }
     }
 
-    // 4. Piers / docks (true cos/sin rotation around pier origin)
-    if (def.pierRects) {
+    // 5b. Lake piers on landlocked maps
+    if (isLandlocked && def.pierRects) {
       for (const pier of def.pierRects) {
         const c = Math.cos(pier.angle);
         const s = Math.sin(pier.angle);
@@ -1235,20 +1365,91 @@ export class WorldStage {
       }
     }
 
-    // 5. Organic landmasses
-    for (const poly of def.landPolygons) {
-      g.beginPath();
-      g.poly(poly.flatMap((p) => [p.x + 10, p.y + 12]), true);
-      g.fill({ color: pal.landShadow, alpha: this.theme === 'dark' ? 0.55 : 0.24 });
+    // 6. Toggleable fine topographic altitude contour lines (never solid district tints!)
+    const contourLabels: Text[] = [];
+    if (this.builtShowContours && def.elevationZones && def.elevationZones.length > 0) {
+      const contourCol = this.theme === 'dark' ? 0x94a3b8 : 0x475569;
+      for (const ez of def.elevationZones) {
+        if (ez.polygon.length < 3) continue;
+        const cx = ez.polygon.reduce((s, p) => s + p.x, 0) / ez.polygon.length;
+        const cy = ez.polygon.reduce((s, p) => s + p.y, 0) / ez.polygon.length;
+        for (const scale of [1.0, 0.78, 0.56]) {
+          g.beginPath();
+          for (let i = 0; i < ez.polygon.length; i++) {
+            const px = cx + (ez.polygon[i].x - cx) * scale;
+            const py = cy + (ez.polygon[i].y - cy) * scale;
+            if (i === 0) g.moveTo(px, py);
+            else g.lineTo(px, py);
+          }
+          g.closePath();
+          g.stroke({
+            width: scale === 1.0 ? 1.8 : 1.2,
+            color: contourCol,
+            alpha: scale === 1.0 ? 0.36 : 0.24,
+          });
+        }
+        const elevText = new Text({
+          text: `${ez.elevationM}m`,
+          resolution: 2,
+          style: new TextStyle({
+            fontFamily: "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace",
+            fontSize: 18,
+            fontWeight: '700',
+            fill: this.theme === 'dark' ? '#CBD5E1' : '#334155',
+          }),
+        });
+        elevText.alpha = 0.72;
+        elevText.anchor.set(0.5);
+        elevText.position.set(ez.polygon[0].x + 56, ez.polygon[0].y + 26);
+        contourLabels.push(elevText);
+      }
     }
-    for (const poly of def.landPolygons) {
-      g.beginPath();
-      g.poly(poly.flatMap((p) => [p.x, p.y]), true);
-      g.fill(pal.land);
-      g.stroke({ width: 3.6, color: pal.shoreStroke, alpha: 0.92 });
+
+    // 7. Permanent international edgeCorridor infrastructure (rail viaduct / highway bridge to edge)
+    if (def.gateway.edgeCorridor && def.gateway.edgeCorridor.length >= 2) {
+      const ec = def.gateway.edgeCorridor;
+      if (def.gateway.kind === 'euro-rail') {
+        // Viaduct bed + dual steel rails extending cleanly off the map edge
+        g.beginPath();
+        g.moveTo(ec[0].x, ec[0].y);
+        for (let i = 1; i < ec.length; i++) g.lineTo(ec[i].x, ec[i].y);
+        g.stroke({ width: 22, color: pal.bridgeDeck, alpha: 0.96, cap: 'butt', join: 'round' });
+        for (const offset of [-5, 5]) {
+          g.beginPath();
+          for (let i = 0; i < ec.length; i++) {
+            const p = ec[i];
+            if (i === 0) g.moveTo(p.x, p.y + offset);
+            else g.lineTo(p.x, p.y + offset);
+          }
+          g.stroke({ width: 2.2, color: 0xfbbf24, alpha: 0.72 });
+        }
+        // Sleepers along track
+        for (let i = 0; i < ec.length - 1; i++) {
+          const a = ec[i];
+          const b = ec[i + 1];
+          const len = Math.max(1, dist(a, b));
+          const steps = Math.max(2, Math.floor(len / 18));
+          const nx = -(b.y - a.y) / len;
+          const ny = (b.x - a.x) / len;
+          g.beginPath();
+          for (let s = 0; s <= steps; s++) {
+            const t = s / steps;
+            const px = a.x + (b.x - a.x) * t;
+            const py = a.y + (b.y - a.y) * t;
+            g.moveTo(px - nx * 7, py - ny * 7).lineTo(px + nx * 7, py + ny * 7);
+          }
+          g.stroke({ width: 1.5, color: pal.roadDash, alpha: 0.5 });
+        }
+      } else if (def.gateway.kind === 'highway-bridge') {
+        g.beginPath();
+        g.moveTo(ec[0].x, ec[0].y);
+        for (let i = 1; i < ec.length; i++) g.lineTo(ec[i].x, ec[i].y);
+        g.stroke({ width: 26, color: pal.bridgeDeck, alpha: 0.96, cap: 'butt', join: 'round' });
+      }
     }
 
     this.cartoLayer.addChild(g);
+    for (const lbl of contourLabels) this.cartoLayer.addChild(lbl);
     g = new Graphics();
 
     // 8. Organic parks, forests & canopies
@@ -1524,24 +1725,57 @@ export class WorldStage {
     // Living ambient agents (uniform 1.9px people with home/work/airport/car/indoors lifecycle + harbor boats)
     this.ambientSystem.reset(def, cityId.length * 1973 + 9001, builtBuildings);
 
-    // Water glints across 3600x2600
-    for (let i = 0; i < 75; i++) {
-      let wx = rand() * (def.worldWidth + 600) - 300;
-      let wy = rand() * (def.worldHeight + 600) - 300;
-      let tries = 0;
-      while (tries < 14 && def.landPolygons.some((poly) => pointInPolygon({ x: wx, y: wy }, poly))) {
-        wx = rand() * (def.worldWidth + 600) - 300;
-        wy = rand() * (def.worldHeight + 600) - 300;
-        tries += 1;
+    // Water glints across 3600x2600 (lakes only on landlocked maps)
+    if (def.terrainMode === 'landlocked') {
+      if (def.lakes && def.lakes.length > 0) {
+        const lakeBoxes = def.lakes
+          .filter((l) => l.length >= 3)
+          .map((l) => ({
+            minX: Math.min(...l.map((p) => p.x)),
+            maxX: Math.max(...l.map((p) => p.x)),
+            minY: Math.min(...l.map((p) => p.y)),
+            maxY: Math.max(...l.map((p) => p.y)),
+          }));
+        for (let i = 0; i < 24 && lakeBoxes.length > 0; i++) {
+          const box = lakeBoxes[i % lakeBoxes.length];
+          let wx = box.minX + rand() * (box.maxX - box.minX);
+          let wy = box.minY + rand() * (box.maxY - box.minY);
+          let tries = 0;
+          while (tries < 14 && !isPointInLake(def, { x: wx, y: wy })) {
+            wx = box.minX + rand() * (box.maxX - box.minX);
+            wy = box.minY + rand() * (box.maxY - box.minY);
+            tries += 1;
+          }
+          if (tries < 14) {
+            this.waterGlints.push({
+              x: wx,
+              y: wy,
+              len: 18 + rand() * 28,
+              phase: rand() * Math.PI * 2,
+              speed: 0.6 + rand() * 0.6,
+            });
+          }
+        }
       }
-      if (tries < 14) {
-        this.waterGlints.push({
-          x: wx,
-          y: wy,
-          len: 22 + rand() * 38,
-          phase: rand() * Math.PI * 2,
-          speed: 0.6 + rand() * 0.6,
-        });
+    } else {
+      for (let i = 0; i < 75; i++) {
+        let wx = rand() * (def.worldWidth + 600) - 300;
+        let wy = rand() * (def.worldHeight + 600) - 300;
+        let tries = 0;
+        while (tries < 14 && def.landPolygons.some((poly) => pointInPolygon({ x: wx, y: wy }, poly))) {
+          wx = rand() * (def.worldWidth + 600) - 300;
+          wy = rand() * (def.worldHeight + 600) - 300;
+          tries += 1;
+        }
+        if (tries < 14) {
+          this.waterGlints.push({
+            x: wx,
+            y: wy,
+            len: 22 + rand() * 38,
+            phase: rand() * Math.PI * 2,
+            speed: 0.6 + rand() * 0.6,
+          });
+        }
       }
     }
   }
@@ -1632,7 +1866,7 @@ export class WorldStage {
             const cx = bx + nx * side * offset;
             const cy = by + ny * side * offset;
             const pt = { x: cx, y: cy };
-            if (!def.landPolygons.some((poly) => pointInPolygon(pt, poly))) continue;
+            if (!isSolidLandForScatter(def, pt)) continue;
             if (def.parks.some((pk) => pointInPolygon(pt, pk.polygon))) continue;
             if (dist(pt, def.gateway.pos) < 165) continue;
             if (def.landmarks.some((lm) => dist(pt, lm.pos) < lm.radius * 0.62 + 24)) continue;
@@ -1669,7 +1903,7 @@ export class WorldStage {
     for (let x = 140; x < def.worldWidth - 140; x += step) {
       for (let y = 140; y < def.worldHeight - 140; y += step) {
         const pt = { x: x + (rand() - 0.5) * 18, y: y + (rand() - 0.5) * 18 };
-        if (!def.landPolygons.some((poly) => pointInPolygon(pt, poly))) continue;
+        if (!isSolidLandForScatter(def, pt)) continue;
         if (def.parks.some((pk) => pointInPolygon(pt, pk.polygon))) continue;
         if (dist(pt, def.gateway.pos) < 165) continue;
         if (def.landmarks.some((lm) => dist(pt, lm.pos) < lm.radius * 0.65 + 24)) continue;
@@ -1698,41 +1932,48 @@ export class WorldStage {
     return buildings;
   }
 
-  public render(state: GameState, dtSec: number): void {
+  public render(state: GameState, dtSec: number, frameDtSec?: number): void {
     if (!this.mounted || this.destroyed) return;
     this.latestState = state;
     this.animTime += dtSec;
+    const camDt = frameDtSec ?? dtSec;
 
     if (state.company && state.company.theme !== this.builtTheme) {
       this.setTheme(state.company.theme);
     }
 
-    if (this.builtCityId !== state.activeCityId) {
+    const wantContours = state.company?.showContours ?? true;
+    if (this.builtCityId !== state.activeCityId || this.builtShowContours !== wantContours) {
+      const cityChanged = this.builtCityId !== state.activeCityId;
+      this.builtShowContours = wantContours;
       this.buildCity(state.activeCityId);
-      for (const pair of this.stationBadges.values()) {
-        pair.count.destroy();
-        pair.label.destroy();
-        pair.orphanTag?.destroy();
-        pair.gatewayTag?.destroy();
+      if (cityChanged) {
+        for (const pair of this.stationBadges.values()) {
+          pair.count.destroy();
+          pair.label.destroy();
+          pair.orphanTag?.destroy();
+          pair.gatewayTag?.destroy();
+        }
+        this.stationBadges.clear();
+        for (const p of this.popups) {
+          p.text.destroy();
+        }
+        this.popups = [];
+        this.commuterParticles = [];
+        this.ripples = [];
+        this.lastVehicleBoardTick.clear();
+        this.fitCamera(state.activeCityId, true);
       }
-      this.stationBadges.clear();
-      for (const p of this.popups) {
-        p.text.destroy();
-      }
-      this.popups = [];
-      this.commuterParticles = [];
-      this.ripples = [];
-      this.lastVehicleBoardTick.clear();
-      this.fitCamera(state.activeCityId, true);
     }
 
-    const lerp = Math.min(1, dtSec * 8.5);
+    const lerp = Math.min(1, camDt * 8.5);
     this.camX += (this.targetCamX - this.camX) * lerp;
     this.camY += (this.targetCamY - this.camY) * lerp;
     this.zoom += (this.targetZoom - this.zoom) * lerp;
     this.applyCameraTransform();
 
     const city = state.cities[state.activeCityId];
+    const cityDef = getCityDef(state.activeCityId);
     this.frameStationById.clear();
     for (const s of city.stations) this.frameStationById.set(s.id, s);
     this.frameLineById.clear();
@@ -1788,6 +2029,7 @@ export class WorldStage {
     this.renderPlacementOverlay(city);
     this.renderStations(city);
     this.renderVehicles(city);
+    this.renderGatewayTraffic(cityDef);
     this.renderDrones(city);
     this.renderPopups(dtSec);
     this.renderTimeTint(city);
@@ -2728,7 +2970,10 @@ export class WorldStage {
     const line = this.frameLineById.get(v.lineId);
     const col = line ? hexToNum(line.color) : 0x22d3ee;
     const variant = getVariantById(v.variantId);
-    const loadRatio = Math.min(1, v.passengers / Math.max(1, variant.capacity));
+    const effCap = line
+      ? getLineEffectiveCapacity(line, variant.capacity, this.latestState?.company)
+      : variant.capacity;
+    const loadRatio = Math.min(1, v.passengers / Math.max(1, effCap));
     drawVehicleAsset(g, v.mode, v.pos, v.angle, col, {
       loadRatio,
       broken: v.brokenDown,
@@ -2738,6 +2983,145 @@ export class WorldStage {
       bodyColor: this.palette.vehicleBody,
       plateColor: this.palette.stationPlate,
     });
+  }
+
+  private renderGatewayTraffic(def: CityDef): void {
+    const g = this.gatewayTrafficLayer;
+    g.clear();
+    const gw = def.gateway;
+    const ec = gw.edgeCorridor;
+    if (!ec || ec.length < 2) return;
+
+    const sampleEc = (tRaw: number): { pos: Vec2; angle: number } => {
+      const t = Math.max(0, Math.min(1, tRaw));
+      let total = 0;
+      const lens: number[] = [];
+      for (let i = 0; i < ec.length - 1; i++) {
+        const l = Math.hypot(ec[i + 1].x - ec[i].x, ec[i + 1].y - ec[i].y);
+        lens.push(l);
+        total += l;
+      }
+      let target = t * Math.max(1, total);
+      for (let i = 0; i < lens.length; i++) {
+        if (target <= lens[i] || i === lens.length - 1) {
+          const frac = lens[i] > 0.001 ? target / lens[i] : 0;
+          const a = ec[i];
+          const b = ec[i + 1];
+          return {
+            pos: { x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac },
+            angle: Math.atan2(b.y - a.y, b.x - a.x),
+          };
+        }
+        target -= lens[i];
+      }
+      return { pos: ec[0], angle: 0 };
+    };
+
+    const tCycle = (this.animTime * 0.085) % 1;
+    // Ping-pong smoothly for rail/ship, fly-through for airport, staggered flow for highway
+    const pingPong = tCycle < 0.5 ? tCycle * 2 : (1 - tCycle) * 2;
+
+    if (gw.kind === 'euro-rail') {
+      const { pos, angle } = sampleEc(pingPong);
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      const xf = (lx: number, ly: number): [number, number] => [pos.x + lx * c - ly * s, pos.y + lx * s + ly * c];
+      // 3-car sleek international express train
+      for (const carOff of [-28, 0, 28]) {
+        g.beginPath();
+        g.poly([...xf(carOff - 12, -5.5), ...xf(carOff + 12, -5.5), ...xf(carOff + 12, 5.5), ...xf(carOff - 12, 5.5)], true);
+        g.fill({ color: 0xe2e8f0, alpha: 0.96 });
+        g.stroke({ width: 1.4, color: 0xf59e0b, alpha: 0.92 });
+        g.beginPath();
+        g.poly([...xf(carOff - 8, -2.5), ...xf(carOff + 8, -2.5), ...xf(carOff + 8, 2.5), ...xf(carOff - 8, 2.5)], true);
+        g.fill({ color: 0x0f172a, alpha: 0.65 });
+      }
+      return;
+    }
+
+    if (gw.kind === 'cruise-port') {
+      const inbound = tCycle < 0.5;
+      const { pos, angle } = sampleEc(pingPong);
+      const ang = inbound ? angle : angle + Math.PI;
+      const c = Math.cos(ang);
+      const s = Math.sin(ang);
+      const xf = (lx: number, ly: number): [number, number] => [pos.x + lx * c - ly * s, pos.y + lx * s + ly * c];
+      // Wake lines
+      g.beginPath();
+      g.moveTo(...xf(-26, -6)).lineTo(...xf(-56, -15));
+      g.moveTo(...xf(-26, 6)).lineTo(...xf(-56, 15));
+      g.stroke({ width: 2.2, color: 0xe0f2fe, alpha: 0.42 });
+      // Hull
+      g.beginPath();
+      g.poly([...xf(-28, -9), ...xf(18, -9), ...xf(32, 0), ...xf(18, 9), ...xf(-28, 9)], true);
+      g.fill({ color: 0xf8fafc, alpha: 0.96 });
+      g.stroke({ width: 1.6, color: 0x0f172a, alpha: 0.6 });
+      // Deck superstructure
+      g.beginPath();
+      g.poly([...xf(-18, -5.5), ...xf(12, -5.5), ...xf(16, 0), ...xf(12, 5.5), ...xf(-18, 5.5)], true);
+      g.fill({ color: 0x38bdf8, alpha: 0.85 });
+      return;
+    }
+
+    if (gw.kind === 'airport') {
+      // Plane flies from edge -> touchdown -> short taxi -> takeoff toward opposite side
+      const flyT = tCycle;
+      const { pos, angle } = sampleEc(flyT);
+      const dirAngle = angle + Math.PI;
+      const c = Math.cos(dirAngle);
+      const s = Math.sin(dirAngle);
+      const xf = (lx: number, ly: number): [number, number] => [pos.x + lx * c - ly * s, pos.y + lx * s + ly * c];
+      const altScale = flyT < 0.25 ? 1 + (0.25 - flyT) * 0.9 : flyT > 0.75 ? 1 + (flyT - 0.75) * 0.9 : 1;
+      const shadowOff = 6 + (altScale - 1) * 34;
+      // Ground shadow
+      g.beginPath();
+      g.poly([
+        ...xf(-12 * altScale + shadowOff, shadowOff),
+        ...xf(14 * altScale + shadowOff, shadowOff),
+        ...xf(2 * altScale + shadowOff, 14 * altScale + shadowOff),
+        ...xf(-4 * altScale + shadowOff, shadowOff),
+        ...xf(2 * altScale + shadowOff, -14 * altScale + shadowOff),
+      ], true);
+      g.fill({ color: 0x020617, alpha: 0.28 });
+      // Fuselage + swept wings + tail
+      g.beginPath();
+      g.poly([...xf(-14 * altScale, -2.5 * altScale), ...xf(15 * altScale, 0), ...xf(-14 * altScale, 2.5 * altScale)], true);
+      g.fill({ color: 0xf8fafc, alpha: 0.98 });
+      g.beginPath();
+      g.poly([
+        ...xf(3 * altScale, 0),
+        ...xf(-7 * altScale, -18 * altScale),
+        ...xf(-10 * altScale, -16 * altScale),
+        ...xf(-2 * altScale, 0),
+        ...xf(-10 * altScale, 16 * altScale),
+        ...xf(-7 * altScale, 18 * altScale),
+      ], true);
+      g.fill({ color: 0xe2e8f0, alpha: 0.98 });
+      g.beginPath();
+      g.poly([...xf(-10 * altScale, 0), ...xf(-15 * altScale, -6 * altScale), ...xf(-15 * altScale, 6 * altScale)], true);
+      g.fill({ color: 0xfbbf24, alpha: 0.95 });
+      return;
+    }
+
+    if (gw.kind === 'highway-bridge') {
+      for (let i = 0; i < 3; i++) {
+        const pT = (this.animTime * 0.14 + i * 0.33) % 1;
+        const { pos, angle } = sampleEc(pT);
+        const c = Math.cos(angle);
+        const s = Math.sin(angle);
+        const laneOff = i % 2 === 0 ? -4.5 : 4.5;
+        const cx = pos.x - s * laneOff;
+        const cy = pos.y + c * laneOff;
+        g.beginPath();
+        g.poly([
+          cx + c * -6 - s * -2.8, cy + s * -6 + c * -2.8,
+          cx + c * 6 - s * -2.8, cy + s * 6 + c * -2.8,
+          cx + c * 6 - s * 2.8, cy + s * 6 + c * 2.8,
+          cx + c * -6 - s * 2.8, cy + s * -6 + c * 2.8,
+        ], true);
+        g.fill({ color: i % 2 === 0 ? 0x38bdf8 : 0xfbbf24, alpha: 0.92 });
+      }
+    }
   }
 
   private renderDrones(city: CityState): void {

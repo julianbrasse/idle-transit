@@ -7,6 +7,8 @@
 
 ---
 - [Play Live](https://julianbrasse.github.io/idle_transit_game/)
+- [Map Studio](https://julianbrasse.github.io/idle_transit_game/map-builder.html)
+- [Download APK](https://github.com/julianbrasse/idle_transit_game/releases/latest)
 - [GitHub Repo](https://github.com/julianbrasse/idle_transit_game)
 - [Discussions](https://github.com/julianbrasse/idle_transit_game/discussions)
 - [Issues](https://github.com/julianbrasse/idle_transit_game/issues)

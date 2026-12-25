@@ -286,6 +286,20 @@ const CITY_FLAVOR_DISPATCHES: Record<CityId, Array<{ headline: string; body: str
       body: 'Fresh coastal breezes and reliable airport connections turned the volcanic headland into a year-round favorite.',
     },
   ],
+  'valenbrook-valley': [
+    {
+      headline: 'Euro-Rail Express Clears East Valley Viaduct Right on Time',
+      body: 'Regional passengers arriving at Valenbrook Central Rail praised the panoramic lake crossing.',
+    },
+    {
+      headline: 'Timber Village Bakers Toast Car-Free Morning Commutes',
+      body: 'Zero street traffic and quiet local lanes turned the south-west village into a favorite coffee stop.',
+    },
+    {
+      headline: 'Hochgrat Ridge Hikers Cheer New Cable Car Capacity',
+      body: 'Steep mountain slopes stay tram-free while overhead gondolas glide smoothly to the 1,250m summit.',
+    },
+  ],
 };
 
 const UNIVERSAL_QUIRKY_NEWS: Array<{ headline: string; body: string }> = [

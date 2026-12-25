@@ -5,7 +5,7 @@ import {
   generateRandomIdentity,
   getVariantsForMode,
 } from '../sim/catalog';
-import { CITY_LIST } from '../sim/cities';
+import { getAllCities } from '../sim/cities';
 import type { CityId, EmblemId, FoundingConfig } from '../sim/types';
 import { CityMapPreview } from './CityMapPreview';
 import { IconBus, IconEmblem, IconTram } from './Icons';
@@ -23,6 +23,7 @@ export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
   const [mode, setMode] = useState<'bus' | 'tram'>('bus');
   const [variantId, setVariantId] = useState('solaris-urbino-12');
 
+  const allCities = getAllCities();
   const variants = getVariantsForMode(mode).filter((v) => v.starterUnlocked);
 
   const handleModeChange = (nextMode: 'bus' | 'tram') => {
@@ -43,10 +44,18 @@ export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
       <div className="founding-container">
         <header className="founding-header">
           <img src="./icon-192.png" alt="Idle Transit" className="founding-brand-icon" />
-          <div>
+          <div style={{ flex: 1, minWidth: 0 }}>
             <h1>Idle Transit</h1>
             <p>Found your civic transit authority — offline, ad-free, built for real networks.</p>
           </div>
+          <a
+            id="founding-map-studio-link"
+            href="./map-builder.html"
+            className="btn-secondary btn-sm"
+            style={{ textDecoration: 'none', alignSelf: 'center', flexShrink: 0 }}
+          >
+            Map Studio
+          </a>
         </header>
 
         <section className="panel-block">
@@ -96,9 +105,9 @@ export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
         </section>
 
         <section className="panel-block">
-          <span className="section-label">Starting City</span>
+          <span className="section-label">Starting City ({allCities.length})</span>
           <div className="city-select-grid">
-            {CITY_LIST.map((city) => (
+            {allCities.map((city) => (
               <button
                 key={city.id}
                 type="button"
@@ -112,7 +121,7 @@ export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
                     {city.name}
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--signal-cyan)', marginTop: 1 }}>
-                    {city.regionLabel}
+                    {city.regionLabel}{city.isCustom ? ' · Custom' : ''}
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
                     {city.subtitle}
@@ -172,7 +181,7 @@ export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
                     <span className="stat-name">Cap</span>
                     <span className="stat-val">{v.capacity}</span>
                     <div className="bar-track">
-                      <div className="bar-fill" style={{ width: `${Math.min(100, (v.capacity / 65) * 100)}%` }} />
+                      <div className="bar-fill" style={{ width: `${Math.min(100, (v.capacity / 120) * 100)}%` }} />
                     </div>
                   </div>
                   <div className="stat-cell">
@@ -186,7 +195,7 @@ export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
                     <span className="stat-name">Stops</span>
                     <span className="stat-val">{v.maxStops}</span>
                     <div className="bar-track">
-                      <div className="bar-fill" style={{ width: `${Math.min(100, (v.maxStops / 8) * 100)}%`, background: 'var(--signal-amber)' }} />
+                      <div className="bar-fill" style={{ width: `${Math.min(100, (v.maxStops / 12) * 100)}%`, background: 'var(--signal-amber)' }} />
                     </div>
                   </div>
                   <div className="stat-cell">
@@ -217,7 +226,7 @@ export function FoundingScreen({ onLaunch }: FoundingScreenProps) {
             })
           }
         >
-          Launch {CITY_LIST.find((c) => c.id === cityId)?.name} Operations
+          Launch {allCities.find((c) => c.id === cityId)?.name} Operations
         </button>
         <div className="zero-dark-note">
           100% offline. Zero ads. Zero purchases. Zero artificial wait timers.

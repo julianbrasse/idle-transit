@@ -35,6 +35,8 @@ interface CompanyModalProps {
   onToggleTheme: () => void;
   onToggleMute: () => void;
   onToggleNotifications: () => void;
+  onToggleContours?: () => void;
+  onImportCustomMap?: (rawJson: string) => { ok: boolean; message: string };
   onChangeLiveryColor: (hex: string) => void;
   onImportSave: (imported: GameState) => void;
   onResetGame: () => void;
@@ -68,11 +70,14 @@ export function CompanyModal({
   onToggleTheme,
   onToggleMute,
   onToggleNotifications,
+  onToggleContours,
+  onImportCustomMap,
   onChangeLiveryColor,
   onImportSave,
   onResetGame,
 }: CompanyModalProps) {
   const company = state.company!;
+  const mapFileInputRef = useRef<HTMLInputElement | null>(null);
   const city = state.cities[state.activeCityId];
   const cityDef = getCityDef(city.cityId);
   const fareMult = getAchievementFareMultiplier(company);
@@ -279,6 +284,14 @@ export function CompanyModal({
                     {company.notificationsEnabled ? 'Alerts On' : 'Alerts Off'}
                   </button>
                   <button
+                    id="settings-contours-btn"
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={onToggleContours}
+                  >
+                    {company.showContours !== false ? 'Contours On' : 'Contours Off'}
+                  </button>
+                  <button
                     id="settings-manual-btn"
                     type="button"
                     className="btn-secondary btn-sm"
@@ -286,6 +299,47 @@ export function CompanyModal({
                   >
                     <IconBook size={14} />
                     Field Manual
+                  </button>
+                </div>
+              </div>
+              <div className="settings-row">
+                <span className="section-label">Custom Maps</span>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <a
+                    id="settings-map-studio-link"
+                    className="btn-primary btn-sm"
+                    style={{ textDecoration: 'none' }}
+                    href="./map-builder.html"
+                  >
+                    Open Map Studio
+                  </a>
+                  <input
+                    ref={mapFileInputRef}
+                    id="import-map-file-input"
+                    type="file"
+                    accept=".json,application/json"
+                    style={{ display: 'none' }}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file || !onImportCustomMap) return;
+                      try {
+                        const text = await file.text();
+                        const res = onImportCustomMap(text);
+                        setFeedback(res.message);
+                      } catch {
+                        setFeedback(`Failed to read map file (${file.name}).`);
+                      }
+                    }}
+                  />
+                  <button
+                    id="import-map-file-btn"
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={() => mapFileInputRef.current?.click()}
+                  >
+                    <IconUpload size={14} />
+                    Import Map (.json)
                   </button>
                 </div>
               </div>
@@ -301,7 +355,7 @@ export function CompanyModal({
                 <div className="github-links-grid">
                   <a
                     className="btn-secondary btn-sm github-link-btn"
-                    href="https://github.com/julianbrasse/idle_transit_game/blob/main/docs/wiki/Home.md"
+                    href="https://github.com/julianbrasse/idle_transit_game/wiki"
                     target="_blank"
                     rel="noopener noreferrer"
                   >

@@ -566,6 +566,24 @@ export function drawGatewayAsset(
     g.beginPath();
     g.roundRect(x + 56, sy - 9, 12, 18, 3);
     g.fill(0x0f172a);
+  } else if (kind === 'highway-bridge') {
+    // Highway Intercity Gate / Toll Plaza & Viaduct Approach
+    g.beginPath();
+    g.roundRect(x - 104, y - 56, 208, 112, 12);
+    g.fill({ color: dark ? 0x1e2c3c : 0xdce6f0, alpha: 0.94 });
+    g.stroke({ width: 2.4, color: gold, alpha: 0.72 });
+    // Dual carriageway deck
+    g.beginPath();
+    g.roundRect(x - 118, y - 24, 236, 48, 6);
+    g.fill(dark ? 0x263445 : 0x94a3b8);
+    // Toll canopy gantry across lanes
+    g.beginPath();
+    g.roundRect(x - 24, y - 40, 48, 80, 6);
+    g.fill(dark ? 0x334155 : 0xf8fafc);
+    g.stroke({ width: 2.4, color: gold, alpha: 0.95 });
+    g.beginPath();
+    g.moveTo(x - 96, y).lineTo(x + 96, y);
+    g.stroke({ width: 2.2, color: 0xfbbf24, alpha: 0.65 });
   } else {
     // Euro-Rail Terminus: grand arched glass train shed + track fan + forecourt
     g.beginPath();

@@ -8,6 +8,12 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: false,
     chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      input: {
+        main: 'index.html',
+        mapBuilder: 'map-builder.html',
+      },
+    },
   },
   test: {
     environment: 'node',

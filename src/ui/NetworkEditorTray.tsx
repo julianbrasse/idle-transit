@@ -309,6 +309,17 @@ export function NetworkEditorTray({
               {formatMoney(evaluation.moveCost)}
             </span>
           )}
+          {evaluation.trackInfraCost > 0 && (
+            <span>
+              Infra {formatMoney(evaluation.trackInfraCost)}
+              {evaluation.elevationSurchargePct > 0 ? ` (Elev +${evaluation.elevationSurchargePct}%)` : ''}
+            </span>
+          )}
+          {evaluation.sharedDiscount > 0 && (
+            <span style={{ color: 'var(--signal-emerald)' }}>
+              Shared -{formatMoney(evaluation.sharedDiscount)}
+            </span>
+          )}
         </div>
       )}
     </div>

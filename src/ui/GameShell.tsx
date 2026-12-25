@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { sfx } from '../audio/sfx';
 import { WorldStage } from '../render/WorldStage';
 import { DISPATCHERS, TRANSIT_COLORS, getVariantById } from '../sim/catalog';
-import { getCityDef } from '../sim/cities';
+import { getCityDef, registerCustomCityDefs } from '../sim/cities';
+import { loadCustomCityDefs, saveCustomCityDef, validateCustomCityDef } from '../sim/customMaps';
 import {
   cancelPendingNotifications,
   requestNotificationPermission,
@@ -25,6 +26,7 @@ import {
   deleteStation,
   dismissOnboarding,
   emergencyRelief,
+  ensureAllRegisteredCities,
   evaluateNetworkDraft,
   formatMoney,
   getLineVehicleCap,
@@ -43,6 +45,7 @@ import {
   sendCityTransfer,
   setLineCode,
   setLineColor,
+  setLineSchedule,
   setLineSegmentWaypoint,
   setLineVariant,
   setModeFarePrice,
@@ -55,6 +58,7 @@ import {
   unlockDistrict,
   unlockTechMode,
   unlockVariant,
+  upgradeCityDepot,
   upgradeDispatcher,
   upgradeInterchange,
   upgradeInternationalGateway,
@@ -72,6 +76,7 @@ import type {
   NetworkDraft,
   OfflineReport,
   PlacementEvaluation,
+  ServiceSchedule,
   TransitMode,
   Vec2,
 } from '../sim/types';
@@ -636,7 +641,7 @@ export function GameShell({
         const events = tickSimulation(stateRef.current, dt, Date.now());
         if (events.length > 0) handleSimEvents(events);
       }
-      stage.render(stateRef.current, pausedRef.current ? 0 : dt);
+      stage.render(stateRef.current, pausedRef.current ? 0 : dt, dt);
 
       const curCity = stateRef.current.cities[stateRef.current.activeCityId];
       const uiInterval = curCity?.surgeHolding ? 0.06 : 0.14;
@@ -849,6 +854,62 @@ export function GameShell({
     forceUiSync();
   };
 
+  const handleToggleContours = () => {
+    if (!stateRef.current.company) return;
+    const next = !(stateRef.current.company.showContours ?? true);
+    stateRef.current.company.showContours = next;
+    sfx.playClick();
+    showToast(next ? 'Altitude contours shown' : 'Altitude contours hidden');
+    saveGameToStorage(stateRef.current);
+    forceUiSync();
+  };
+
+  const handleUpgradeCityDepot = () => {
+    const res = upgradeCityDepot(stateRef.current);
+    handleSimEvents(res.events);
+    if (res.ok) sfx.playLineUpgrade();
+    else if (res.reason) showToast(res.reason);
+    saveGameToStorage(stateRef.current);
+    forceUiSync();
+  };
+
+  const handleSetLineSchedule = (lineId: string, schedule: ServiceSchedule) => {
+    const res = setLineSchedule(stateRef.current, lineId, schedule);
+    handleSimEvents(res.events);
+    if (res.ok) sfx.playClick();
+    saveGameToStorage(stateRef.current);
+    forceUiSync();
+  };
+
+  const handleImportCustomMap = (rawJson: string): { ok: boolean; message: string } => {
+    try {
+      const parsed = JSON.parse(rawJson);
+      const val = validateCustomCityDef(parsed);
+      if (!val.ok || !val.cityDef) {
+        const msg = val.errors[0] ?? 'Invalid map JSON';
+        showToast(msg);
+        return { ok: false, message: msg };
+      }
+      const saved = saveCustomCityDef(val.cityDef);
+      if (!saved.ok) {
+        const msg = saved.errors[0] ?? 'Failed to save custom map';
+        showToast(msg);
+        return { ok: false, message: msg };
+      }
+      registerCustomCityDefs(loadCustomCityDefs());
+      ensureAllRegisteredCities(stateRef.current, Date.now());
+      saveGameToStorage(stateRef.current);
+      forceUiSync();
+      const msg = `Imported map: ${val.cityDef.name}`;
+      showToast(msg);
+      return { ok: true, message: msg };
+    } catch {
+      const msg = 'Could not parse map JSON file';
+      showToast(msg);
+      return { ok: false, message: msg };
+    }
+  };
+
   const handleChangeLiveryColor = (hex: string) => {
     company.liveryColor = hex;
     sfx.playClick();
@@ -927,7 +988,7 @@ export function GameShell({
           <div className="map-badges-floating">
             {city.lines.map((line) => {
               const count = city.vehicles.filter((v) => v.lineId === line.id).length;
-              const cap = getLineVehicleCap(line, company);
+              const cap = getLineVehicleCap(line, company, city);
               const vDef = getVariantById(line.variantId);
               const deployCost = getVehicleDeployCost(city, line, vDef);
               const loadPct = Math.round(line.loadFactor * 100);
@@ -1400,6 +1461,7 @@ export function GameShell({
             forceUiSync();
           }}
           onChangeLineMode={handleChangeLineMode}
+          onSetLineSchedule={handleSetLineSchedule}
           onFocusStation={(id) => {
             const st = stateRef.current.cities[stateRef.current.activeCityId].stations.find(
               (s) => s.id === id
@@ -1564,6 +1626,8 @@ export function GameShell({
             forceUiSync();
           }}
           onChangeLineMode={handleChangeLineMode}
+          onUpgradeCityDepot={handleUpgradeCityDepot}
+          onSetLineSchedule={handleSetLineSchedule}
           onOpenResearch={() => setActiveModal('research')}
           onOpenFares={() => openStatsModal('finance')}
         />
@@ -1689,6 +1753,7 @@ export function GameShell({
             forceUiSync();
           }}
           onFocusGateway={handleFocusGateway}
+          onImportCustomMap={handleImportCustomMap}
         />
       )}
       {activeModal === 'company' && (
@@ -1707,6 +1772,8 @@ export function GameShell({
           onToggleTheme={handleToggleTheme}
           onToggleMute={handleToggleMute}
           onToggleNotifications={handleToggleNotifications}
+          onToggleContours={handleToggleContours}
+          onImportCustomMap={handleImportCustomMap}
           onChangeLiveryColor={handleChangeLiveryColor}
           onImportSave={onImportSave}
           onResetGame={onResetGame}

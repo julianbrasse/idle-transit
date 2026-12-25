@@ -7,6 +7,7 @@ import {
   MAX_VARIANT_RANK,
   MODE_META,
   MODE_ORDER,
+  SERVICE_SCHEDULE_META,
   getStarterUnlockedVariantIds,
   getVariantById,
   getVariantUpgradeCost,
@@ -22,9 +23,17 @@ import {
   getLineVehicleCap,
   getMaxLineLaneLevel,
   getVariantEffectiveStats,
+  getVariantSwitchCost,
   getVehicleDeployCost,
+  isDepotsUnlocked,
 } from '../sim/engine';
-import type { CityState, CompanyState, TransitLineState, TransitMode } from '../sim/types';
+import type {
+  CityState,
+  CompanyState,
+  ServiceSchedule,
+  TransitLineState,
+  TransitMode,
+} from '../sim/types';
 import {
   IconCheck,
   IconClose,
@@ -40,6 +49,7 @@ import {
 import { Badge, Button, ColorSwatchPicker, StatBar, UpgradeRow } from './kit';
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+const SCHEDULE_ORDER: ServiceSchedule[] = ['all-day', 'rush-surge', 'night-eco'];
 
 export interface LineDetailsPanelProps {
   company: CompanyState;
@@ -60,6 +70,7 @@ export interface LineDetailsPanelProps {
   onReorderStop: (lineId: string, fromIdx: number, toIdx: number) => void;
   onRemoveStop: (lineId: string, stationId: string) => void;
   onChangeLineMode?: (lineId: string, mode: TransitMode) => void;
+  onSetLineSchedule?: (lineId: string, schedule: ServiceSchedule) => void;
   onFocusStation?: (stationId: string) => void;
   onOpenFares?: () => void;
 }
@@ -82,6 +93,7 @@ export function LineDetailsPanel({
   onReorderStop,
   onRemoveStop,
   onChangeLineMode,
+  onSetLineSchedule,
   onFocusStation,
   onOpenFares,
 }: LineDetailsPanelProps) {
@@ -92,7 +104,7 @@ export function LineDetailsPanel({
   const activeVar = getVariantById(line.variantId);
   const activeStats = getVariantEffectiveStats(activeVar, company);
   const vehicles = city.vehicles.filter((v) => v.lineId === line.id);
-  const lineCap = getLineVehicleCap(line, company);
+  const lineCap = getLineVehicleCap(line, company, city);
   const atCap = vehicles.length >= lineCap;
   const deployCost = getVehicleDeployCost(city, line, activeVar);
   const nonHubStops = line.stopIds.filter(
@@ -107,6 +119,9 @@ export function LineDetailsPanel({
   const isSurface = MODE_META[line.mode].isSurfaceRoad;
   const maxLaneLv = getMaxLineLaneLevel(company, line.mode);
   const ticketFare = getLineTicketFare(city, company, line);
+  const effectiveCap = getLineEffectiveCapacity(line, activeVar.capacity, company);
+  const depotsOpen = isDepotsUnlocked(company, city);
+  const activeSchedule: ServiceSchedule = line.schedule ?? 'all-day';
 
   const saveCode = () => {
     const clean = draftCode.trim();
@@ -128,9 +143,9 @@ export function LineDetailsPanel({
               )}
               {!isSurface && <Badge tone="emerald">Grade-sep</Badge>}
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <span className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                {vehicles.length}/{lineCap} · {loadPct}% load
+                {vehicles.length}/{lineCap} · {effectiveCap}/unit · {loadPct}% load
               </span>
               {onOpenFares && (
                 <Button variant="surface" size="sm" onClick={onOpenFares}>
@@ -235,7 +250,7 @@ export function LineDetailsPanel({
           <div className="lines-filter-row" aria-label={`Convert ${line.code} mode`}>
             {MODE_ORDER.filter((m) => (company.unlockedTechModes ?? ['bus']).includes(m)).map((m) => {
               const active = line.mode === m;
-              const cost = getLineModeChangeCost(line, m);
+              const cost = getLineModeChangeCost(line, m, city, company);
               return (
                 <button
                   key={m}
@@ -269,6 +284,39 @@ export function LineDetailsPanel({
         </div>
       )}
 
+      {/* Service Schedule Selector (Depots unlock) */}
+      {depotsOpen && onSetLineSchedule && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span className="section-label">Service Schedule</span>
+          <div className="lines-filter-row" aria-label={`Service schedule for ${line.code}`}>
+            {SCHEDULE_ORDER.map((sched) => {
+              const meta = SERVICE_SCHEDULE_META[sched];
+              const active = activeSchedule === sched;
+              return (
+                <button
+                  key={sched}
+                  id={`line-sched-${line.code}-${sched}`}
+                  type="button"
+                  className={`line-toggle-chip ${active ? 'active' : ''}`}
+                  style={
+                    active
+                      ? { borderColor: 'var(--signal-cyan)', background: 'rgba(34, 211, 238, 0.14)' }
+                      : undefined
+                  }
+                  onClick={() => onSetLineSchedule(line.id, sched)}
+                  title={meta.description}
+                >
+                  <span>{meta.shortLabel}</span>
+                  <span className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                    {sched === 'all-day' ? '1.0×' : sched === 'rush-surge' ? '+22% rush' : '-28% upkeep'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Vehicle Deploy / Retire */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <Button
@@ -282,7 +330,7 @@ export function LineDetailsPanel({
         >
           {atCap
             ? `Cap Full (${vehicles.length}/${lineCap}) — Upgrade Depot`
-            : `Deploy ${activeVar.name} (${formatMoney(deployCost)})`}
+            : `Deploy ${activeVar.name} (${effectiveCap} cap · ${formatMoney(deployCost)})`}
         </Button>
         <Button
           variant="surface"
@@ -320,7 +368,7 @@ export function LineDetailsPanel({
             const capMaxed = capLvl >= MAX_LINE_CAPACITY_LEVEL;
             const capCost = getLineUpgradeCost(line, 'capacity');
 
-            const laneLvl = line.upgrades?.lanes ?? 0;
+            const laneLvl = Math.max(line.upgrades?.lanes ?? 0, city.sharedLaneLevel ?? 0);
             const curLane = LANE_TIER_META[Math.min(laneLvl, LANE_TIER_META.length - 1)];
             const nextLane = LANE_TIER_META[Math.min(laneLvl + 1, LANE_TIER_META.length - 1)];
             const laneMaxed = !isSurface || laneLvl >= 3;
@@ -348,7 +396,7 @@ export function LineDetailsPanel({
                 {isSurface && (
                   <UpgradeRow
                     id={`line-upg-${line.code}-lanes`}
-                    title="Priority Lanes"
+                    title="Shared Priority Lanes"
                     level={laneLvl}
                     maxLevel={3}
                     levelLabel={curLane.shortName}
@@ -360,7 +408,7 @@ export function LineDetailsPanel({
                     subtitle={
                       laneLocked
                         ? 'Research Dedicated Transitways for Tier 3'
-                        : nextLane.description
+                        : `Shared across all Bus & Tram lines · ${nextLane.description}`
                     }
                     costText={formatMoney(laneCost)}
                     canAfford={city.cash >= laneCost}
@@ -471,6 +519,8 @@ export function LineDetailsPanel({
             !isUnlocked &&
             company.blueprints >= v.unlockBlueprints &&
             city.cash >= v.unlockCash;
+          const switchCost = isUnlocked && !selected ? getVariantSwitchCost(city, line, v.id) : 0;
+          const canAffordSwitch = city.cash >= switchCost;
 
           return (
             <div
@@ -523,17 +573,19 @@ export function LineDetailsPanel({
                 {isUnlocked ? (
                   <>
                     <Button
-                      variant={selected ? 'surface' : 'primary'}
+                      variant={selected || !canAffordSwitch ? 'surface' : 'primary'}
                       size="sm"
                       style={{ flex: 1 }}
-                      disabled={selected || stopBlocked}
+                      disabled={selected || stopBlocked || !canAffordSwitch}
                       onClick={() => onSelectVariant(line.id, v.id)}
                     >
                       {selected
                         ? 'Equipped'
                         : stopBlocked
                           ? `Max ${v.maxStops} stops`
-                          : 'Equip'}
+                          : switchCost > 0
+                            ? `Equip (${formatMoney(switchCost)})`
+                            : 'Equip (Free)'}
                     </Button>
                     <Button
                       id={`variant-upg-${v.id}`}

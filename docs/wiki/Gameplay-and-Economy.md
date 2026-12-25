@@ -1,74 +1,53 @@
 # Gameplay & Economy
 
-## 1. Three-Stage Bottleneck Balancing
+## 1. Compounding City Upgrades (3-Stage Bottleneck)
 
 Every city balances three coupled throughput rates (`riders/min`):
 
-1. **Platforms (Station Capacity):** Station demand generation and platform queue capacity across all non-Hub stops.
-2. **Speed (Fleet Speed):** Active vehicles × effective capacity × speed factor (including traffic & Priority Lanes) × dwell efficiency.
-3. **Hub (Hub Clearing):** Central Interchange fare-gate processing rate.
+1. **Platforms (`concourseLevel`):** **`+25%` station queue capacity** and **`+8%` ticket fare yield** per level.
+2. **Speed (`fleetLevel`):** Compounding **`×1.12` fleet speed** and **`-5%` station dwell time** per level (capped at `-40%`).
+3. **Hub (`hubLevel`):** **`+30%` Central Hub clearing rate** and **`+5%` transfer bonus** per level on `2+` line stops.
 
-The tightest stage is highlighted automatically as the **Bottleneck** in the Command Console, alongside explicit `Current → Next` upgrade deltas.
+The tightest stage is highlighted automatically as the **Bottleneck** in the Command Console.
 
-## 2. Exact Fare Accounting & Hub Escrow
+## 2. Unified Station Level (`Lv 0–8`)
 
-- Non-Hub stops pay fares **immediately when riders alight** (termini, Interchanges, or active International Gateways).
-- Riders unloaded at the **Central Hub** place their fares into **Hub Escrow** (`hubPendingCash`), which pays out as riders clear the Hub fare gates.
-- The **Fares & Finance** panel (tap Treasury or press `F`) compares **Actual (15s rolling)** `$/s` against **Projected** fleet capacity `$/s`.
+Separate Platform Boost and Interchange Level have been merged into a single **Station Level** (`Lv 0–8`):
+- **`+16` platform capacity** per level.
+- Automatic **`+12%` transfer bonus** per level whenever **2 or more lines** serve the station (plus `+5%` per City Hub level).
 
-## 3. Per-Mode Ticket Pricing & Demand Elasticity
+## 3. Dynamic Infrastructure & Shared Priority Lanes
 
-Players tune ticket prices per transit mode (e.g., Bus `$0–$6`, Tram `$0–$10`, Ferry/Cable Car `$0–$12`, Metro `$0–$15`, Elevated Rail `$0–$22`).
-- Lower fares boost ridership demand and **Commuter Happiness**.
-- Higher fares raise revenue per ticket but reduce rider demand via elasticity.
-
-## 4. Hold-to-Boost
-
-- Brief taps (`< 180ms`) yield **`+0%`** — only holding boosts.
-- Holding the **Hold to Boost** bar (or **`Space`** on desktop) ramps smoothly up to **`+100%`** base (higher with **Dispatch Overdrive** R&D), boosting both **fare yield** and **fleet/Hub speed**.
-- When boost energy runs out while still held, output settles at a **25% sustained floor** rather than dropping to zero.
-
-## 5. Traffic, Priority Lanes & Terrain Restrictions
-
-- Dynamic **Traffic Index** (`15–95`) rises during Morning/Evening Rush Hours and shrinks with network coverage and **Dedicated Transitways** R&D.
-- Surface modes (**Bus** and **Tram**) slow down by up to `40%` in heavy traffic.
-- Grade-separated modes (**Ferry**, **Cable Car**, **Metro**, **Elevated Rail**) are **100% immune** to street traffic.
-- Surface lines upgrade through **3 named Priority Lane tiers**:
+- **Elevation & Distance Pricing:** New and moved corridors scale with `effectiveDistancePx = horizontalPx + climbM × 1.4` multiplied by each mode's infrastructure rate per `100px`.
+- **Shared-Corridor Discount (`-45%`):** Overlapping an existing same-mode line's corridor (within `36px`) grants up to a **`45%` discount** on track construction.
+- **Shared Priority Lanes (Bus & Tram):** Upgrading Priority Lanes on any surface line upgrades `city.sharedLaneLevel` across **all Bus & Tram lines** in the city:
   - `0` **Mixed Traffic** (`0%` delay cut)
   - `1` **Painted Transit Lane** (`-35%`)
   - `2` **Signal Priority** (`-70%`)
-  - `3` **Separated Transitway** (`-100%` traffic-immune; requires **Dedicated Transitways** R&D)
-- Outer districts enforce terrain restrictions: **`car-free`** districts block **Bus** stations/routes, and **`alpine-steep`** districts block **Tram** stations/routes.
+  - `3` **Separated Transitway** (`-100%` traffic-immune; requires **Dedicated Transitways** Research)
+- **Dynamic Fleet & Mode Switching:** Switching a line's vehicle model charges `75%` of the positive unit price delta across its fleet (`$0` for equal/cheaper). Converting a line's mode charges the base + infrastructure + fleet delta.
 
-## 6. Staff (Crew Managers)
+## 4. Mid-Game City Depots, Schedules & Fair Upkeep
 
-All 4 specialists start unhired and can be assigned to the **Central Hub** or any **Line**, plus promoted Lv `1–5` (`+15%` passive power, `-10%` cooldown per level):
+**City Depots & Maintenance** unlock after commissioning **Gateway Lv 1** or researching a **2nd transit mode**:
 
-| Name | Title | Hire Cost | Base Passive | Active Ability (Cooldown) |
-| --- | --- | ---: | --- | --- |
-| **Marta Vance** | Corridor Chief | `$600` | Line: `+20%` speed · `-15%` dwell | `+80%` fleet speed & `-50%` dwell for `25s` (`70s`) |
-| **Kenji Sato** | Hub Director | `$1,200` | Hub: `+30%` clear & `+25%` cap · Line: `+25%` transfer | `+100%` Hub clearing & freezes overcrowding for `20s` (`75s`) |
-| **Elena Rostova** | Fleet Engineer | `$1,800` | Line: `-50%` wear & auto-repair | Repairs all stalled units + zero breakdowns for `35s` (`80s`) |
-| **Devon Brooks** | Revenue Director | `$2,500` | Line: `+25%` fares · Hub: `+20%` transfer bonus | `+60%` fare yield & `2x` Interchange transfer bonus for `25s` (`85s`) |
+- **City Depot (`Lv 0–6`):** `+1` fleet unit cap per line every 2 levels, automatic repair of stalled units, and **`-8%` upkeep/lv**.
+- **Per-Line Service Schedules:**
+  - **All-Day:** `1.0×` speed & `1.0×` upkeep.
+  - **Rush+:** `+22%` speed during Morning/Evening Rush, `+20%` upkeep.
+  - **Eco:** `-28%` upkeep & gentler wear off-peak/night.
+- **Fair Upkeep Guarantee:** Active maintenance is **capped at `<= 35%` of gross cash/s**, never drops `city.cash` below `$0`, and is strictly **`$0` offline**.
 
-## 7. International Gateways, Daily Contracts & Company Prestige
+## 5. Exact Fare Accounting, Hold-to-Boost & Traffic
 
-Each city features an undeletable **International Gateway** (*Airport*, *Cruise Port*, or *Euro-Rail*). Commissioning **Lv 1** (`$2,500`) unlocks switching across all 3 cities and enables inter-city cash wires:
+- Non-Hub stops pay fares immediately on alighting; Central Hub fares escrow into `hubPendingCash` and clear through the Hub gates.
+- **Per-Mode Ticket Pricing:** Tune ticket prices per mode with demand elasticity and Happiness feedback.
+- **Hold-to-Boost:** Holding Boost (or **`Space`**) ramps smoothly up to **`+100%`** base (higher with *Dispatch Overdrive*), boosting speed, Hub clearing, and fare income; sustains a **25% floor** when energy depletes.
+- **Offline Progress & Pause-Safe Planning:** Monotonic UTC timestamps guard offline earnings (`2h → 6h → 12h → 24h → Unlimited` via *Offline Vault Cap* Research). Zero offline losses or upkeep. Pan, zoom, and draft freely even while **Paused**.
 
-| Gateway Level | Upgrade Cost | Wire Transfer Limit |
-| --- | ---: | ---: |
-| Lv 1 | `$2,500` | `$3,000` |
-| Lv 2 | `$7,500` | `$10,000` |
-| Lv 3 | `$20,000` | `$30,000` |
-| Lv 4 | `$60,000` | `$90,000` |
-| Lv 5 | `$150,000` | `$250,000` |
+## 6. Staff, Gateways, Daily Contracts & Company Prestige
 
-**Daily Contracts:** 4 deterministic objectives refresh each local day (`Easy`, `Standard`, `Hard`, `Major`). Claiming all 4 unlocks the **Daily Sweep Bonus** (`$3,500` + `4 BP`).
-
-**Company Prestige:** Available inside **Research Tree → Prestige** once all 3 cities have active Gateways (`Lv >= 1`) plus lifetime rider/cash thresholds (`15,000` riders & `$60,000` cash, scaling `1.6^prestigeCount`). Resets all 3 cities simultaneously for permanent **Blueprints** and a **`+35%` global fare multiplier per prestige**, while keeping Research, unlocked modes/models/ranks, Blueprints, **5-tier Achievements (`I–V`)**, company identity, and settings.
-
-## 8. Offline Earnings & Anti-Soft-Lock Rules
-
-- Offline progress uses **UTC epoch timestamps** (`Date.now() - lastSavedAtMs`, guarded by monotonic `maxSeenUtcMs`), capped at **12 hours**.
-- **Zero offline losses:** never inflicts crisis fines, overdraft debt, Happiness drops, population/tourism loss, or breakdowns.
-- Active crisis overdraft floors at **`-$5,000`**, with **`$0` Emergency Relief** and **`$0` Emergency Tow** when cash `<= $0`.
+- **Staff:** 4 unhired specialists (*Marta Vance*, *Kenji Sato*, *Elena Rostova*, *Devon Brooks*), assignable to Hub or Line and promotable `Lv 1–5`.
+- **International Gateways:** Upgrading to Lv 1 (`$2,500`) unlocks switching across all 5 built-in cities + custom maps and enables cash wires (`$3,000`–`$250,000` cap).
+- **Daily Contracts:** 4 deterministic daily objectives (`Easy`, `Standard`, `Hard`, `Major`) + **Daily Sweep Bonus (`$3,500 · +4 BP`)**.
+- **Whole-Company Prestige:** Requires 3+ cities with active Gateways (`Lv >= 1`) plus lifetime rider/cash thresholds; resets all cities for permanent Blueprints and **`+35%` global fares per Prestige**.

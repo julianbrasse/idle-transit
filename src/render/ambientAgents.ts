@@ -60,6 +60,12 @@ function seededRand(seed: number): () => number {
 }
 
 function isOnAnyLand(def: CityDef, pt: Vec2): boolean {
+  if (def.lakes?.some((lake) => lake.length >= 3 && pointInPolygon(pt, lake))) {
+    return false;
+  }
+  if (def.terrainMode === 'landlocked') {
+    return pt.x >= 0 && pt.x <= def.worldWidth && pt.y >= 0 && pt.y <= def.worldHeight;
+  }
   for (const poly of def.landPolygons) {
     if (pointInPolygon(pt, poly)) return true;
   }

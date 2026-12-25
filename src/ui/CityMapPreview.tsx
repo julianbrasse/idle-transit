@@ -48,37 +48,74 @@ export const CityMapPreview: React.FC<CityMapPreviewProps> = ({
 
   const unlockedSet = city ? new Set(city.unlockedDistrictIds ?? []) : null;
 
+  const isLandlocked = def.terrainMode === 'landlocked';
+
   return (
     <svg
       className={`city-map-preview ${compact ? 'compact' : ''} ${onPanTo ? 'interactive' : ''} ${className}`}
       viewBox={`0 0 ${def.worldWidth} ${def.worldHeight}`}
       preserveAspectRatio="xMidYMid meet"
-      style={{ background: waterFill }}
+      style={{ background: isLandlocked ? landFill : waterFill }}
       onClick={handleClick}
       role={onPanTo ? 'button' : 'img'}
       aria-label={`${def.name} map overview`}
     >
-      {/* Organic shallow water halos */}
-      {def.landPolygons.map((poly, i) => (
-        <polygon
-          key={`sh-${i}`}
-          points={ptsToStr(poly)}
-          fill="none"
-          stroke={isLight ? '#b4d5e8' : '#122940'}
-          strokeWidth={110}
-          strokeLinejoin="round"
-        />
-      ))}
+      {/* Organic shallow water halos (island mode only) */}
+      {!isLandlocked &&
+        def.landPolygons.map((poly, i) => (
+          <polygon
+            key={`sh-${i}`}
+            points={ptsToStr(poly)}
+            fill="none"
+            stroke={isLight ? '#b4d5e8' : '#122940'}
+            strokeWidth={110}
+            strokeLinejoin="round"
+          />
+        ))}
 
       {/* True landmass polygons */}
-      {def.landPolygons.map((poly, i) => (
+      {!isLandlocked &&
+        def.landPolygons.map((poly, i) => (
+          <polygon
+            key={`land-${i}`}
+            points={ptsToStr(poly)}
+            fill={landFill}
+            stroke={landStroke}
+            strokeWidth={24}
+            strokeLinejoin="round"
+          />
+        ))}
+
+      {/* Landlocked lakes */}
+      {isLandlocked &&
+        def.lakes?.map((lake, i) => (
+          <g key={`lake-${i}`}>
+            <polygon
+              points={ptsToStr(lake)}
+              fill="none"
+              stroke={isLight ? '#b4d5e8' : '#122940'}
+              strokeWidth={70}
+              strokeLinejoin="round"
+            />
+            <polygon
+              points={ptsToStr(lake)}
+              fill={waterFill}
+              stroke={landStroke}
+              strokeWidth={20}
+              strokeLinejoin="round"
+            />
+          </g>
+        ))}
+
+      {/* Subtle elevation contour outlines */}
+      {def.elevationZones?.map((ez) => (
         <polygon
-          key={`land-${i}`}
-          points={ptsToStr(poly)}
-          fill={landFill}
-          stroke={landStroke}
-          strokeWidth={24}
-          strokeLinejoin="round"
+          key={`ez-${ez.id}`}
+          points={ptsToStr(ez.polygon)}
+          fill="none"
+          stroke={isLight ? 'rgba(71,85,105,0.22)' : 'rgba(148,163,184,0.18)'}
+          strokeWidth={14}
+          strokeDasharray="48 32"
         />
       ))}
 
@@ -113,6 +150,18 @@ export const CityMapPreview: React.FC<CityMapPreviewProps> = ({
             strokeLinejoin="round"
           />
         ))}
+
+      {/* Gateway edge corridor (rail / highway to edge) */}
+      {def.gateway.edgeCorridor && def.gateway.edgeCorridor.length >= 2 && (
+        <polyline
+          points={ptsToStr(def.gateway.edgeCorridor)}
+          fill="none"
+          stroke={gatewayColor}
+          strokeWidth={def.gateway.kind === 'euro-rail' ? 26 : 18}
+          strokeDasharray={def.gateway.kind === 'euro-rail' ? undefined : '60 36'}
+          opacity={0.78}
+        />
+      )}
 
       {/* Bridges */}
       {def.bridges.map((br) => (

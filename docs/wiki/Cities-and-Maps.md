@@ -1,26 +1,34 @@
 # Cities & Maps
 
-Each city runs persistently on a **`3600×2600`** island map surrounded by clean water with soft bathymetry glows, featuring **7 larger districts** (2 unlocked starter districts + 5 charter-unlockable expansion districts priced `$600`–`$9,500`), **6 landmarks**, and a unique **International Gateway**.
+Idle Transit includes **5 built-in `3600×2600` persistent cities** (4 coastal islands + 1 landlocked alpine valley) plus full support for **custom player-built maps** created in the standalone [Map Studio](https://julianbrasse.github.io/idle_transit_game/map-builder.html).
 
-In **v10**, all overlapping landmarks were relocated onto solid land **`>= 85px` clear of roads**, `Glassworks Beacon` was renamed **`Cypress Beacon`**, and 2 outer districts per city enforce **`car-free` (No Bus)** or **`alpine-steep` (No Tram)** restrictions.
+Every built-in city features **7 larger districts** (2 starter unlocked + 5 charter-unlockable priced `$600`–`$9,500`), **6 landmarks** placed `>= 85px` clear of roads, and an undeletable **International Gateway** with **animated vehicles traveling all the way to the map edge**.
 
-## 1. Vespera Bay
-- **Biome:** Oceanic Coastal Estuary (dark slate / coastal blueprint atlas)
-- **International Gateway:** **Vespera Intl Airport** (`airport`, `$2,500` to commission Lv 1)
-- **Landmarks:** St. Jude Basilica, Estuary Arena, Beacon Point, Grand Quay Hall, Vespera Tech Quad, Northridge Observatory
-- **Terrain Restrictions:** *West Botanic* (`alpine-steep` · No Tram), *Harbor Isle* (`car-free` · No Bus)
-- **Character:** Four connected bay islands with curved coastal ring highways and 6 harbor bridges.
+## 1. Vespera Bay (Island)
+- **Biome:** Oceanic Coastal Estuary
+- **International Gateway:** **Vespera Intl Airport** (`airport`, `$2,500` Lv 1) — animated jetliner takeoff/approach corridor eastward.
+- **Terrain Restrictions:** *West Botanic* (`alpine-steep` · No Tram), *Harbor Isle* (`car-free` · No Bus, local lanes only).
 
-## 2. Aurelia Crossing
-- **Biome:** Grand Canal Lagoon (warm Venetian sandstone & terracotta / sunlit parchment atlas)
-- **International Gateway:** **Aurelia Cruise Port** (`cruise-port`, `$2,500` to commission Lv 1)
-- **Landmarks:** San Marco Dome, Rialto Vault, Aurelia Cloister, Arsenal Keep, Regatta Bowl, Cypress Beacon
-- **Terrain Restrictions:** *Delta Quarter* (`car-free` · No Bus), *University Hill* (`alpine-steep` · No Tram)
-- **Character:** Multi-island canal archipelago with arched bridges, waterfront piers, and a moored southern bay cruise port.
+## 2. Aurelia Crossing (Island)
+- **Biome:** Grand Canal Lagoon (Venetian sandstone & terracotta)
+- **International Gateway:** **Aurelia Cruise Port** (`cruise-port`, `$2,500` Lv 1) — animated cruise ship sailing to/from the southern sea edge with wake.
+- **Terrain Restrictions:** *Delta Quarter* (`car-free` · No Bus), *University Hill* (`alpine-steep` · No Tram).
 
-## 3. Montclair Basin
-- **Biome:** Swiss Alpine Horseshoe Lake (deep sapphire lake & conifer slopes / federal topo atlas)
-- **International Gateway:** **Montclair Euro-Rail** (`euro-rail`, `$2,500` to commission Lv 1)
-- **Landmarks:** Chapel Spire, Glacier Observatory, West Quay Hall, Watchmaker Guild, Basin Velodrome, Alpine Institute
-- **Terrain Restrictions:** *Chapel Islet* (`car-free` · No Bus), *Glacier Ridge* (`alpine-steep` · No Tram)
-- **Character:** C-shaped alpine shoreline wrapping a central glacial lake with two forested islets and 6 lake bridges.
+## 3. Montclair Basin (Island)
+- **Biome:** Swiss Alpine Horseshoe Lake (glacial sapphire lake & conifer slopes)
+- **International Gateway:** **Montclair Euro-Rail** (`euro-rail`, `$2,500` Lv 1) — permanent viaduct & animated 3-car express train running to the eastern map edge.
+- **Terrain Restrictions:** *Chapel Islet* (`car-free` · No Bus), *Glacier Ridge* (`alpine-steep` · No Tram).
+
+## 4. Solara Peninsula (Island)
+- **Biome:** Volcanic Headland & Reef Archipelago
+- **International Gateway:** **Solara Intl Airport** (`airport`, `$2,500` Lv 1) — animated jetliner corridor eastward.
+- **Terrain Restrictions:** *Lighthouse Cay* (`car-free` · No Bus), *Suncrest Mesa* (`no-elevated` · No Elevated Rail).
+
+## 5. Valenbrook Valley (Landlocked — New in v12!)
+- **Biome:** Continuous Continental Alpine Valley (`terrainMode: 'landlocked'`) with a carved central lake (`VB_VALLEY_LAKE`) and nested elevation contours rising to *Hochgrat Ridge* (`1250m`).
+- **International Gateway:** **Valenbrook Central Rail** (`euro-rail`, `$2,500` Lv 1) — permanent rail line & animated 3-car train exiting to `x = 3600`.
+- **Terrain Restrictions:** *Timber Village* (`car-free` · No Bus, local roads only), *Hochgrat Ridge* (`alpine-steep` · No Tram, steep elevation climb favors Cable Car).
+
+## Elevation & Contours
+- Toggle fine nested altitude contour lines anytime inside **Settings & HQ → Contours On/Off**.
+- Climbing between elevation zones adds `climbM × 1.4 px` equivalent effective distance to routes — making steep corridors slower and more expensive to build unless served by Cable Cars or well-planned valley switchbacks.

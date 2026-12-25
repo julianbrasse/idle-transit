@@ -3,7 +3,7 @@ import {
   CRISIS_GRACE_SEC,
   GATEWAY_MAX_LEVEL,
   GATEWAY_UPGRADE_COSTS,
-  MAX_INTERCHANGE_LEVEL,
+  MAX_STATION_LEVEL,
   getVariantById,
   roundNiceCost,
 } from '../sim/catalog';
@@ -15,6 +15,7 @@ import {
   getLineVehicleCap,
   getLinesServingStation,
   getStationInterchangeMult,
+  getStationLevelUpgradeCost,
   getVehicleDeployCost,
 } from '../sim/engine';
 import type { CityState, CompanyState, StationState } from '../sim/types';
@@ -30,7 +31,7 @@ import {
   IconTrash,
   IconWarning,
 } from './Icons';
-import { Badge, Button, IconButton } from './kit';
+import { Badge, Button, IconButton, UpgradeRow } from './kit';
 
 interface StationInspectorProps {
   company: CompanyState;
@@ -55,7 +56,6 @@ export function StationInspector({
   station,
   onClose,
   onBoostPlatform,
-  onUpgradeInterchange,
   onEmergencyRelief,
   onMoveStation,
   onDeleteStation,
@@ -80,17 +80,18 @@ export function StationInspector({
       ? 'International Airport'
       : cityDef.gateway.kind === 'cruise-port'
         ? 'Cruise Port Terminal'
-        : 'Euro-Rail Terminus';
+        : cityDef.gateway.kind === 'highway-bridge'
+          ? 'Highway Gate'
+          : 'Euro-Rail Terminus';
 
   const fillPct = station.isHub
     ? Math.min(100, Math.round((city.hubQueue / Math.max(1, city.hubCapacity)) * 100))
     : Math.min(100, Math.round((station.queue / Math.max(1, station.capacity)) * 100));
-  const boostCost = roundNiceCost(150 * Math.pow(1.65, station.localBoostLevel));
+  const stLvl = station.localBoostLevel ?? 0;
+  const stMaxed = stLvl >= MAX_STATION_LEVEL;
+  const boostCost = getStationLevelUpgradeCost(station);
   const servingLines = getLinesServingStation(city, station.id);
   const isInterchange = servingLines.length >= 2;
-  const icLvl = station.interchangeLevel ?? 0;
-  const icMaxed = icLvl >= MAX_INTERCHANGE_LEVEL;
-  const icCost = roundNiceCost(400 * Math.pow(1.75, icLvl));
   const icMult = getStationInterchangeMult(city, station.id);
   const primaryLine = servingLines[0] ?? city.lines.find((l) => l.id === station.lineId) ?? city.lines[0];
   const primaryVar = primaryLine ? getVariantById(primaryLine.variantId) : null;
@@ -98,7 +99,7 @@ export function StationInspector({
   const lineUnitsCount = primaryLine
     ? city.vehicles.filter((v) => v.lineId === primaryLine.id).length
     : 0;
-  const lineCap = primaryLine ? getLineVehicleCap(primaryLine, company) : 3;
+  const lineCap = primaryLine ? getLineVehicleCap(primaryLine, company, city) : 3;
   const lineAtCap = lineUnitsCount >= lineCap;
   const lineUpg = primaryLine?.upgrades;
   const lineUpgTotal = lineUpg ? lineUpg.capacity + (lineUpg.lanes ?? 0) + (lineUpg.depot ?? 0) : 0;
@@ -300,6 +301,34 @@ export function StationInspector({
           })}
       </div>
 
+      {!station.isHub && !isGw && (
+        <UpgradeRow
+          id="inspector-station-level-row"
+          title="Station Level"
+          level={stLvl}
+          maxLevel={MAX_STATION_LEVEL}
+          deltaText={
+            stMaxed
+              ? isInterchange
+                ? `Max · Transfer +${Math.round((icMult - 1) * 100)}%`
+                : 'Max Capacity'
+              : isInterchange
+                ? '+16 Cap · +12% Transfer'
+                : '+16 Cap'
+          }
+          subtitle={
+            isInterchange
+              ? 'Higher Station Level raises platform capacity and interchange transfer fare bonus.'
+              : 'Connect 2+ lines to also earn +12% transfer fare bonus per Station Level.'
+          }
+          costText={formatMoney(boostCost)}
+          canAfford={city.cash >= boostCost}
+          maxed={stMaxed}
+          accentColor="var(--signal-cyan)"
+          onUpgrade={() => onBoostPlatform(station.id)}
+        />
+      )}
+
       <div className="inspector-actions">
         {primaryLine && (
           <Button
@@ -315,33 +344,8 @@ export function StationInspector({
           </Button>
         )}
 
-        {isInterchange && (
-          <Button
-            id="inspector-interchange-btn"
-            variant={!icMaxed && city.cash >= icCost ? 'accent' : 'surface'}
-            size="sm"
-            disabled={icMaxed || city.cash < icCost}
-            onClick={() => onUpgradeInterchange(station.id)}
-            title="Interchange upgrade adds +15% transfer fare bonus and +20 platform capacity"
-          >
-            {icMaxed
-              ? `Interchange MAX (Lv ${MAX_INTERCHANGE_LEVEL})`
-              : `Interchange Lv ${icLvl + 1}/${MAX_INTERCHANGE_LEVEL} (+15% · ${formatMoney(icCost)})`}
-          </Button>
-        )}
-
         {!station.isHub && !isGw && (
           <>
-            <Button
-              id="inspector-expand-btn"
-              variant="surface"
-              size="sm"
-              disabled={city.cash < boostCost}
-              onClick={() => onBoostPlatform(station.id)}
-            >
-              +12 Cap ({formatMoney(boostCost)})
-            </Button>
-
             <Button
               id="inspector-move-btn"
               variant="surface"

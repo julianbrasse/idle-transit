@@ -22,11 +22,14 @@ import {
   addStationToLine,
   applyNetworkDraft,
   assignDispatcher,
+  boostStationPlatform,
   buyMasterplanUpgrade,
+  buyVehicle,
   changeLineMode,
   claimAllContracts,
   claimContract,
   claimDailySweepBonus,
+  computeCityMaintenancePerSec,
   computeMoraleBreakdown,
   connectStationToNearestLine,
   createLineWithStops,
@@ -35,6 +38,7 @@ import {
   emergencyRelief,
   evaluateNetworkDraft,
   getAchievementFareMultiplier,
+  getCityDepotVehicleBonus,
   getLineModeChangeCost,
   getLineTicketFare,
   getLineTrafficSpeedMult,
@@ -45,9 +49,11 @@ import {
   getOfflineCapSeconds,
   getStationInterchangeMult,
   getVariantEffectiveStats,
+  getVariantSwitchCost,
   getVehicleDeployCost,
   hireDispatcher,
   isCitySwitchingUnlocked,
+  isDepotsUnlocked,
   moveStation,
   placeStation,
   removeStationFromLine,
@@ -61,6 +67,7 @@ import {
   sendCityTransfer,
   setLineCode,
   setLineColor,
+  setLineSchedule,
   setLineSegmentWaypoint,
   setLineVariant,
   setModeFarePrice,
@@ -75,16 +82,20 @@ import {
   unlockDistrict,
   unlockTechMode,
   unlockVariant,
+  upgradeCityDepot,
   upgradeDispatcher,
   upgradeInterchange,
   upgradeInternationalGateway,
   upgradeLine,
   upgradeVariant,
 } from './engine';
+import { createSkiResortTemplate, validateCustomCityDef } from './customMaps';
+import { computePathElevationMetrics } from './elevation';
 import {
   buildCorridorPath,
   checkDistrictModeRestriction,
   closestPointOnSegment,
+  computeCorridorInfraCost,
   dist,
   evaluateStationPlacement,
   findLandPolygonIndex,
@@ -92,9 +103,9 @@ import {
 } from './placement';
 import { parseGameState, serializeGameState } from './storage';
 
-describe('Idle Transit v11 simulation core', () => {
-  it('verifies all 4 edge-to-edge island cities at 3600x2600 with 7 larger districts (2 starter & 5 locked) and clean water', () => {
-    expect(CITY_LIST.length).toBe(4);
+describe('Idle Transit v12 simulation core', () => {
+  it('verifies all 5 edge-to-edge cities (incl. landlocked Valenbrook Valley) at 3600x2600 with 7 larger districts (2 starter & 5 locked) and clean water', () => {
+    expect(CITY_LIST.length).toBe(5);
     expect(MODE_META.cable.label).toBe('Cable Car');
     expect(MODE_META.elevated.label).toBe('Elevated Rail');
     for (const def of CITY_LIST) {
@@ -392,10 +403,10 @@ describe('Idle Transit v11 simulation core', () => {
     expect(created.ok).toBe(true);
     const capBefore = singleLineSt.capacity;
     expect(upgradeInterchange(state, singleLineSt.id).ok).toBe(true);
-    expect(singleLineSt.interchangeLevel).toBe(1);
-    expect(singleLineSt.capacity).toBe(capBefore + 20);
+    expect(singleLineSt.localBoostLevel).toBe(1);
+    expect(singleLineSt.capacity).toBe(capBefore + 16);
     tickSimulation(state, 0.25, 1500);
-    expect(singleLineSt.capacity).toBeGreaterThanOrEqual(capBefore + 20);
+    expect(singleLineSt.capacity).toBeGreaterThanOrEqual(capBefore + 16);
     expect(getStationInterchangeMult(city, singleLineSt.id)).toBeGreaterThan(1.2);
 
     // Per-mode fare pricing + elasticity
@@ -451,9 +462,9 @@ describe('Idle Transit v11 simulation core', () => {
     expect(upgradeVariant(state, 'volvo-7900e').ok).toBe(true);
     expect(getVariantEffectiveStats(volvo, state.company).capacity).toBeGreaterThan(preStats.capacity);
 
-    // Roundtrip v11
+    // Roundtrip v12
     const restored = parseGameState(serializeGameState(state));
-    expect(restored?.schemaVersion).toBe(11);
+    expect(restored?.schemaVersion).toBe(12);
     expect(restored?.cities['vespera-bay'].lines[0].variantId).toBe('volvo-7900e');
 
     // Legacy v10 -> v11 migration backfills solara-peninsula & notificationsEnabled
@@ -463,7 +474,7 @@ describe('Idle Transit v11 simulation core', () => {
     delete legacyV10.company.notificationsEnabled;
     delete legacyV10.company.masterplanRanks['offline-cap'];
     const migratedV10 = parseGameState(JSON.stringify(legacyV10));
-    expect(migratedV10?.schemaVersion).toBe(11);
+    expect(migratedV10?.schemaVersion).toBe(12);
     expect(migratedV10?.cities['solara-peninsula']).toBeDefined();
     expect(migratedV10?.company?.masterplanRanks['offline-cap']).toBe(0);
     expect(migratedV10?.company?.notificationsEnabled).toBe(false);
@@ -477,7 +488,7 @@ describe('Idle Transit v11 simulation core', () => {
     legacyV9.cities['vespera-bay'].lines[0].upgrades.lanes = 4;
     legacyV9.cities['vespera-bay'].contracts = [];
     const migratedV9 = parseGameState(JSON.stringify(legacyV9));
-    expect(migratedV9?.schemaVersion).toBe(11);
+    expect(migratedV9?.schemaVersion).toBe(12);
     expect(migratedV9?.company?.prestigeCount).toBe(2);
     expect(migratedV9?.company?.achievementTiers).toEqual({});
     expect(migratedV9?.cities['vespera-bay'].lines[0].upgrades.lanes).toBe(3);
@@ -489,7 +500,7 @@ describe('Idle Transit v11 simulation core', () => {
     legacyV8.cities['vespera-bay'].gatewayLevel = 0;
     legacyV8.cities['vespera-bay'].unlockedDistrictIds = ['vb-core', 'obsolete-old-id'];
     const migratedV8 = parseGameState(JSON.stringify(legacyV8));
-    expect(migratedV8?.schemaVersion).toBe(11);
+    expect(migratedV8?.schemaVersion).toBe(12);
     expect(migratedV8?.cities['vespera-bay'].unlockedDistrictIds).toContain('vb-core');
     expect(migratedV8?.cities['vespera-bay'].unlockedDistrictIds).not.toContain('obsolete-old-id');
     expect(migratedV8?.cities['vespera-bay'].unlockedDistrictIds).not.toContain('vb-airport');
@@ -501,7 +512,7 @@ describe('Idle Transit v11 simulation core', () => {
     delete legacyV7.cities['vespera-bay'].unlockedDistrictIds;
     delete legacyV7.cities['vespera-bay'].modeFarePrices;
     const migrated = parseGameState(JSON.stringify(legacyV7));
-    expect(migrated?.schemaVersion).toBe(11);
+    expect(migrated?.schemaVersion).toBe(12);
     expect(migrated?.company?.unlockedTechModes).toContain('bus');
     expect(migrated?.cities['vespera-bay'].unlockedDistrictIds.length).toBeGreaterThanOrEqual(2);
     expect(migrated?.cities['vespera-bay'].modeFarePrices.bus).toBeGreaterThan(0);
@@ -832,5 +843,177 @@ describe('Idle Transit v11 simulation core', () => {
 
     // 9. triggerCompanyPrestige requires 3+ gateways + cumulative riders/cash
     expect(triggerCompanyPrestige(state, 2_003_000).ok).toBe(false);
+  });
+
+  it('verifies v12: Valenbrook Valley, terminus turnaround & headway spacing, elevation & -45% shared infra, shared Priority Lanes, dynamic variant costs, unified Station Level, Depots/Schedules/Upkeep, Ski Resort template, and v11->v12 migration', () => {
+    // 1. Valenbrook Valley landlocked map checks
+    const vv = getCityDef('valenbrook-valley');
+    expect(vv.terrainMode).toBe('landlocked');
+    expect(vv.lakes && vv.lakes.length > 0).toBe(true);
+    expect(vv.gateway.kind).toBe('euro-rail');
+    expect(vv.gateway.edgeCorridor?.some((p) => p.x === 3600)).toBe(true);
+    // Center of central lake must NOT be valid land
+    const lake0 = vv.lakes![0];
+    const lakeCx = lake0.reduce((s, p) => s + p.x, 0) / lake0.length;
+    const lakeCy = lake0.reduce((s, p) => s + p.y, 0) / lake0.length;
+    expect(findLandPolygonIndex(vv, { x: lakeCx, y: lakeCy })).toBe(-1);
+
+    // 2. Terminus turnaround & equal headway distribution
+    const state = createNewGame(
+      {
+        companyName: 'V12 Alpine Transit',
+        emblem: 'compass',
+        liveryColor: TRANSIT_COLORS[0].hex,
+        startingCityId: 'valenbrook-valley',
+        startingMode: 'bus',
+        startingVariantId: 'solaris-urbino-12',
+      },
+      3_000_000
+    );
+    const city = state.cities['valenbrook-valley'];
+    city.cash = 120000;
+    const b1 = city.lines[0];
+    b1.upgrades.depot = 3;
+    expect(buyVehicle(state, b1.id).ok).toBe(true);
+    expect(buyVehicle(state, b1.id).ok).toBe(true);
+    expect(buyVehicle(state, b1.id).ok).toBe(true);
+    const b1Units = city.vehicles.filter((v) => v.lineId === b1.id);
+    expect(b1Units.length).toBeGreaterThanOrEqual(4);
+    // Verify vehicles are spaced apart (not stacked at exact same segmentProgress)
+    const progresses = b1Units.map((v) => v.segmentProgress).sort((a, b) => a - b);
+    let maxGap = 0;
+    for (let i = 0; i < progresses.length - 1; i++) {
+      maxGap = Math.max(maxGap, progresses[i + 1] - progresses[i]);
+    }
+    expect(maxGap).toBeGreaterThan(0.15);
+
+    // Advance 180s and confirm vehicles keep moving (not permanently stuck at 0/1)
+    const snapBefore = b1Units.map((v) => ({ id: v.id, p: v.segmentProgress, dir: v.direction }));
+    for (let i = 0; i < 360; i++) tickSimulation(state, 0.5, 3_000_500 + i * 500);
+    const movedOrTurned = b1Units.some((v, idx) => {
+      const b = snapBefore[idx];
+      return Math.abs(v.segmentProgress - b.p) > 0.01 || v.direction !== b.dir;
+    });
+    expect(movedOrTurned).toBe(true);
+
+    // 3. Elevation effective distance & -45% shared corridor discount
+    const elevMetrics = computePathElevationMetrics(vv, [
+      { x: 1400, y: 1400 },
+      { x: 1800, y: 380 },
+    ]);
+    expect(elevMetrics.climbM).toBeGreaterThan(0);
+    expect(elevMetrics.effectiveDistancePx).toBeGreaterThan(elevMetrics.horizontalPx);
+
+    const soloInfra = computeCorridorInfraCost(vv, city, 'bus', b1.polyline, b1.id);
+    expect(soloInfra.sharedDiscount).toBe(0);
+    const sharedInfra = computeCorridorInfraCost(vv, city, 'bus', b1.polyline);
+    expect(sharedInfra.sharedDiscount).toBeGreaterThan(0);
+    expect(sharedInfra.finalCost).toBeLessThan(soloInfra.finalCost);
+
+    const hub = city.stations.find((s) => s.isHub)!;
+    const altStop = city.stations.find((s) => !s.isHub && !s.isInternationalGateway)!;
+    const draftEval = evaluateNetworkDraft(state, {
+      targetLineId: 'new',
+      mode: 'bus',
+      code: 'B2',
+      color: TRANSIT_COLORS[2].hex,
+      isLoop: false,
+      stopRefs: [hub.id, altStop.id],
+      newStations: [],
+      movedStations: [],
+      segmentWaypoints: {},
+    });
+    expect(draftEval.trackInfraCost).toBeDefined();
+    expect(draftEval.sharedDiscount).toBeDefined();
+    expect(draftEval.elevationSurchargePct).toBeDefined();
+
+    // 4. Shared Priority Lanes sync across surface lines
+    expect(upgradeLine(state, b1.id, 'lanes').ok).toBe(true);
+    expect(city.sharedLaneLevel).toBe(1);
+    const b2Res = createLineWithStops(state, {
+      mode: 'bus',
+      code: 'B9',
+      color: TRANSIT_COLORS[3].hex,
+      stops: [
+        { stationId: hub.id, pos: hub.pos },
+        { stationId: altStop.id, pos: altStop.pos },
+      ],
+    });
+    expect(b2Res.ok).toBe(true);
+    const b2 = city.lines.find((l) => l.id === b2Res.lineId)!;
+    expect(getLineTrafficSpeedMult(city, b2)).toBeGreaterThan(
+      getLineTrafficSpeedMult({ ...city, sharedLaneLevel: 0 }, { ...b2, upgrades: { ...b2.upgrades, lanes: 0 } })
+    );
+
+    // 5. Dynamic variant switch cost
+    const cheapId = 'solaris-urbino-12';
+    const priceyVar = VEHICLE_VARIANTS.find(
+      (v) => v.mode === 'bus' && v.vehicleCost > getVariantById(cheapId).vehicleCost
+    )!;
+    state.company!.unlockedVariantIds = Array.from(
+      new Set([...(state.company!.unlockedVariantIds ?? []), priceyVar.id])
+    );
+    const switchCost = getVariantSwitchCost(city, b1, priceyVar.id);
+    expect(switchCost).toBeGreaterThan(0);
+    const cashPreSwitch = city.cash;
+    expect(setLineVariant(state, b1.id, priceyVar.id).ok).toBe(true);
+    expect(city.cash).toBe(cashPreSwitch - switchCost);
+    expect(getVariantSwitchCost(city, b1, cheapId)).toBe(0);
+
+    // 6. Unified Station Level (Lv 0..8, +16 cap, auto transfer bonus on 2+ lines)
+    altStop.localBoostLevel = 0;
+    const capBefore = altStop.capacity;
+    const intBefore = getStationInterchangeMult(city, altStop.id);
+    expect(boostStationPlatform(state, altStop.id).ok).toBe(true);
+    expect(altStop.localBoostLevel).toBe(1);
+    expect(altStop.capacity).toBe(capBefore + 16);
+    expect(getStationInterchangeMult(city, altStop.id)).toBeGreaterThan(intBefore);
+
+    // 7. Depots, Service Schedules & Fair Revenue-Capped Upkeep ($0 offline)
+    expect(isDepotsUnlocked(state.company, city)).toBe(false);
+    state.company!.blueprints = 20;
+    expect(unlockTechMode(state, 'tram').ok).toBe(true);
+    expect(isDepotsUnlocked(state.company, city)).toBe(true);
+    const bonusBefore = getCityDepotVehicleBonus(city);
+    expect(upgradeCityDepot(state).ok).toBe(true);
+    expect(upgradeCityDepot(state).ok).toBe(true);
+    expect(getCityDepotVehicleBonus(city)).toBeGreaterThan(bonusBefore);
+    expect(setLineSchedule(state, b1.id, 'night-eco').ok).toBe(true);
+    expect(b1.schedule).toBe('night-eco');
+    expect(setLineSchedule(state, b1.id, 'rush-surge').ok).toBe(true);
+    expect(b1.schedule).toBe('rush-surge');
+
+    const upkeepAtZero = computeCityMaintenancePerSec(state.company, city, 0);
+    expect(upkeepAtZero).toBe(0);
+    const upkeepAt100 = computeCityMaintenancePerSec(state.company, city, 100);
+    expect(upkeepAt100).toBeLessThanOrEqual(35);
+
+    city.cash = 1234;
+    const offRep = simulateOffline(state, 3600, 4_000_000);
+    expect(offRep).not.toBeNull();
+    expect(city.cash).toBeGreaterThanOrEqual(1234);
+
+    // 8. Custom Ski Resort template validation & v11 -> v12 migration
+    const ski = createSkiResortTemplate();
+    expect(validateCustomCityDef(ski).ok).toBe(true);
+
+    const v11Raw = JSON.parse(serializeGameState(state));
+    v11Raw.schemaVersion = 11;
+    delete v11Raw.cities['valenbrook-valley'];
+    delete v11Raw.company.showContours;
+    const migratedStop = v11Raw.cities['vespera-bay'].stations.find((s: { isHub: boolean }) => !s.isHub);
+    if (migratedStop) {
+      migratedStop.localBoostLevel = 2;
+      migratedStop.interchangeLevel = 3;
+    }
+    const migrated = parseGameState(JSON.stringify(v11Raw));
+    expect(migrated).not.toBeNull();
+    expect(migrated!.schemaVersion).toBe(12);
+    expect(migrated!.cities['valenbrook-valley']).toBeDefined();
+    expect(migrated!.company!.showContours).toBe(true);
+    if (migratedStop) {
+      const stAfter = migrated!.cities['vespera-bay'].stations.find((s) => s.id === migratedStop.id)!;
+      expect(stAfter.localBoostLevel).toBe(5);
+    }
   });
 });

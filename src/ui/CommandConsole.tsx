@@ -5,15 +5,16 @@ import {
   getStarterUnlockedVariantIds,
   getVariantUpgradeCost,
   getVariantsForMode,
-  roundNiceCost,
 } from '../sim/catalog';
 import {
   formatMoney,
   getGlobalFareBreakdown,
   getMaxSurgeEnergy,
   getRepairCost,
+  getStationLevelUpgradeCost,
   getUpgradeCost,
   getVariantEffectiveStats,
+  isDepotsUnlocked,
 } from '../sim/engine';
 import type {
   BottleneckStage,
@@ -21,6 +22,7 @@ import type {
   CompanyState,
   NetworkDraft,
   NetworkDraftEvaluation,
+  ServiceSchedule,
   TransitMode,
 } from '../sim/types';
 import {
@@ -86,6 +88,7 @@ interface CommandConsoleProps {
   onReorderStop: (lineId: string, fromIdx: number, toIdx: number) => void;
   onRemoveStop: (lineId: string, stationId: string) => void;
   onChangeLineMode: (lineId: string, mode: TransitMode) => void;
+  onSetLineSchedule?: (lineId: string, schedule: ServiceSchedule) => void;
   onFocusStation: (stationId: string) => void;
   onRenameStation: (stationId: string, name: string) => void;
   onBoostStation: (stationId: string) => void;
@@ -143,6 +146,7 @@ export function CommandConsole({
   onReorderStop,
   onRemoveStop,
   onChangeLineMode,
+  onSetLineSchedule,
   onFocusStation,
   onRenameStation,
   onBoostStation,
@@ -251,6 +255,7 @@ export function CommandConsole({
               onReorderStop={onReorderStop}
               onRemoveStop={onRemoveStop}
               onChangeLineMode={onChangeLineMode}
+              onSetLineSchedule={onSetLineSchedule}
               onFocusStation={onFocusStation}
               onOpenFares={() => onOpenStats('finance')}
             />
@@ -325,7 +330,8 @@ export function CommandConsole({
                 {sortedStations.map((st) => {
                   const isSel = st.id === selectedStationId;
                   const onLine = routeStopSet.has(st.id);
-                  const expandCost = roundNiceCost(150 * Math.pow(1.65, st.localBoostLevel));
+                  const stLvl = st.localBoostLevel ?? 0;
+                  const expandCost = getStationLevelUpgradeCost(st);
                   const canDelete = !st.isHub && !st.isInternationalGateway;
                   const fillPct = Math.round((st.queue / Math.max(1, st.capacity)) * 100);
                   return (
@@ -364,7 +370,7 @@ export function CommandConsole({
                                 {onLine && !st.isHub && <Badge tone="emerald">On Line</Badge>}
                               </div>
                               <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                                {Math.round(st.queue)}/{st.capacity} ({fillPct}%)
+                                {Math.round(st.queue)}/{st.capacity} ({fillPct}%) · Lv {stLvl}/8
                               </div>
                             </div>
                             <button
@@ -393,13 +399,13 @@ export function CommandConsole({
                         </Button>
                         {!st.isHub && (
                           <Button
-                            variant={city.cash >= expandCost ? 'primary' : 'surface'}
+                            variant={stLvl < 8 && city.cash >= expandCost ? 'primary' : 'surface'}
                             size="sm"
                             icon={<IconPlus size={12} />}
-                            disabled={city.cash < expandCost}
+                            disabled={stLvl >= 8 || city.cash < expandCost}
                             onClick={() => onBoostStation(st.id)}
                           >
-                            +12 Cap ({formatMoney(expandCost)})
+                            {stLvl >= 8 ? 'MAX' : `Lv ${stLvl + 1} (${formatMoney(expandCost)})`}
                           </Button>
                         )}
                         {canDelete && (
@@ -425,12 +431,12 @@ export function CommandConsole({
     );
   }
 
-  const curCap = Math.round(46 * (1 + (city.concourseLevel - 1) * 0.2));
-  const nextCap = Math.round(46 * (1 + city.concourseLevel * 0.2));
-  const curSpd = (1 + (city.fleetLevel - 1) * 0.15).toFixed(2);
-  const nextSpd = (1 + city.fleetLevel * 0.15).toFixed(2);
-  const curHub = Math.round(48 * (1 + (city.hubLevel - 1) * 0.25));
-  const nextHub = Math.round(48 * (1 + city.hubLevel * 0.25));
+  const curCapPct = Math.round((city.concourseLevel - 1) * 25);
+  const nextCapPct = Math.round(city.concourseLevel * 25);
+  const curSpdMult = Math.pow(1.12, city.fleetLevel - 1).toFixed(2);
+  const nextSpdMult = Math.pow(1.12, city.fleetLevel).toFixed(2);
+  const curHubPct = Math.round((city.hubLevel - 1) * 30);
+  const nextHubPct = Math.round(city.hubLevel * 30);
 
   const stages: Array<{
     key: BottleneckStage;
@@ -445,31 +451,31 @@ export function CommandConsole({
     {
       key: 'concourse',
       label: 'Platforms',
-      fullTitle: 'Station Capacity',
+      fullTitle: 'Station Platforms (+25% Cap · +8% Fares/lv)',
       rate: concourseRate,
       level: city.concourseLevel,
       cost: getUpgradeCost('concourse', city.concourseLevel),
-      delta: `${curCap}→${nextCap}`,
+      delta: `+${curCapPct}→${nextCapPct}% · +8%$`,
       icon: <IconConcourse size={12} />,
     },
     {
       key: 'fleet',
       label: 'Speed',
-      fullTitle: 'Fleet Speed',
+      fullTitle: 'Fleet Speed (×1.12 Speed · -5% Dwell/lv)',
       rate: fleetRate,
       level: city.fleetLevel,
       cost: getUpgradeCost('fleet', city.fleetLevel),
-      delta: `${curSpd}→${nextSpd}×`,
+      delta: `${curSpdMult}→${nextSpdMult}×`,
       icon: <IconBus size={12} />,
     },
     {
       key: 'hub',
       label: 'Hub',
-      fullTitle: 'Hub Clearing',
+      fullTitle: 'Hub Clearing (+30% Clear · +5% Transfer/lv)',
       rate: hubRate,
       level: city.hubLevel,
       cost: getUpgradeCost('hub', city.hubLevel),
-      delta: `${curHub}→${nextHub}/m`,
+      delta: `+${curHubPct}→${nextHubPct}%`,
       icon: <IconRecenter size={12} />,
     },
   ];
@@ -482,6 +488,8 @@ export function CommandConsole({
   const popStr = formatCompactPop(city.population ?? 120000);
   const tourismPct = Math.round(city.tourismIndex ?? 25);
   const trafficPct = Math.round(city.trafficIndex ?? 45);
+  const depotsOpen = isDepotsUnlocked(company, city);
+  const upkeepPerSec = city.telemetry.maintenancePerSec ?? 0;
 
   return (
     <section className="console-pane" aria-label="Transit Command Console">
@@ -578,6 +586,14 @@ export function CommandConsole({
           <span className="pulse-label">Fares</span>
           <span className="pulse-val mono" style={{ color: 'var(--signal-cyan)' }}>{fareMult.toFixed(2)}x</span>
         </div>
+        {depotsOpen && (
+          <div className="pulse-cell" title="Revenue-capped active upkeep (always $0 offline)">
+            <span className="pulse-label">Upkeep</span>
+            <span className="pulse-val mono" style={{ color: 'var(--signal-amber)' }}>
+              -${upkeepPerSec.toFixed(1)}/s
+            </span>
+          </div>
+        )}
       </button>
 
       <button

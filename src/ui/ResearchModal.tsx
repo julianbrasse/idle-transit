@@ -23,13 +23,15 @@ import type {
 } from '../sim/types';
 import {
   IconCheck,
+  IconChevronDown,
+  IconChevronUp,
   IconLock,
   IconPrestige,
   IconResearch,
   IconSliders,
   ModeIcon,
 } from './Icons';
-import { Badge, Button, Card, Modal, SegmentedTabs, StatBar } from './kit';
+import { Badge, Button, Card, Modal, SegmentedTabs, StatBar, UpgradeRow } from './kit';
 
 interface ResearchModalProps {
   state: GameState;
@@ -63,6 +65,19 @@ export function ResearchModal({
   const unlockedModes = new Set(company.unlockedTechModes ?? ['bus']);
   const pStatus = getCompanyPrestigeStatus(state);
 
+  // Locked modes collapsed by default; unlocked modes start expanded.
+  const [expandedModes, setExpandedModes] = useState<Record<string, boolean>>(() => {
+    const init: Record<string, boolean> = {};
+    for (const m of MODE_ORDER) {
+      init[m] = unlockedModes.has(m);
+    }
+    return init;
+  });
+
+  const toggleMode = (m: TransitMode) => {
+    setExpandedModes((prev) => ({ ...prev, [m]: !prev[m] }));
+  };
+
   const renderTreeBranch = (branch: 'operations' | 'civic', heading: string) => {
     const nodes = MASTERPLAN_UPGRADES.filter((u) => u.branch === branch);
     const tiers: Array<1 | 2 | 3> = [1, 2, 3];
@@ -89,51 +104,33 @@ export function ResearchModal({
                     const prereqNames = missingPrereqs
                       .map((pid) => MASTERPLAN_UPGRADES.find((u) => u.id === pid)?.name ?? pid)
                       .join(', ');
+                    const deltaLabel =
+                      def.id === 'offline-cap'
+                        ? (() => {
+                            const labels = ['2h', '6h', '12h', '24h', 'Unlimited'];
+                            const cur = labels[Math.min(4, rank)];
+                            return maxed ? `${cur} (MAX)` : `${cur} → ${labels[Math.min(4, rank + 1)]}`;
+                          })()
+                        : def.perRankLabel;
 
                     return (
-                      <Card
-                        key={def.id}
-                        id={`rd-node-${def.id}`}
-                        tone={maxed ? 'emerald' : canBuy ? 'gold' : 'default'}
-                        className={`rd-node ${maxed ? 'maxed' : locked ? 'locked' : canBuy ? 'ready' : ''}`}
-                      >
-                        <div className="panel-row">
-                          <div style={{ fontWeight: 800, fontSize: 13, display: 'flex', alignItems: 'center', gap: 5 }}>
-                            {locked && <IconLock size={12} style={{ color: 'var(--signal-gold)' }} />}
-                            {def.name}
-                          </div>
-                          <Badge tone={maxed ? 'emerald' : 'cyan'}>
-                            R{rank}/{def.maxRank}
-                          </Badge>
-                        </div>
-                        <div className="mono" style={{ fontSize: 11, color: 'var(--signal-gold)', fontWeight: 800 }}>
-                          {def.id === 'offline-cap'
-                            ? (() => {
-                                const labels = ['2h', '6h', '12h', '24h', 'Unlimited'];
-                                const cur = labels[Math.min(4, rank)];
-                                return maxed ? `${cur} (MAX)` : `${cur} → ${labels[Math.min(4, rank + 1)]}`;
-                              })()
-                            : def.perRankLabel}
-                        </div>
-                        <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.35 }}>
-                          {def.description}
-                        </div>
-                        {locked && (
-                          <div style={{ fontSize: 11, color: 'var(--signal-coral)', fontWeight: 700 }}>
-                            Requires: {prereqNames}
-                          </div>
-                        )}
-                        <Button
+                      <div key={def.id} id={`rd-node-${def.id}`}>
+                        <UpgradeRow
                           id={`mp-buy-${def.id}`}
-                          variant={canBuy ? 'accent' : 'surface'}
-                          size="sm"
-                          fullWidth
-                          disabled={!canBuy}
-                          onClick={() => onBuyMasterplan(def.id)}
-                        >
-                          {maxed ? 'MAXED' : locked ? 'Locked' : `Research (${cost} BP)`}
-                        </Button>
-                      </Card>
+                          title={def.name}
+                          level={rank}
+                          maxLevel={def.maxRank}
+                          levelLabel={`R${rank}`}
+                          deltaText={deltaLabel}
+                          subtitle={locked ? `Requires: ${prereqNames}` : def.description}
+                          costText={`${cost} BP`}
+                          canAfford={canBuy}
+                          maxed={maxed}
+                          lockedText={locked ? 'Locked' : undefined}
+                          accentColor={maxed ? 'var(--signal-emerald)' : 'var(--signal-gold)'}
+                          onUpgrade={() => onBuyMasterplan(def.id)}
+                        />
+                      </div>
                     );
                   })}
                 </div>
@@ -177,7 +174,7 @@ export function ResearchModal({
       {tab === 'fleet' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            Unlock transit modes permanently with Blueprints + local cash, then purchase and rank up real-world vehicle models (Mk I–VI) across all 4 cities.
+            Unlock transit modes permanently with Blueprints + local cash, then purchase and rank up real-world vehicle models (Mk I–VI) across all cities. Locked modes stay collapsed until unlocked or expanded.
           </div>
           {MODE_ORDER.map((mode) => {
             const variants = getVariantsForMode(mode);
@@ -187,15 +184,24 @@ export function ResearchModal({
               !modeUnlocked &&
               company.blueprints >= techCost.bp &&
               city.cash >= techCost.cash;
+            const isExpanded = expandedModes[mode] ?? modeUnlocked;
 
             return (
               <Card
                 key={mode}
+                id={`rd-mode-card-${mode}`}
                 tone={modeUnlocked ? 'default' : 'gold'}
                 className="panel-block"
               >
-                <div className="panel-row" style={{ marginBottom: 4 }}>
-                  <span style={{ fontWeight: 800, fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div className="panel-row" style={{ gap: 8 }}>
+                  <button
+                    id={`rd-mode-toggle-${mode}`}
+                    type="button"
+                    className="line-card-toggle"
+                    onClick={() => toggleMode(mode)}
+                    aria-expanded={isExpanded}
+                    style={{ display: 'flex', alignItems: 'center', gap: 7, flex: 1, minWidth: 0, textAlign: 'left' }}
+                  >
                     <span
                       style={{
                         width: 10,
@@ -203,15 +209,17 @@ export function ResearchModal({
                         borderRadius: '50%',
                         background: MODE_META[mode].color,
                         display: 'inline-block',
+                        flexShrink: 0,
                       }}
                     />
                     <ModeIcon mode={mode} size={15} />
-                    {MODE_META[mode].shortLabel}
+                    <span style={{ fontWeight: 800, fontSize: 13 }}>{MODE_META[mode].shortLabel}</span>
                     {!modeUnlocked && <Badge tone="gold">Locked</Badge>}
-                  </span>
-                  <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    {variants.filter((v) => v.starterUnlocked || unlockedSet.has(v.id)).length}/{variants.length} models
-                  </span>
+                    <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 'auto' }}>
+                      {variants.filter((v) => v.starterUnlocked || unlockedSet.has(v.id)).length}/{variants.length}
+                    </span>
+                    {isExpanded ? <IconChevronUp size={15} /> : <IconChevronDown size={15} />}
+                  </button>
                 </div>
 
                 {!modeUnlocked && (
@@ -225,6 +233,7 @@ export function ResearchModal({
                       borderRadius: 8,
                       background: 'var(--surface-well)',
                       border: `1px solid ${MODE_META[mode].color}66`,
+                      marginTop: 6,
                     }}
                   >
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
@@ -237,73 +246,60 @@ export function ResearchModal({
                       fullWidth
                       icon={<IconLock size={13} />}
                       disabled={!canUnlockMode}
-                      onClick={() => onUnlockTechMode(mode)}
+                      onClick={() => {
+                        onUnlockTechMode(mode);
+                        setExpandedModes((prev) => ({ ...prev, [mode]: true }));
+                      }}
                     >
                       Research {MODE_META[mode].shortLabel} ({techCost.bp} BP + {formatMoney(techCost.cash)})
                     </Button>
                   </div>
                 )}
 
-                <div className="variant-list">
-                  {variants.map((v) => {
-                    const isUnlocked = v.starterUnlocked || unlockedSet.has(v.id);
-                    const stats = getVariantEffectiveStats(v, company);
-                    const maxed = stats.rank >= MAX_VARIANT_RANK;
-                    const upgCost = getVariantUpgradeCost(v, stats.rank);
-                    const canUnlock =
-                      !isUnlocked &&
-                      company.blueprints >= v.unlockBlueprints &&
-                      city.cash >= v.unlockCash;
-                    return (
-                      <div key={v.id} className={`variant-card ${!isUnlocked ? 'locked' : ''}`}>
-                        <div className="panel-row">
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ fontWeight: 800, fontSize: 13, display: 'flex', alignItems: 'center', gap: 5 }}>
-                              {!isUnlocked && <IconLock size={12} style={{ color: 'var(--signal-gold)' }} />}
-                              <span>{v.name}</span>
-                              {isUnlocked && (
-                                <Badge tone="cyan">
-                                  Mk {ROMAN[stats.rank] ?? stats.rank + 1}
-                                </Badge>
-                              )}
-                            </div>
-                            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                              {v.manufacturer} · Cap {stats.capacity} · {stats.speedMult.toFixed(2)}× · {stats.reliability}% Rel · Max {v.maxStops} stops
-                            </div>
-                          </div>
-                        </div>
-                        <div style={{ marginTop: 4 }}>
-                          {isUnlocked ? (
-                            <Button
-                              id={`rd-upg-${v.id}`}
-                              variant={!maxed && city.cash >= upgCost ? 'accent' : 'surface'}
-                              size="sm"
-                              fullWidth
-                              disabled={maxed || city.cash < upgCost}
-                              onClick={() => onUpgradeVariant(v.id)}
-                            >
-                              {maxed
-                                ? 'MAX RANK (Mk VI)'
-                                : `Upgrade to Mk ${ROMAN[stats.rank + 1]} (${formatMoney(upgCost)})`}
-                            </Button>
-                          ) : (
-                            <Button
-                              id={`rd-unlock-${v.id}`}
-                              variant={canUnlock ? 'accent' : 'surface'}
-                              size="sm"
-                              fullWidth
-                              icon={<IconLock size={12} />}
-                              disabled={!canUnlock}
-                              onClick={() => onUnlockVariant(v.id)}
-                            >
-                              Unlock Model ({v.unlockBlueprints} BP + {formatMoney(v.unlockCash)})
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                {isExpanded && (
+                  <div className="variant-list" style={{ marginTop: 8 }}>
+                    {variants.map((v) => {
+                      const isUnlocked = v.starterUnlocked || unlockedSet.has(v.id);
+                      const stats = getVariantEffectiveStats(v, company);
+                      const maxed = stats.rank >= MAX_VARIANT_RANK;
+                      const upgCost = getVariantUpgradeCost(v, stats.rank);
+                      const canUnlock =
+                        !isUnlocked &&
+                        company.blueprints >= v.unlockBlueprints &&
+                        city.cash >= v.unlockCash;
+                      const nextCap = Math.round(v.capacity * (1 + (stats.rank + 1) * 0.15));
+                      return (
+                        <UpgradeRow
+                          key={v.id}
+                          id={isUnlocked ? `rd-upg-${v.id}` : `rd-unlock-${v.id}`}
+                          title={v.name}
+                          level={isUnlocked ? stats.rank + 1 : 0}
+                          maxLevel={MAX_VARIANT_RANK + 1}
+                          levelLabel={isUnlocked ? `Mk ${ROMAN[stats.rank] ?? stats.rank + 1}` : 'Locked'}
+                          deltaText={
+                            isUnlocked
+                              ? maxed
+                                ? `Cap ${stats.capacity} · ${stats.speedMult.toFixed(2)}× · ${stats.reliability}% Rel`
+                                : `Cap ${stats.capacity} → ${nextCap} · +spd/rel`
+                              : `Cap ${v.capacity} · ${v.speedMult.toFixed(2)}× · Max ${v.maxStops} stops`
+                          }
+                          subtitle={`${v.manufacturer} · ${v.tagline}`}
+                          costText={
+                            isUnlocked
+                              ? formatMoney(upgCost)
+                              : `${v.unlockBlueprints} BP + ${formatMoney(v.unlockCash)}`
+                          }
+                          canAfford={isUnlocked ? city.cash >= upgCost : canUnlock}
+                          maxed={isUnlocked && maxed}
+                          accentColor={MODE_META[mode].color}
+                          onUpgrade={() =>
+                            isUnlocked ? onUpgradeVariant(v.id) : onUnlockVariant(v.id)
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                )}
               </Card>
             );
           })}
